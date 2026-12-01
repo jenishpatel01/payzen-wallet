@@ -52,7 +52,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
             {children}
           </motion.div>
         </div>
-        <p className="text-center text-[12px] text-ink-muted">{BACKEND_ENABLED ? "Preview build: sign-in uses real accounts; wallet screens still show sample data." : "Demo build: no real accounts are created and nothing is sent."}</p>
+        <p className="text-center text-[12px] text-ink-muted">{BACKEND_ENABLED ? "Live build on testnets: real accounts and wallets, test tokens only. Mainnet is off." : "Demo build: no real accounts are created and nothing is sent."}</p>
       </main>
     </div>
   );
