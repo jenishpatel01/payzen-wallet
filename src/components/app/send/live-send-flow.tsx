@@ -45,6 +45,7 @@ export function LiveSendFlow() {
   const netAssets = useMemo(() => assets.filter((a) => a.networkId === networkId), [assets, networkId]);
   const [assetId, setAssetId] = useState<string | null>(null);
   const asset = netAssets.find((a) => a.id === assetId) ?? netAssets.find((a) => a.kind === "native") ?? netAssets[0] ?? null;
+  const requestId = params.get("request");
   const [to, setTo] = useState(params.get("to") ?? "");
   const [amount, setAmount] = useState(params.get("amount") ?? "");
   const [note, setNote] = useState("");
@@ -67,14 +68,17 @@ export function LiveSendFlow() {
 
   const toError = !to.trim() ? null : EVM_ADDRESS.test(to.trim()) || USERNAME.test(to.trim()) ? (account && to.trim().toLowerCase() === account.address.toLowerCase() ? "That's this wallet's own address." : null) : "Enter a 0x… address (42 characters) or a PAYZEN @username.";
   const amountError = amount ? (checkAmount(amount, asset?.decimals ?? 18) ?? (cmpDecimal(amount, balance, asset?.decimals ?? 18) > 0 ? `More than your balance (${balance} ${asset?.symbol ?? ""}). Refresh balances if you just received funds.` : null)) : null;
-  const canReview = !!(wallet && account && net && asset && to.trim() && !toError && amount && !amountError);
+  const canReview = requestId ? !!account : !!(wallet && account && net && asset && to.trim() && !toError && amount && !amountError);
 
   const prepare = async (feeSpeed: FeeSpeed = speed) => {
     if (!account || !net || !asset) return;
     setPreparing(true);
     setPrepErr(null);
     try {
-      const p = await txApi.prepare({ accountId: account.id, networkId: net.id, assetId: asset.id, to: to.trim(), amount: amount.trim(), feeSpeed, note: note.trim() || undefined });
+      // Paying a request: the backend takes network, asset, recipient and amount from the request itself.
+      const p = requestId
+        ? await txApi.prepare({ accountId: account.id, paymentRequestId: requestId, feeSpeed })
+        : await txApi.prepare({ accountId: account.id, networkId: net.id, assetId: asset.id, to: to.trim(), amount: amount.trim(), feeSpeed, note: note.trim() || undefined });
       setPrepared(p);
       setTyped("");
       setStep("review");
@@ -119,7 +123,26 @@ export function LiveSendFlow() {
       </div>
 
       <Card tone="white" className="p-5 sm:p-7">
-        {step === "details" && (
+        {step === "details" && requestId && (
+          <div className="space-y-4">
+            <div className="rounded-[1.5rem] bg-mist p-5">
+              <p className="text-[12px] font-medium uppercase tracking-eyebrow text-ink-muted">Paying a request</p>
+              <p className="mt-1 text-[18px] font-medium text-ink">
+                {amount} {params.get("asset") ?? ""} to {to}
+              </p>
+              <p className="mt-1 text-[13px] text-ink-muted">PAYZEN prepares the exact transfer from the request: network, recipient and amount can&apos;t be changed here.</p>
+            </div>
+            <Field label="Pay from wallet" htmlFor="lr-pay-wallet" hint={shortAddress(account.address)}>
+              <SelectMenu id="lr-pay-wallet" value={wallet.id} onChange={setWalletId} options={signable.map((w) => ({ value: w.id, label: w.name }))} />
+            </Field>
+            <ErrorNote err={prepErr} />
+            <Button block arrow loading={preparing} onClick={() => void prepare()}>
+              Review payment
+            </Button>
+          </div>
+        )}
+
+        {step === "details" && !requestId && (
           <form
             className="space-y-5"
             onSubmit={(e) => {

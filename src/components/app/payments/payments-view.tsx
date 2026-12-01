@@ -176,7 +176,7 @@ function Requests() {
       <Pill tone={tone[r.status]} className="capitalize">{r.status}</Pill>
       {r.status === "open" && r.direction === "incoming" && (
         <div className="flex gap-1.5">
-          <Button size="sm" leading={<Send />} onClick={() => router.push(`/send?to=${encodeURIComponent(r.from)}&amount=${r.amount}&asset=${r.symbol}`)}>
+          <Button size="sm" leading={<Send />} onClick={() => router.push(`/send?to=${encodeURIComponent(r.from)}&amount=${r.amount}&asset=${r.symbol}&request=${r.id}`)}>
             Pay
           </Button>
           <Button size="sm" variant="ghost" onClick={() => { update(r.id, { status: "declined" }); toast.info("Request declined"); }}>

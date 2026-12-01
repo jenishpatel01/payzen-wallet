@@ -73,7 +73,8 @@ export const txApi = {
   list: (params: { walletId?: string; networkId?: string; limit?: number; cursor?: string } = {}) => api.page<TransactionDto>(`/transactions${q({ limit: 50, ...params })}`),
   get: (id: string) => api.get<TransactionDto>(`/transactions/${id}`),
   refresh: (id: string) => api.post<TransactionDto>(`/transactions/${id}/refresh`, {}),
-  prepare: (body: { accountId: string; networkId: string; assetId: string; to: string; amount: string; feeSpeed?: FeeSpeed; note?: string; paymentRequestId?: string; recurringExecutionId?: string }) =>
+  /** Plain transfer: networkId + assetId + to + amount. Paying a request: paymentRequestId (the backend fills the rest from the request). */
+  prepare: (body: { accountId: string; networkId?: string; assetId?: string; to?: string; amount?: string; feeSpeed?: FeeSpeed; note?: string; paymentRequestId?: string; recurringExecutionId?: string }) =>
     api.post<PreparedTransfer>("/transactions/prepare", body),
   /** Exactly one of signedTransaction / txHash. Reuse the same idempotency key when retrying the same submission. */
   submit: (body: { intentId: string; signedTransaction?: string; txHash?: string }, idempotencyKey: string) => api.post<TransactionDto>("/transactions/submit", body, { idempotencyKey }),
