@@ -102,6 +102,9 @@ export const paymentsApi = {
 
 export const swapsApi = {
   quote: (body: { accountId: string; fromNetworkId: string; toNetworkId: string; fromAssetId: string; toAssetId: string; amount: string; slippageBps?: number }) => api.post<SwapQuoteDto>("/swaps/quote", body),
+  /** Turns a quote into a backend-prepared, Copilot-analysed transaction to sign (then POST /transactions/submit). */
+  execute: (quoteId: string, feeSpeed: FeeSpeed = "standard") =>
+    api.post<{ intentId: string; expiresAt: string; unsignedTransaction: Record<string, unknown> & { family: "evm" }; analysis: CopilotAnalysis }>("/swaps/execute", { quoteId, feeSpeed }),
 };
 
 export const securityApi = {

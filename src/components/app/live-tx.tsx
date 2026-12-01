@@ -33,6 +33,9 @@ export function explainError(err: unknown): { message: string; hint: string | nu
     BROADCAST_REJECTED: "The network refused it, so no funds moved. Check the fee and balance, then try again.",
     RPC_UNAVAILABLE: "The network provider isn't responding. Try again in a minute.",
     NETWORK_ERROR: "Check your connection. If you already signed, check Activity before retrying.",
+    PROVIDER_NOT_CONFIGURED: "Swaps need a provider key on the PAYZEN server. Nothing was quoted, so no rate is shown.",
+    PROVIDER_UNAVAILABLE: "Swap providers rarely route on testnets. No quote was invented; try another pair or amount.",
+    QUOTE_EXPIRED: "Quotes are short-lived. Get a fresh quote.",
   };
   return { message: errorMessage(err), hint: hints[code] ?? null, code };
 }
