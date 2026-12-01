@@ -1,0 +1,28 @@
+/*
+ * ThreeUI shared style (src/shaders/threeui.css, SHA-256 efe4447139f1...), reduced to the rules the
+ * GlassAiButton host actually uses (.threeui-background and its canvas child), copied verbatim.
+ * The rest of that file styles other ThreeUI components, and its @font-face points at a font file
+ * this project does not ship, which would fail the build.
+ */
+.threeui-background {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.threeui-background {
+  position: relative;
+  isolation: isolate;
+  background: #030304;
+}
+
+.threeui-background > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
