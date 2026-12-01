@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { BACKEND_ENABLED } from "@/lib/api/client";
 import {
   APPROVALS,
   CONNECTED_APPS,
@@ -77,19 +78,13 @@ interface WalletState {
 
 const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+// Backend mode starts EMPTY and is filled by lib/live/session.ts; sample data never shows next to real data.
+const SEED = BACKEND_ENABLED
+  ? { wallets: [], transactions: [], contacts: [], approvals: [], apps: [], devices: [], alerts: [], notifications: [], paymentRequests: [], recurring: [], paymentLinks: [], username: "" }
+  : { wallets: WALLETS, transactions: TRANSACTIONS, contacts: CONTACTS, approvals: APPROVALS, apps: CONNECTED_APPS, devices: DEVICES, alerts: SECURITY_ALERTS, notifications: NOTIFICATIONS, paymentRequests: PAYMENT_REQUESTS, recurring: RECURRING, paymentLinks: PAYMENT_LINKS, username: "aarav" };
+
 export const useWallet = create<WalletState>()((set) => ({
-  wallets: WALLETS,
-  transactions: TRANSACTIONS,
-  contacts: CONTACTS,
-  approvals: APPROVALS,
-  apps: CONNECTED_APPS,
-  devices: DEVICES,
-  alerts: SECURITY_ALERTS,
-  notifications: NOTIFICATIONS,
-  paymentRequests: PAYMENT_REQUESTS,
-  recurring: RECURRING,
-  paymentLinks: PAYMENT_LINKS,
-  username: "aarav",
+  ...SEED,
 
   addTransaction: (tx) => set((s) => ({ transactions: [tx, ...s.transactions] })),
   updateTransaction: (id, patch) =>
