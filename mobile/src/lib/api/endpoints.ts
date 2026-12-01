@@ -1,0 +1,97 @@
+import { api, setCsrfToken, type RequestOptions } from "./client";
+import type * as T from "./types";
+
+/** Every backend call the app makes, in one place (see docs/mobile.md → API endpoints used). */
+export const auth = {
+  session: async (opts?: RequestOptions) => {
+    const s = await api.get<T.SessionState>("/auth/session", opts);
+    setCsrfToken(s.authenticated ? s.csrfToken : null);
+    return s;
+  },
+  register: (body: { email: string; password: string; displayName: string }) => api.post<{ accepted: true }>("/auth/register", body),
+  verifyEmail: (body: { email: string; code: string }) => api.post<T.LoginResult>("/auth/verify-email", body),
+  resendVerification: (email: string) => api.post<{ accepted: true }>("/auth/verify-email/resend", { email }),
+  login: (body: { email: string; password: string }) => api.post<T.LoginResult>("/auth/login", body),
+  verifyLogin: (body: { challengeId: string; code: string }) => api.post<T.LoginResult>("/auth/login/verify", body),
+  forgot: (email: string) => api.post<{ accepted: true }>("/auth/forgot-password", { email }),
+  logout: async () => {
+    try {
+      await api.post("/auth/logout", { everywhere: false });
+    } finally {
+      setCsrfToken(null);
+    }
+  },
+};
+
+export const users = {
+  me: (o?: RequestOptions) => api.get<T.UserMe>("/users/me", o),
+  updateSettings: (patch: Partial<T.UserSettings>) => api.patch<T.UserSettings>("/users/me/settings", patch),
+  claimUsername: (username: string) => api.put<{ username: string }>("/users/me/username", { username }),
+};
+
+export const chain = {
+  networks: (o?: RequestOptions) => api.get<T.Network[]>("/networks?testnets=true", o),
+  assets: (networkId: string, o?: RequestOptions) => api.get<T.AssetDto[]>(`/assets?networkId=${encodeURIComponent(networkId)}`, o),
+};
+
+export const wallets = {
+  list: (o?: RequestOptions) => api.get<T.WalletDto[]>("/wallets", o),
+  create: (body: { name: string; kind: "SELF_CUSTODY_CREATED" | "SELF_CUSTODY_IMPORTED" | "WATCH_ONLY"; connector?: string; backupConfirmed?: boolean; accounts: { family: "EVM" | "SOLANA"; address: string; label?: string }[] }) =>
+    api.post<T.WalletDto>("/wallets", body),
+  update: (id: string, patch: { name?: string; backupConfirmed?: boolean }) => api.patch<T.WalletDto>(`/wallets/${id}`, patch),
+  refresh: (id: string) => api.post<{ wallet: T.WalletDto; results: { networkId: string; symbol: string; ok: boolean; error?: string }[] }>(`/wallets/${id}/balances/refresh`),
+  ownershipChallenge: (walletId: string, accountId: string) => api.post<{ challengeId: string; message: string }>(`/wallets/${walletId}/accounts/${accountId}/ownership-challenge`),
+  ownershipProof: (walletId: string, accountId: string, body: { challengeId: string; signature: string }) => api.post<{ ownershipVerified: true }>(`/wallets/${walletId}/accounts/${accountId}/ownership-proof`, body),
+};
+
+export const portfolio = {
+  summary: (currency: string, o?: RequestOptions) => api.get<T.PortfolioSummary>(`/portfolio/summary?currency=${currency}`, o),
+  history: (currency: string, range: string, o?: RequestOptions) => api.get<T.PortfolioHistory>(`/portfolio/history?currency=${currency}&range=${range}`, o),
+};
+
+export const txs = {
+  list: (q: { limit?: number; cursor?: string; networkId?: string } = {}, o?: RequestOptions) => {
+    const p = new URLSearchParams({ limit: String(q.limit ?? 30), ...(q.cursor ? { cursor: q.cursor } : {}), ...(q.networkId ? { networkId: q.networkId } : {}) });
+    return api.page<T.TransactionDto>(`/transactions?${p}`, o);
+  },
+  get: (id: string, o?: RequestOptions) => api.get<T.TransactionDto>(`/transactions/${id}`, o),
+  refresh: (id: string) => api.post<T.TransactionDto>(`/transactions/${id}/refresh`),
+  prepare: (body: { accountId: string; networkId?: string; assetId?: string; to?: string; amount?: string; feeSpeed?: "slow" | "standard" | "fast"; paymentRequestId?: string }) =>
+    api.post<T.PreparedTransfer>("/transactions/prepare", body),
+  submit: (body: { intentId: string; signedTransaction?: string; txHash?: string }, idempotencyKey: string) => api.post<T.TransactionDto>("/transactions/submit", body, { idempotencyKey, timeoutMs: 45_000 }),
+};
+
+export const payments = {
+  resolve: (username: string) => api.get<{ username: string; displayName: string; avatarUrl: string | null; addresses: Record<string, string> }>(`/payments/resolve/${encodeURIComponent(username.replace(/^@/, ""))}`),
+  requests: (o?: RequestOptions) => api.page<T.PaymentRequestDto>("/payments/requests?limit=50", o),
+  createRequest: (body: { networkId: string; assetId: string; amount: string; receiveAccountId: string; payerUsername?: string; note?: string }, key: string) =>
+    api.post<T.PaymentRequestDto>("/payments/requests", body, { idempotencyKey: key }),
+  decline: (id: string) => api.post<T.PaymentRequestDto>(`/payments/requests/${id}/decline`),
+  links: (o?: RequestOptions) => api.get<T.PaymentLinkDto[]>("/payments/links", o),
+  recipients: (o?: RequestOptions) => api.get<T.RecipientDto[]>("/payments/recipients", o),
+  recurring: (o?: RequestOptions) => api.get<T.RecurringDto[]>("/payments/recurring", o),
+  cancelRecurring: (id: string) => api.del<{ cancelled: true }>(`/payments/recurring/${id}`),
+};
+
+export const swaps = {
+  quote: (body: { accountId: string; fromNetworkId: string; toNetworkId: string; fromAssetId: string; toAssetId: string; amount: string; slippageBps: number }) => api.post<T.SwapQuoteDto>("/swaps/quote", body),
+};
+
+export const notifications = {
+  list: (o?: RequestOptions) => api.page<T.NotificationDto>("/notifications?limit=50", o),
+  readAll: () => api.post<{ updated: number }>("/notifications/read-all"),
+};
+
+export const security = {
+  overview: (o?: RequestOptions) => api.get<T.SecurityOverview>("/security/overview", o),
+  approvals: (o?: RequestOptions) => api.get<T.ApprovalDto[]>("/security/approvals", o),
+  prepareRevoke: (id: string) => api.post<{ intentId: string; unsignedTransaction: Record<string, unknown>; analysis: T.CopilotAnalysis; fee: { symbol: string; expected: string; max: string } }>(`/security/approvals/${id}/revoke`, {}),
+  devices: (o?: RequestOptions) => api.get<T.DeviceDto[]>("/security/devices", o),
+  removeDevice: (id: string) => api.del<{ removed: true }>(`/security/devices/${id}`),
+  apps: (o?: RequestOptions) => api.get<T.ConnectedAppDto[]>("/security/apps", o),
+  disconnectApp: (id: string) => api.del<{ disconnected: true }>(`/security/apps/${id}`),
+};
+
+export const copilot = {
+  analyze: (body: { networkId: string; accountId: string; to: string; assetId?: string; amount?: string; data?: string }) => api.post<T.CopilotAnalysis>("/copilot/analyze", body),
+};
