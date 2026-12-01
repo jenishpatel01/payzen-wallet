@@ -1,0 +1,337 @@
+import {
+  createPublicClient,
+  encodeFunctionData,
+  erc20Abi,
+  fallback,
+  getAddress,
+  http,
+  isAddress,
+  keccak256,
+  parseTransaction,
+  recoverTransactionAddress,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
+  type Chain,
+  type Hex,
+  type PublicClient,
+} from "viem";
+import { arbitrum, arbitrumSepolia, base, baseSepolia, bsc, bscTestnet, mainnet, optimism, optimismSepolia, polygon, polygonAmoy, sepolia } from "viem/chains";
+import {
+  BroadcastRejectedError,
+  RpcUnavailableError,
+  SignedTxError,
+  type AssetRef,
+  type Balance,
+  type CallRequest,
+  type ChainAdapter,
+  type ChainTxStatus,
+  type FeeEstimate,
+  type FeeOption,
+  type FeeSpeed,
+  type NetworkHealth,
+  type NetworkRef,
+  type PreparedTx,
+  type TransferRequest,
+  type VerifiedSignedTx,
+} from "./chain.types.js";
+
+const VIEM_CHAINS: Record<number, Chain> = Object.fromEntries(
+  [mainnet, sepolia, base, baseSepolia, arbitrum, arbitrumSepolia, optimism, optimismSepolia, polygon, polygonAmoy, bsc, bscTestnet].map((c) => [c.id, c]),
+);
+
+/** A transaction that isn't seen for this long, with its nonce consumed or not, is treated as dropped. */
+const DROP_AFTER_MS = 30 * 60_000;
+
+const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
+
+/**
+ * True for transport-level failures (timeouts, HTTP errors, unreachable hosts).
+ * viem wraps these inside call/estimate errors, so the whole cause chain is checked.
+ */
+export function isTransportFailure(err: unknown): boolean {
+  for (let e = err as { name?: string; code?: string; cause?: unknown } | undefined, depth = 0; e && depth < 8; e = e.cause as typeof e, depth++) {
+    if (/^(HttpRequestError|TimeoutError|WebSocketRequestError|SocketClosedError|FetchError|AbortError)$/.test(e.name ?? "")) return true;
+    if (e.code === "ECONNREFUSED" || e.code === "ENOTFOUND" || e.code === "ECONNRESET") return true;
+  }
+  return false;
+}
+const normData = (d: string | null | undefined) => (d && d !== "0x" ? d.toLowerCase() : "0x");
+
+/** The EVM fields that must match between the prepared intent and what was signed / broadcast. */
+export function compareEvmTx(
+  prepared: Record<string, unknown>,
+  actual: { chainId?: number | null; to?: string | null; value?: bigint | null; data?: string | null; nonce?: number | bigint | null; maxFeePerGas?: bigint | null; gasPrice?: bigint | null },
+): string[] {
+  const problems: string[] = [];
+  if (Number(prepared.chainId) !== Number(actual.chainId)) problems.push("chainId differs");
+  if (lower(prepared.to as string) !== lower(actual.to)) problems.push("destination differs");
+  if (BigInt(String(prepared.value ?? "0")) !== (actual.value ?? 0n)) problems.push("value differs");
+  if (normData(prepared.data as string) !== normData(actual.data)) problems.push("call data differs");
+  return problems;
+}
+
+export class EvmAdapter implements ChainAdapter {
+  readonly family = "EVM" as const;
+  private readonly clients = new Map<string, PublicClient>();
+
+  constructor(
+    private readonly rpcUrls: Record<string, string[]>,
+    private readonly timeoutMs: number,
+    /** Injected in tests to replace the RPC transport. */
+    private readonly clientFactory?: (network: NetworkRef) => PublicClient,
+  ) {}
+
+  normaliseAddress(address: string): string | null {
+    const a = address.trim();
+    return isAddress(a, { strict: false }) ? a.toLowerCase() : null;
+  }
+
+  client(network: NetworkRef): PublicClient {
+    const cached = this.clients.get(network.id);
+    if (cached) return cached;
+    let client: PublicClient;
+    if (this.clientFactory) client = this.clientFactory(network);
+    else {
+      const urls = this.rpcUrls[network.id];
+      if (!urls?.length) throw new RpcUnavailableError(network.id, new Error("No RPC URL configured"));
+      const chain = network.chainId ? VIEM_CHAINS[network.chainId] : undefined;
+      client = createPublicClient({
+        chain,
+        transport: fallback(urls.map((u) => http(u, { timeout: this.timeoutMs, retryCount: 1 }))),
+      }) as PublicClient;
+    }
+    this.clients.set(network.id, client);
+    return client;
+  }
+
+  private async rpc<T>(network: NetworkRef, fn: (c: PublicClient) => Promise<T>): Promise<T> {
+    try {
+      return await fn(this.client(network));
+    } catch (err) {
+      if (err instanceof RpcUnavailableError || err instanceof TransactionReceiptNotFoundError || err instanceof TransactionNotFoundError) throw err;
+      if (isTransportFailure(err)) throw new RpcUnavailableError(network.id, err);
+      throw err;
+    }
+  }
+
+  async getBalance(network: NetworkRef, asset: AssetRef, owner: string): Promise<Balance> {
+    return this.rpc(network, async (c) => {
+      const atBlock = await c.getBlockNumber({ cacheTime: 0 });
+      const address = getAddress(owner);
+      if (asset.kind === "NATIVE") return { value: await c.getBalance({ address, blockNumber: atBlock }), atBlock };
+      const value = await c.readContract({
+        address: getAddress(asset.contractAddress!),
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [address],
+        blockNumber: atBlock,
+      });
+      return { value, atBlock };
+    });
+  }
+
+  async readAllowance(network: NetworkRef, token: string, owner: string, spender: string) {
+    return this.rpc(network, async (c) => {
+      const atBlock = await c.getBlockNumber({ cacheTime: 0 });
+      const value = await c.readContract({
+        address: getAddress(token),
+        abi: erc20Abi,
+        functionName: "allowance",
+        args: [getAddress(owner), getAddress(spender)],
+        blockNumber: atBlock,
+      });
+      return { value, atBlock };
+    });
+  }
+
+  /** True when the address has contract code (used by the Copilot). */
+  async isContract(network: NetworkRef, address: string) {
+    return this.rpc(network, async (c) => {
+      const code = await c.getCode({ address: getAddress(address) });
+      return !!code && code !== "0x";
+    });
+  }
+
+  /** Approval(owner, spender) logs in a bounded block window (discovery for the Approval Firewall). */
+  async scanApprovalLogs(network: NetworkRef, owner: string, fromBlock: bigint, toBlock: bigint) {
+    return this.rpc(network, async (c) => {
+      const logs = await c.getLogs({
+        event: erc20Abi.find((x) => x.type === "event" && x.name === "Approval") as Extract<(typeof erc20Abi)[number], { type: "event"; name: "Approval" }>,
+        args: { owner: getAddress(owner) },
+        fromBlock,
+        toBlock,
+      });
+      return logs.map((l) => ({ token: l.address.toLowerCase(), spender: lower(l.args.spender), blockNumber: l.blockNumber }));
+    });
+  }
+
+  async latestBlock(network: NetworkRef) {
+    return this.rpc(network, (c) => c.getBlockNumber({ cacheTime: 0 }));
+  }
+
+  private async estimateFees(network: NetworkRef, c: PublicClient, gas: bigint): Promise<FeeEstimate> {
+    const now = new Date().toISOString();
+    const history = await c.getFeeHistory({ blockCount: 10, rewardPercentiles: [10, 50, 90], blockTag: "latest" }).catch(() => null);
+    const latestBase = history?.baseFeePerGas?.at(-1);
+    if (history && latestBase !== undefined && history.reward?.length) {
+      const pct = (i: number) => {
+        const vals = history.reward!.map((r) => r[i] ?? 0n).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        return vals[Math.floor(vals.length / 2)] ?? 0n;
+      };
+      const speeds: [FeeSpeed, bigint][] = [["slow", pct(0)], ["standard", pct(1)], ["fast", pct(2)]];
+      const options: FeeOption[] = speeds.map(([speed, tip]) => {
+        // Max fee tolerates the base fee doubling before inclusion (standard EIP-1559 practice).
+        const maxFeePerGas = latestBase * 2n + tip;
+        return {
+          speed,
+          expectedFeeBase: gas * (latestBase + tip),
+          maxFeeBase: gas * maxFeePerGas,
+          params: { type: "eip1559", gas: gas.toString(), maxFeePerGas: maxFeePerGas.toString(), maxPriorityFeePerGas: tip.toString() },
+        };
+      });
+      return { options, method: "eth_feeHistory over 10 blocks (median of p10/p50/p90 priority fees)", estimatedAt: now, extras: [] };
+    }
+    // Legacy-fee networks
+    const gasPrice = await c.getGasPrice();
+    const mk = (speed: FeeSpeed, num: bigint, den: bigint): FeeOption => {
+      const gp = (gasPrice * num) / den;
+      return { speed, expectedFeeBase: gas * gp, maxFeeBase: gas * gp, params: { type: "legacy", gas: gas.toString(), gasPrice: gp.toString() } };
+    };
+    return { options: [mk("slow", 100n, 100n), mk("standard", 110n, 100n), mk("fast", 125n, 100n)], method: "eth_gasPrice (legacy pricing)", estimatedAt: now, extras: [] };
+  }
+
+  private async build(network: NetworkRef, from: string, to: string, value: bigint, data: Hex | undefined, speed: FeeSpeed): Promise<PreparedTx> {
+    return this.rpc(network, async (c) => {
+      const account = getAddress(from);
+      const nonce = await c.getTransactionCount({ address: account, blockTag: "pending" });
+      const estimated = await c.estimateGas({ account, to: getAddress(to), value, data });
+      // Plain transfers use exactly 21000; contract calls get a 20% safety margin.
+      const gas = data ? (estimated * 120n) / 100n : estimated;
+      const fee = await this.estimateFees(network, c, gas);
+      const chosen = fee.options.find((o) => o.speed === speed) ?? fee.options[1]!;
+      const unsignedTx: Record<string, unknown> = {
+        chainId: network.chainId,
+        from: account,
+        to: getAddress(to),
+        value: value.toString(),
+        data: data ?? "0x",
+        nonce,
+        ...chosen.params,
+      };
+      return { unsignedTx, fee, chosen, nonce: BigInt(nonce) };
+    });
+  }
+
+  prepareTransfer(network: NetworkRef, req: TransferRequest): Promise<PreparedTx> {
+    if (req.asset.kind === "NATIVE") return this.build(network, req.from, req.to, req.amount, undefined, req.speed);
+    const data = encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [getAddress(req.to), req.amount] });
+    return this.build(network, req.from, req.asset.contractAddress!, 0n, data, req.speed);
+  }
+
+  prepareCall(network: NetworkRef, req: CallRequest): Promise<PreparedTx> {
+    return this.build(network, req.from, req.to, req.value, req.data, req.speed);
+  }
+
+  async verifySigned(network: NetworkRef, signed: string, prepared: Record<string, unknown>, expectedFrom: string): Promise<VerifiedSignedTx> {
+    if (!/^0x[0-9a-fA-F]+$/.test(signed) || signed.length > 2 * 128 * 1024) throw new SignedTxError("invalid", "Signed transaction must be a 0x-prefixed hex string");
+    let tx: ReturnType<typeof parseTransaction>;
+    let signer: string;
+    try {
+      tx = parseTransaction(signed as Hex);
+      signer = await recoverTransactionAddress({ serializedTransaction: signed as never });
+    } catch {
+      throw new SignedTxError("invalid", "Could not decode the signed transaction or recover its signer");
+    }
+    if (!("r" in tx) || !tx.r) throw new SignedTxError("invalid", "The transaction is not signed");
+    if (lower(signer) !== lower(expectedFrom)) throw new SignedTxError("mismatch", "The transaction was signed by a different account");
+    const problems = compareEvmTx(prepared, { chainId: tx.chainId, to: tx.to, value: tx.value, data: tx.data, nonce: tx.nonce });
+    if (problems.length) throw new SignedTxError("mismatch", `Signed transaction does not match the reviewed one: ${problems.join(", ")}`);
+
+    const notes: string[] = [];
+    if (tx.nonce !== undefined && prepared.nonce !== undefined && Number(prepared.nonce) !== tx.nonce) notes.push(`Wallet used nonce ${tx.nonce} (prepared ${String(prepared.nonce)})`);
+    const preparedCap = BigInt(String(prepared.maxFeePerGas ?? prepared.gasPrice ?? "0"));
+    const signedCap = tx.maxFeePerGas ?? tx.gasPrice ?? 0n;
+    if (preparedCap > 0n && signedCap > preparedCap * 2n) throw new SignedTxError("mismatch", "Signed fee cap is more than double the reviewed fee");
+    if (signedCap > preparedCap) notes.push("Wallet raised the fee cap above the reviewed estimate");
+    return { hash: keccak256(signed as Hex), from: lower(signer), nonce: tx.nonce !== undefined ? BigInt(tx.nonce) : undefined, notes };
+  }
+
+  /** For wallets that broadcast themselves (eth_sendTransaction): read the tx back and compare. */
+  async fetchTransaction(network: NetworkRef, hash: string) {
+    return this.rpc(network, async (c) => {
+      try {
+        const tx = await c.getTransaction({ hash: hash as Hex });
+        return { from: lower(tx.from), to: tx.to ? lower(tx.to) : null, value: tx.value, data: tx.input, chainId: tx.chainId ?? network.chainId, nonce: BigInt(tx.nonce) };
+      } catch (err) {
+        if (err instanceof TransactionNotFoundError) return null;
+        throw err;
+      }
+    });
+  }
+
+  async broadcast(network: NetworkRef, signed: string): Promise<string> {
+    return this.rpc(network, async (c) => {
+      try {
+        return await c.sendRawTransaction({ serializedTransaction: signed as Hex });
+      } catch (err) {
+        if (err instanceof RpcUnavailableError) throw err;
+        const msg = `${(err as Error).message ?? ""} ${(err as { details?: string }).details ?? ""}`.toLowerCase();
+        if (isTransportFailure(err)) throw err;
+        const code = msg.includes("nonce too low")
+          ? "NONCE_TOO_LOW"
+          : msg.includes("insufficient funds")
+            ? "INSUFFICIENT_FUNDS"
+            : msg.includes("underpriced")
+              ? "FEE_TOO_LOW"
+              : msg.includes("already known")
+                ? "ALREADY_KNOWN"
+                : "REJECTED";
+        if (code === "ALREADY_KNOWN") return keccak256(signed as Hex);
+        throw new BroadcastRejectedError(code, "The network rejected this transaction");
+      }
+    });
+  }
+
+  async getStatus(network: NetworkRef, tx: { hash: string; from: string; nonce: bigint | null; submittedAt: Date }): Promise<ChainTxStatus> {
+    return this.rpc(network, async (c) => {
+      try {
+        const receipt = await c.getTransactionReceipt({ hash: tx.hash as Hex });
+        const latest = await c.getBlockNumber({ cacheTime: 0 });
+        const confirmations = Number(latest - receipt.blockNumber + 1n);
+        const l1Fee = (receipt as { l1Fee?: bigint | null }).l1Fee ?? 0n;
+        return {
+          state: "included",
+          success: receipt.status === "success",
+          blockNumber: receipt.blockNumber,
+          confirmations: Math.max(confirmations, 0),
+          feeBase: receipt.gasUsed * receipt.effectiveGasPrice + (l1Fee ?? 0n),
+        };
+      } catch (err) {
+        if (!(err instanceof TransactionReceiptNotFoundError)) throw err;
+      }
+      try {
+        await c.getTransaction({ hash: tx.hash as Hex });
+        return { state: "pending" };
+      } catch (err) {
+        if (!(err instanceof TransactionNotFoundError)) throw err;
+      }
+      // Not in mempool or chain. If the sender's nonce moved past ours, it was replaced.
+      if (tx.nonce !== null) {
+        const mined = await c.getTransactionCount({ address: getAddress(tx.from), blockTag: "latest" });
+        if (BigInt(mined) > tx.nonce) return { state: "dropped", reason: "Nonce used by a different transaction (replaced or cancelled)" };
+      }
+      if (Date.now() - tx.submittedAt.getTime() > DROP_AFTER_MS) return { state: "dropped", reason: "Not seen by the network for 30 minutes" };
+      return { state: "not_found" };
+    });
+  }
+
+  async health(network: NetworkRef): Promise<NetworkHealth> {
+    const t = Date.now();
+    try {
+      const latestBlock = await this.rpc(network, (c) => c.getBlockNumber({ cacheTime: 0 }));
+      return { ok: true, latestBlock, latencyMs: Date.now() - t };
+    } catch (err) {
+      return { ok: false, latestBlock: null, latencyMs: null, error: err instanceof RpcUnavailableError ? "RPC unavailable" : "RPC error" };
+    }
+  }
+}

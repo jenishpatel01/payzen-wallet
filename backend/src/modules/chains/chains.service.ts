@@ -1,0 +1,144 @@
+import { Inject, Injectable } from "@nestjs/common";
+import { ENV, type Env } from "../../config/env.js";
+import { AppError, badRequest, ErrorCode, unavailable, unprocessable } from "../../common/errors.js";
+import { PrismaService } from "../../infra/prisma.service.js";
+import type { BlockchainNetwork, SupportedAsset } from "../../generated/prisma/client.js";
+import type { ChainFamily } from "../../generated/prisma/enums.js";
+import { BroadcastRejectedError, RpcUnavailableError, SignedTxError, type AssetRef, type ChainAdapter, type NetworkRef } from "./chain.types.js";
+import type { EvmAdapter } from "./evm.adapter.js";
+import type { SolanaAdapter } from "./solana.adapter.js";
+
+export const CHAIN_ADAPTERS = Symbol("CHAIN_ADAPTERS");
+export interface ChainAdapters {
+  EVM: EvmAdapter;
+  SOLANA: SolanaAdapter;
+}
+
+export const toNetworkRef = (n: BlockchainNetwork): NetworkRef => ({
+  id: n.id,
+  family: n.family,
+  chainId: n.chainId,
+  isTestnet: n.isTestnet,
+  nativeSymbol: n.nativeSymbol,
+  nativeDecimals: n.nativeDecimals,
+  requiredConfirmations: n.requiredConfirmations,
+  avgBlockSeconds: n.avgBlockSeconds,
+});
+
+export const toAssetRef = (a: SupportedAsset): AssetRef => ({
+  id: a.id,
+  symbol: a.symbol,
+  decimals: a.decimals,
+  kind: a.kind,
+  contractAddress: a.contractAddress,
+});
+
+/**
+ * Network registry + adapter selection. The single place that decides whether
+ * a network may be read from or transacted on:
+ *   - the network row must be enabled and IMPLEMENTED,
+ *   - RPC URLs must be configured for it,
+ *   - mainnets additionally need ALLOW_MAINNET=true (off by default).
+ */
+@Injectable()
+export class ChainsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(ENV) private readonly env: Env,
+    @Inject(CHAIN_ADAPTERS) private readonly adapters: ChainAdapters,
+  ) {}
+
+  adapter(family: "EVM"): EvmAdapter;
+  adapter(family: "SOLANA"): SolanaAdapter;
+  adapter(family: ChainFamily): ChainAdapter;
+  adapter(family: ChainFamily): ChainAdapter {
+    if (family === "EVM") return this.adapters.EVM;
+    if (family === "SOLANA") return this.adapters.SOLANA;
+    throw unprocessable(ErrorCode.UNSUPPORTED_NETWORK, "Bitcoin is not supported by this backend yet");
+  }
+
+  async listNetworks(opts: { includeTestnets?: boolean } = {}) {
+    const rows = await this.prisma.blockchainNetwork.findMany({ orderBy: [{ isTestnet: "asc" }, { name: "asc" }] });
+    return rows.filter((n) => opts.includeTestnets !== false || !n.isTestnet).map((n) => this.present(n));
+  }
+
+  present(n: BlockchainNetwork) {
+    const rpcConfigured = (this.env.rpcUrls[n.id]?.length ?? 0) > 0;
+    const usable = n.enabled && n.integrationStatus === "IMPLEMENTED" && rpcConfigured;
+    return {
+      id: n.id,
+      key: n.key,
+      name: n.name,
+      family: n.family.toLowerCase(),
+      chainId: n.chainId,
+      isTestnet: n.isTestnet,
+      nativeSymbol: n.nativeSymbol,
+      nativeDecimals: n.nativeDecimals,
+      requiredConfirmations: n.requiredConfirmations,
+      avgBlockSeconds: n.avgBlockSeconds,
+      explorerTxUrl: n.explorerTxUrl,
+      integrationStatus: n.integrationStatus.toLowerCase(),
+      enabled: n.enabled,
+      rpcConfigured,
+      /** Balances and history can be read */
+      readable: usable,
+      /** Transactions can be prepared/broadcast */
+      transactable: usable && (n.isTestnet || this.env.ALLOW_MAINNET),
+    };
+  }
+
+  async getNetwork(id: string) {
+    const n = await this.prisma.blockchainNetwork.findUnique({ where: { id } });
+    if (!n) throw unprocessable(ErrorCode.UNSUPPORTED_NETWORK, `Unknown network "${id}"`);
+    return n;
+  }
+
+  /** Network usable for reads (balances, status). */
+  async readableNetwork(id: string) {
+    const n = await this.getNetwork(id);
+    if (!n.enabled || n.integrationStatus !== "IMPLEMENTED")
+      throw unprocessable(ErrorCode.UNSUPPORTED_NETWORK, `${n.name} is not supported yet`);
+    if (!this.env.rpcUrls[n.id]?.length) throw unavailable(ErrorCode.RPC_UNAVAILABLE, `${n.name} has no RPC provider configured`);
+    return n;
+  }
+
+  /** Network usable for preparing and broadcasting transactions. */
+  async transactableNetwork(id: string) {
+    const n = await this.readableNetwork(id);
+    if (!n.isTestnet && !this.env.ALLOW_MAINNET)
+      throw unprocessable(ErrorCode.MAINNET_DISABLED, `${n.name} mainnet transactions are disabled in this environment`);
+    return n;
+  }
+
+  async getAsset(networkId: string, assetId: string) {
+    const a = await this.prisma.supportedAsset.findFirst({ where: { id: assetId, networkId, enabled: true } });
+    if (!a) throw unprocessable(ErrorCode.UNSUPPORTED_ASSET, "This asset isn't supported on the selected network");
+    return a;
+  }
+
+  nativeAsset(networkId: string) {
+    return this.prisma.supportedAsset.findFirstOrThrow({ where: { networkId, kind: "NATIVE" } });
+  }
+
+  /** Validates and canonicalises an address for a family. Throws INVALID_ADDRESS. */
+  normaliseAddress(family: ChainFamily, value: string, label = "address") {
+    const out = this.adapter(family).normaliseAddress(value);
+    if (!out) {
+      const looksEvm = /^0x[0-9a-fA-F]{40}$/.test(value.trim());
+      const hint = looksEvm && family !== "EVM" ? " That looks like an EVM address." : "";
+      throw unprocessable(ErrorCode.INVALID_ADDRESS, `Not a valid ${family === "EVM" ? "EVM" : "Solana"} ${label}.${hint}`);
+    }
+    return out;
+  }
+
+  /** Translates adapter errors into API errors. */
+  static mapError(err: unknown): never {
+    if (err instanceof AppError) throw err;
+    if (err instanceof RpcUnavailableError)
+      throw unavailable(ErrorCode.RPC_UNAVAILABLE, "The blockchain provider is unavailable right now. Nothing was sent; try again shortly.");
+    if (err instanceof BroadcastRejectedError) throw unprocessable(ErrorCode.BROADCAST_REJECTED, err.message, { reason: err.reasonCode });
+    if (err instanceof SignedTxError)
+      throw err.kind === "mismatch" ? unprocessable(ErrorCode.SIGNED_TX_MISMATCH, err.message) : badRequest(ErrorCode.SIGNED_TX_INVALID, err.message);
+    throw err;
+  }
+}
