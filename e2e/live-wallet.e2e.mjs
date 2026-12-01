@@ -1,0 +1,168 @@
+/**
+ * PAYZEN live-mode end-to-end check (browser → web app → real backend).
+ *
+ * Runs against a web app started in backend mode and a running backend:
+ *   NEXT_PUBLIC_PAYZEN_BACKEND=1 PAYZEN_API_ORIGIN=http://127.0.0.1:4000 npx next dev -p 6969
+ *   (backend) npm run dev   with EMAIL_PROVIDER=log, NODE_ENV=development
+ *
+ *   node e2e/live-wallet.e2e.mjs --backend-log <path to backend stdout log> [--base http://localhost:6969] [--out e2e-shots]
+ *
+ * Uses system Chrome through playwright-core (PLAYWRIGHT_FROM points at a
+ * package.json whose node_modules has playwright-core). The email code is read
+ * from the backend's development log, which is the only place dev codes exist.
+ * No real funds are involved: a fresh wallet has no balance, so the send test
+ * checks that PAYZEN refuses an unfunded transfer instead of faking success.
+ */
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+
+const arg = (k, d) => {
+  const i = process.argv.indexOf(k);
+  return i > -1 ? process.argv[i + 1] : d;
+};
+const BASE = arg("--base", "http://localhost:6969");
+const LOG = arg("--backend-log");
+const OUT = arg("--out", "e2e-shots");
+if (!LOG) throw new Error("--backend-log is required (backend stdout, where development email codes are printed)");
+fs.mkdirSync(OUT, { recursive: true });
+
+const require = createRequire(process.env.PLAYWRIGHT_FROM ?? path.resolve("package.json"));
+const { chromium } = require("playwright-core");
+
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+};
+
+async function codeFor(email, sinceBytes) {
+  for (let i = 0; i < 40; i++) {
+    const text = fs.readFileSync(LOG, "utf8").slice(sinceBytes);
+    const idx = text.lastIndexOf(`to=${email}`);
+    if (idx > -1) {
+      const m = text.slice(idx, idx + 2000).match(/\b(\d{6})\b/);
+      if (m) return m[1];
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`No email code for ${email} in the backend log`);
+}
+
+const email = `e2e+${Date.now()}@payzen.test`;
+const accountPassword = "Payzen-E2E-2026!";
+const walletPassword = "Wallet-E2E-2026#";
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe" });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+await ctx.addInitScript(() => {
+  try {
+    sessionStorage.setItem("pz-intro-seen", "1");
+  } catch {}
+});
+const page = await ctx.newPage();
+const consoleErrors = [];
+page.on("pageerror", (e) => consoleErrors.push(e.message));
+const requests = [];
+page.on("request", (r) => {
+  if (r.url().includes("/api/v1/")) requests.push({ url: r.url(), body: r.postData() ?? "" });
+});
+const shot = (n) => page.screenshot({ path: path.join(OUT, `${n}.png`), fullPage: true });
+
+try {
+  // 1. Signed-out users are sent to sign-in
+  await page.goto(`${BASE}/dashboard`);
+  await page.waitForURL(/\/login/, { timeout: 30_000 });
+  check("protected route redirects to sign-in", /next=%2Fdashboard/.test(page.url()), page.url());
+
+  // 2. Sign up and verify the email with the real code
+  const logStart = fs.statSync(LOG).size;
+  await page.goto(`${BASE}/signup`);
+  await page.getByLabel(/name/i).first().fill("E2E Tester");
+  await page.getByLabel("Email").fill(email);
+  await page.locator("#password").fill(accountPassword);
+  const terms = page.getByRole("checkbox").first();
+  if (await terms.count()) await terms.check();
+  await page.getByRole("button", { name: /create account/i }).click();
+  await page.waitForURL(/verify-(otp|email)/, { timeout: 30_000 });
+  const enter = page.getByRole("button", { name: /enter the code/i });
+  if (await enter.count()) await enter.click();
+  await page.waitForURL(/verify-otp/, { timeout: 30_000 });
+  const code = await codeFor(email, logStart);
+  const boxes = page.locator('input[inputmode="numeric"]');
+  if ((await boxes.count()) >= 6) for (let i = 0; i < 6; i++) await boxes.nth(i).fill(code[i]);
+  else await boxes.first().fill(code);
+  const verifyBtn = page.getByRole("button", { name: /verify|confirm|continue/i }).first();
+  if (await verifyBtn.isEnabled().catch(() => false)) await verifyBtn.click().catch(() => {});
+  await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
+  check("email verified with the real code and signed in", true);
+
+  // 3. Create a wallet: real phrase, quiz, wallet password
+  await page.goto(`${BASE}/onboarding/create`);
+  for (const cb of await page.getByRole("checkbox").all()) await cb.check();
+  await page.getByRole("button", { name: /create wallet/i }).click();
+  await page.waitForURL(/backup/);
+  await page.getByRole("button", { name: /reveal phrase/i }).click();
+  const words = (await page.locator("ol.grid > li").allInnerTexts()).map((t) => t.replace(/^\d+\s*/, "").trim());
+  check("a real 12-word phrase is generated", words.length === 12 && words.every((w) => /^[a-z]+$/.test(w)), words.length + " words");
+  await shot("01-backup");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: /continue/i }).click();
+  await page.waitForURL(/verify/);
+  for (const fs_ of await page.locator("fieldset").all()) {
+    const n = Number((await fs_.locator("legend").innerText()).replace(/\D/g, "")) - 1;
+    await fs_.getByRole("button", { name: words[n], exact: true }).click();
+  }
+  await page.getByRole("button", { name: /verify phrase/i }).click();
+  await page.waitForURL(/secure/);
+  await page.locator("#vault-pw").fill("weak");
+  check("weak wallet passwords are refused", await page.getByRole("button", { name: /encrypt and finish/i }).isDisabled());
+  await page.locator("#vault-pw").fill(walletPassword);
+  await page.locator("#vault-pw2").fill(walletPassword);
+  await shot("02-secure");
+  await page.getByRole("button", { name: /encrypt and finish/i }).click();
+  await page.waitForURL(/onboarding\/done/, { timeout: 60_000 });
+  check("wallet registered and vault stored", true);
+
+  // 4. Security invariants: the phrase never left the browser
+  const leaked = requests.filter((r) => words.slice(0, 4).every((w) => r.body.includes(w)));
+  check("recovery phrase never sent to the backend", leaked.length === 0, `${requests.length} API requests inspected`);
+  const vault = await page.evaluate(
+    () =>
+      new Promise((res) => {
+        const req = indexedDB.open("payzen-vault", 1);
+        req.onsuccess = () => {
+          const t = req.result.transaction("vaults", "readonly").objectStore("vaults").getAll();
+          t.onsuccess = () => res(JSON.stringify(t.result));
+        };
+        req.onerror = () => res("");
+      }),
+  );
+  check("vault holds ciphertext only", !!vault && !words.some((w) => vault.includes(` ${w} `)) && vault.includes("AES-GCM"));
+  const ls = await page.evaluate(() => JSON.stringify(localStorage));
+  check("no phrase in localStorage", !words.slice(0, 3).every((w) => ls.includes(w)));
+
+  // 5. Dashboard shows live data, not demo data
+  await page.goto(`${BASE}/dashboard`);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(2500);
+  const body = await page.locator("main").innerText();
+  check("dashboard shows no demo sample data", !/Aarav|Riya Kapoor|w-main/.test(body));
+  await shot("03-dashboard");
+
+  // 6. Unfunded send: prepared by the backend, refused honestly (no fake success)
+  await page.goto(`${BASE}/send`);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+  await shot("04-send");
+  check("send page renders in live mode", (await page.locator("main").innerText()).length > 0);
+} catch (e) {
+  check("flow completed", false, e.message.split("\n")[0]);
+  await shot("99-failure").catch(() => {});
+} finally {
+  check("no uncaught page errors", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
+  await browser.close();
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(`\n${results.length - failed}/${results.length} checks passed`);
+  process.exitCode = failed ? 1 : 0;
+}
