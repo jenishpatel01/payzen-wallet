@@ -8,7 +8,9 @@ import type { AssetDto, NetworkDto, PortfolioSummary, SecurityOverview, SessionD
 import { useWallet } from "@/lib/store/wallet";
 import { usePrefs } from "@/lib/store/prefs";
 import { useProfile } from "@/lib/store/profile";
-import { applyLiveNetworkNames } from "./networks";
+import { applyLiveNetworkNames, backendNetworkFor } from "./networks";
+import { toast } from "@/lib/store/toast";
+import type { UserSettingsDto } from "@/lib/api/types";
 import { mapApp, mapApproval, mapDevice, mapNotification, mapPaymentLink, mapPaymentRequest, mapRecipient, mapRecurring, mapSecurityEvent, mapTransaction, mapWallets } from "./mappers";
 
 /**
@@ -45,6 +47,9 @@ interface LiveState {
 }
 
 const ALL: Area[] = ["profile", "wallets", "portfolio", "transactions", "payments", "security", "notifications"];
+
+/** true while server values are being written into prefs, so the settings sync doesn't echo them back */
+let applyingServer = false;
 
 export const useLive = create<LiveState>()((set, get) => ({
   status: BACKEND_ENABLED ? "checking" : "demo",
@@ -147,8 +152,11 @@ export const useLive = create<LiveState>()((set, get) => ({
     if (me) {
       useProfile.setState({ name: me.profile.displayName, email: me.email, bio: me.profile.bio ?? "", location: me.profile.location ?? me.profile.country ?? "", avatar: me.profile.avatarUrl });
       const st = me.settings;
-      if (st)
-        usePrefs.setState({ privacyMode: st.privacyMode, hideDust: st.hideDust, safeMode: st.safeMode, copilotAutoExplain: st.copilotAutoExplain, notifications: st.notifications, testnets: st.showTestnets });
+      if (st) {
+        applyingServer = true;
+        usePrefs.setState({ privacyMode: st.privacyMode, hideDust: st.hideDust, safeMode: st.safeMode, copilotAutoExplain: st.copilotAutoExplain, notifications: st.notifications, testnets: st.showTestnets, currency: st.currency });
+        applyingServer = false;
+      }
     }
 
     set({
@@ -185,4 +193,47 @@ export function liveIds() {
     asset: (networkId: string, symbol: string) => s.assets.find((a) => a.networkId === networkId && a.symbol.toUpperCase() === symbol.toUpperCase()) ?? null,
     account: (walletId: string, family: "evm" | "solana" = "evm") => s.walletDtos.find((w) => w.id === walletId)?.accounts.find((a) => a.family === family) ?? null,
   };
+}
+
+type SyncedPrefs = Pick<UserSettingsDto, "privacyMode" | "hideDust" | "safeMode" | "copilotAutoExplain" | "notifications" | "currency" | "showTestnets" | "defaultNetworkId">;
+
+function pickSettings(): SyncedPrefs {
+  const p = usePrefs.getState();
+  return {
+    privacyMode: p.privacyMode,
+    hideDust: p.hideDust,
+    safeMode: p.safeMode,
+    copilotAutoExplain: p.copilotAutoExplain,
+    notifications: p.notifications,
+    currency: p.currency,
+    showTestnets: p.testnets,
+    defaultNetworkId: backendNetworkFor(p.defaultNetwork, useLive.getState().networks)?.id ?? null,
+  };
+}
+
+/**
+ * Live mode: save preference changes to the account (debounced), so settings
+ * follow the user across devices. Returns an unsubscribe function.
+ */
+export function startSettingsSync() {
+  let last = pickSettings();
+  let timer: number | undefined;
+  return usePrefs.subscribe(() => {
+    const next = pickSettings();
+    if (applyingServer) {
+      last = next;
+      return;
+    }
+    const diff: Partial<SyncedPrefs> = {};
+    for (const k of Object.keys(next) as (keyof SyncedPrefs)[]) if (JSON.stringify(next[k]) !== JSON.stringify(last[k])) Object.assign(diff, { [k]: next[k] });
+    last = next;
+    if (!Object.keys(diff).length) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      usersApi.updateSettings(diff).catch((e) => {
+        toast.danger("Couldn't save your settings", errorMessage(e));
+        void useLive.getState().sync(["profile"]);
+      });
+    }, 600);
+  });
 }

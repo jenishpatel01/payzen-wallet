@@ -6,7 +6,7 @@ import { Download, Plus, RefreshCw, ShieldCheck, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Skeleton } from "@/components/ui/primitives";
 import { BACKEND_ENABLED, SESSION_EXPIRED_EVENT } from "@/lib/api/client";
-import { useLive } from "@/lib/live/session";
+import { startSettingsSync, useLive } from "@/lib/live/session";
 import { toast } from "@/lib/store/toast";
 
 /** Routes that work without a wallet (account-level screens). */
@@ -50,6 +50,11 @@ export function LiveGate({ children }: { children: ReactNode }) {
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [router]);
+
+  useEffect(() => {
+    if (!BACKEND_ENABLED || status !== "ready") return;
+    return startSettingsSync();
+  }, [status]);
 
   useEffect(() => {
     if (!BACKEND_ENABLED || status !== "ready") return;

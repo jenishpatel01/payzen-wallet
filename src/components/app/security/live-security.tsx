@@ -8,7 +8,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { TokenBadge } from "@/components/ui/token-badge";
 import { CopilotReview, ErrorNote, SignAndSubmit, TxProgress } from "@/components/app/live-tx";
 import { errorMessage } from "@/lib/api/client";
-import { securityApi, usersApi } from "@/lib/api/endpoints";
+import { securityApi } from "@/lib/api/endpoints";
 import type { PreparedRevoke, TransactionDto } from "@/lib/api/types";
 import { getNetwork } from "@/lib/data/catalog";
 import { formatAmount, shortAddress, timeAgo } from "@/lib/format";
@@ -28,15 +28,9 @@ export function LiveOverview() {
   const setSafeMode = usePrefs((p) => p.setSafeMode);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const saveSafeMode = async (v: boolean) => {
-    setSafeMode(v);
-    try {
-      await usersApi.updateSettings({ safeMode: v });
-      toast.success(v ? "Safe Mode on" : "Safe Mode off");
-    } catch (e) {
-      setSafeMode(!v);
-      toast.danger("Couldn't update Safe Mode", errorMessage(e));
-    }
+  const saveSafeMode = (v: boolean) => {
+    setSafeMode(v); // saved to the account by the live settings sync
+    toast.success(v ? "Safe Mode on" : "Safe Mode off");
   };
 
   const endSession = async (id: string | "others") => {
