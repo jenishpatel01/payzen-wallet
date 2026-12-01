@@ -1,26 +1,450 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* Dark mode is class-based (set by the theme toggler / boot script), not the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+/*
+ * PAYZEN design tokens
+ * --------------------
+ * Design language follows the Conicorn Framer template (light, greyscale,
+ * large squircle cards, glossy dark tiles, iridescent accents, Outfit type)
+ * translated into the PAYZEN palette:
+ *   Obsidian #101313 · Graphite #1B2220 · Emerald #00C987
+ *   Soft White #F5F7F6 · Silver Grey #A6B0AC
+ * Template → PAYZEN mapping:
+ *   white page / #F2F2F2 cards → Soft White page / "mist" cards
+ *   #1A1A1A text → Obsidian · #525252 → "ink-soft" · #A5A5A5 → Silver
+ *   pastel iridescence → emerald · mint · silver · soft-white iridescence
+ *   black blob / footer → Obsidian / Graphite
+ */
+@theme {
+  /* Brand */
+  --color-obsidian: #101313;
+  --color-graphite: #1b2220;
+  --color-graphite-soft: #2a3330;
+  --color-emerald: #00c987;
+  --color-emerald-deep: #00a06c;
+  --color-mint: #8ff0c9;
+  --color-mint-pale: #d6f7e9;
+  --color-paper: #f5f7f6;
+  --color-silver: #a6b0ac;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  /* Light surfaces (template greys, tinted toward the brand) */
+  --color-canvas: #f5f7f6;
+  --color-mist: #eceeed;
+  --color-mist-strong: #e2e6e4;
+  --color-card: #ffffff;
+  --color-ink: #101313;
+  --color-ink-soft: #4f5754;
+  --color-ink-muted: #7b8581;
+
+  /* Semantic */
+  --color-success: #00a06c;
+  --color-warning: #b9821d;
+  --color-danger: #d4434a;
+  --color-info: #3f7c9e;
+
+  /* Lines */
+  --color-line: rgb(16 19 19 / 0.08);
+  --color-line-strong: rgb(16 19 19 / 0.14);
+
+  /* Type system. Outfit (geometric, variable 100-900) is the single typeface for every word, headline,
+     label, figure, address and hash. It loads through next/font in layout.tsx. `--font-mono` is kept as a
+     token (the `font-mono` utility is used for addresses and hashes) but now resolves to Outfit too. */
+  --font-sans: var(--font-outfit), "Outfit", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-display: var(--font-outfit), "Outfit", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: var(--font-outfit), "Outfit", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+
+  /* Tracking scale, tuned for Outfit (narrower than the previous face, so the negatives are gentler).
+     display: hero + big numerals · heading: section/card titles and sub-heads · snug: UI text.
+     Body copy uses the body default. Uppercase labels use the explicit positive values. */
+  --tracking-display: -0.028em;
+  --tracking-heading: -0.014em;
+  --tracking-snug: -0.003em;
+  --tracking-eyebrow: 0.08em; /* small uppercase labels and pills */
+
+  /* Radius scale (template squircles) */
+  --radius-pill: 999px;
+  --radius-card: 1.75rem;
+  --radius-panel: 2.5rem;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgb(16 19 19 / 0.04), 0 12px 32px -18px rgb(16 19 19 / 0.18);
+  --shadow-float: 0 1px 2px rgb(16 19 19 / 0.06), 0 30px 60px -28px rgb(16 19 19 / 0.32);
+  --shadow-tile: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 -10px 24px rgb(0 0 0 / 0.35), 0 14px 28px -14px rgb(16 19 19 / 0.55);
+
+  /* Motion: template easings */
+  --ease-framer: cubic-bezier(0.44, 0, 0.56, 1);
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-shimmer: pz-shimmer 1.6s linear infinite;
+  --animate-iridescent: pz-iridescent 8s linear infinite;
+  --animate-marquee: pz-marquee 40s linear infinite;
+
+  @keyframes pz-shimmer {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+  @keyframes pz-iridescent {
+    from {
+      background-position: 0% 50%;
+    }
+    to {
+      background-position: 200% 50%;
+    }
+  }
+  @keyframes pz-marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  /* PAYZEN dark theme: the same tokens, re-mapped. Brand constants (obsidian, graphite,
+     emerald, paper, silver) don't change, so dark panels stay dark in both themes. */
+  /* :root.dark so it out-ranks the later :root block (same specificity otherwise loses) */
+  :root.dark,
+  .dark {
+    color-scheme: dark;
+    --color-canvas: #000000;
+    --color-mist: #0a0c0b;
+    --color-mist-strong: #141916;
+    --color-card: #0f1311;
+    --color-ink: #f5f7f6;
+    --color-ink-soft: #b4bdb9;
+    --color-ink-muted: #859089;
+    --color-mint-pale: #0f3a2b;
+    --color-emerald-deep: #19d79a;
+    --color-success: #19d79a;
+    --color-warning: #e8b04b;
+    --color-danger: #f0646a;
+    --color-info: #7fb8d6;
+    --color-line: rgb(245 247 246 / 0.1);
+    --color-line-strong: rgb(245 247 246 / 0.18);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 12px 32px -18px rgb(0 0 0 / 0.7);
+    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 30px 60px -28px rgb(0 0 0 / 0.85);
+    --pz-hero-0: #000000;
+    --pz-hero-1: #000000;
+    --pz-hero-2: #000000;
+    --pz-hero-3: #000000;
+    --pz-footer-top: #000000;
+    --pz-footer-mid: #000000;
+    --pz-footer-low: #000000;
+    --pz-footer-end: #000000;
+  }
+
+  :root {
+    color-scheme: light;
+    --pz-hero-0: #8e9793;
+    --pz-hero-1: #a9b1ae;
+    --pz-hero-2: #d4d9d7;
+    --pz-hero-3: #f5f7f6;
+    --pz-footer-top: #eceeed;
+    --pz-footer-mid: #a6b0ac;
+    --pz-footer-low: #2a3330;
+    --pz-footer-end: #101313;
+    /* The PAYZEN iridescence: replaces the template's pastel gradient */
+    --pz-iridescent: linear-gradient(
+      90deg,
+      #00c987 0%,
+      #8ff0c9 22%,
+      #e9fbf3 40%,
+      #a6b0ac 58%,
+      #8ff0c9 78%,
+      #00c987 100%
+    );
+    --pz-iridescent-soft: linear-gradient(120deg, #d6f7e9 0%, #f5f7f6 35%, #c9f2df 60%, #dfe4e2 100%);
+  }
+
+  html {
+    background: var(--color-canvas);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Menus and popovers are positioned off-screen when closed. Without this, phone browsers
+     widen the layout viewport to fit them and the whole page renders zoomed out. `clip` (unlike
+     `hidden`) does not create a scroll container, so sticky headers keep working. */
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    letter-spacing: -0.002em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background: rgb(0 201 135 / 0.25);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(0 160 108 / 0.8);
+    outline-offset: 2px;
+  }
+
+  /* Financial data: Outfit with tabular figures so columns of balances, prices and percentages line up. */
+  .tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  .font-sans.tabular,
+  .tabular.font-sans {
+    letter-spacing: inherit;
+  }
+
+  /* Grid/flex items default to min-width:auto, which lets wide content
+     (charts, segmented controls) push a track past the viewport on mobile. */
+  :where(.grid) > * {
+    min-width: 0;
+  }
+}
+
+@layer components {
+  /* Template card: soft grey squircle */
+  .pz-card {
+    background: var(--color-mist);
+    border-radius: var(--radius-card);
+  }
+
+  /* Raised white card inside a grey card (template pricing / FAQ open state) */
+  .pz-raised {
+    background: var(--color-card);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Frosted pill used by the floating navigation and secondary buttons */
+  .pz-frost {
+    background: rgb(255 255 255 / 0.55);
+    border: 1px solid rgb(255 255 255 / 0.7);
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  }
+
+  /* Glossy obsidian tile (template's dark 3D icon blocks) */
+  .pz-tile {
+    background: radial-gradient(120% 120% at 30% 15%, #3a4542 0%, #1b2220 45%, #0b0e0e 100%);
+    box-shadow: var(--shadow-tile);
+  }
+
+  .pz-iridescent-text {
+    background-image: var(--pz-iridescent);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .dark .pz-frost {
+    background: rgb(34 43 40 / 0.6);
+    border-color: rgb(245 247 246 / 0.12);
+  }
+
+  .pz-hero-bg {
+    background: linear-gradient(180deg, var(--pz-hero-0) 0%, var(--pz-hero-1) 55%, var(--pz-hero-2) 92%, var(--pz-hero-3) 100%);
+  }
+
+  .pz-skeleton {
+    background: linear-gradient(90deg, rgb(16 19 19 / 0.04) 0%, rgb(16 19 19 / 0.08) 50%, rgb(16 19 19 / 0.04) 100%);
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+
+  /* Dot grid used on tile faces (overlay, so it never replaces the tile gradient) */
+  .pz-dots {
+    position: relative;
+  }
+  .pz-dots::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: radial-gradient(rgb(255 255 255 / 0.09) 1px, transparent 1px);
+    background-size: 10px 10px;
+  }
+}
+
+/* Flowing card edge: two light "comets" (emerald and mint) orbit the border, and soft
+   glows drift in the corners. The ring is a masked conic gradient whose angle is animated. */
+@property --pz-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes pz-orbit {
+  to {
+    --pz-angle: 360deg;
+  }
+}
+@keyframes pz-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(var(--dx, 28px), var(--dy, 20px), 0) scale(1.18);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(calc(var(--dx, 28px) * -0.5), calc(var(--dy, 20px) * 1.4), 0) scale(1);
+    opacity: 0.6;
+  }
+}
+.pz-flow-border::before,
+.pz-flow-border::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  padding: 3px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--pz-angle),
+    transparent 0deg,
+    rgb(0 201 135 / 0) 20deg,
+    #00c987 62deg,
+    #8ff0c9 78deg,
+    transparent 120deg,
+    transparent 180deg,
+    rgb(143 240 201 / 0) 200deg,
+    #8ff0c9 242deg,
+    #ffffff 258deg,
+    transparent 300deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: pz-orbit 7s linear infinite;
+}
+/* soft glow trail following the same light */
+.pz-flow-border::after {
+  padding: 5px;
+  filter: blur(7px);
+  opacity: 0.85;
+}
+.pz-glow {
+  animation: pz-drift var(--glow-dur, 9s) ease-in-out var(--glow-delay, 0s) infinite alternate;
+  will-change: transform, opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pz-flow-border::before,
+  .pz-flow-border::after,
+  .pz-glow {
+    animation: none !important;
+  }
+}
+
+/* Footer wordmark: light flows through the letters, with a blurred copy glowing behind them. */
+@keyframes pz-wordmark-flow {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
+  }
+}
+.pz-wordmark-fill,
+.pz-wordmark-glow {
+  background-image: linear-gradient(
+    100deg,
+    rgb(245 247 246 / 0.5) 0%,
+    rgb(245 247 246 / 0.22) 16%,
+    #8ff0c9 32%,
+    #00c987 41%,
+    #ffffff 47%,
+    #8ff0c9 53%,
+    rgb(245 247 246 / 0.22) 68%,
+    rgb(245 247 246 / 0.5) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: pz-wordmark-flow 7s linear infinite;
+}
+.pz-wordmark-fill {
+  -webkit-text-stroke: 1px rgb(245 247 246 / 0.22);
+  mask-image: linear-gradient(180deg, #000 25%, rgb(0 0 0 / 0.4) 100%);
+}
+.pz-wordmark-glow {
+  filter: blur(26px);
+  opacity: 0.6;
+  animation-duration: 7s;
+  animation-direction: reverse;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pz-wordmark-fill,
+  .pz-wordmark-glow {
+    animation: none !important;
+  }
+}
+
+/* Brand intro cover: only painted on a first visit, before React mounts. */
+.pz-intro-cover {
+  display: none;
+}
+html[data-intro="play"] .pz-intro-cover {
+  display: block;
+}
+
+.dark .pz-skeleton {
+  background: linear-gradient(90deg, rgb(245 247 246 / 0.05) 0%, rgb(245 247 246 / 0.1) 50%, rgb(245 247 246 / 0.05) 100%);
+  background-size: 200% 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* Theme toggler (Magic UI): disable the default cross-fade so the circular reveal is the only motion. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-magicui-theme-vt="active"]::view-transition-new(root) {
+  clip-path: var(--magicui-theme-vt-clip-from);
+}
+
+@theme inline {
+  --animate-rippling: rippling var(--duration) ease-out;
+  @keyframes rippling {
+  0% {
+    opacity: 1;
+    }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+    }
+  }
+}
+/* Button ripples must stay visible when the OS "reduce motion" flag is on (the in-app Motion = Reduced
+   setting is what switches them off), so give them back their real duration. */
+@media (prefers-reduced-motion: reduce) {
+  .pz-ripple-dot {
+    animation-duration: var(--duration, 650ms) !important;
+  }
 }
