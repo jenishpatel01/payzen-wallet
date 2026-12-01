@@ -11,7 +11,7 @@ import { TokenBadge } from "@/components/ui/token-badge";
 import { ReceiptSheet } from "@/components/app/receipt";
 import { explainTransaction } from "@/lib/services/copilot";
 import { getNetwork } from "@/lib/data/catalog";
-import { copyToClipboard } from "@/lib/utils";
+import { cn, copyToClipboard } from "@/lib/utils";
 import { formatDate, shortAddress } from "@/lib/format";
 import type { Transaction } from "@/lib/types";
 import { txTitle } from "./tx-row";
@@ -27,10 +27,13 @@ export function TxDetailSheet({ tx, onClose }: { tx: Transaction | null; onClose
     ["Status", <StatusBadge key="s" status={tx.status} />],
     ["Network", net.name],
     [tx.direction === "in" ? "From" : "To", <span key="c" className="font-mono text-[13px]">{tx.counterpartyLabel ? `${tx.counterpartyLabel} · ` : ""}{shortAddress(tx.counterparty)}</span>],
-    ["Network fee", <Fiat key="f" usd={tx.feeUsd} decimals={tx.feeUsd < 0.1 ? 4 : 2} />],
+    ["Network fee", tx.feeLabel !== undefined ? (tx.feeLabel ?? "Not known yet") : <Fiat key="f" usd={tx.feeUsd} decimals={tx.feeUsd < 0.1 ? 4 : 2} />],
     ["Date", <time key="d" suppressHydrationWarning>{formatDate(tx.timestamp, true)}</time>],
   ];
+  if (tx.requiredConfirmations) rows.push(["Confirmations", `${Math.min(tx.confirmations ?? 0, tx.requiredConfirmations)} of ${tx.requiredConfirmations}`]);
+  if (tx.failureReason) rows.push(["Failure", <span key="fr" className="text-danger">{tx.failureReason}</span>]);
   if (tx.note) rows.push(["Note", tx.note]);
+  const live = tx.valueKnown === false;
 
   return (
     <>
@@ -41,14 +44,21 @@ export function TxDetailSheet({ tx, onClose }: { tx: Transaction | null; onClose
         description={analysis.action}
         footer={
           <div className="flex flex-wrap gap-2">
-            {tx.status === "confirmed" && tx.direction !== "approval" && (
+            {live && tx.explorerUrl && (
+              <Button href={tx.explorerUrl} variant="primary" leading={<ExternalLink />} className="flex-1">
+                View on {net.explorerName}
+              </Button>
+            )}
+            {!live && tx.status === "confirmed" && tx.direction !== "approval" && (
               <Button variant="primary" leading={<Receipt />} onClick={() => setReceipt(true)} className="flex-1">
                 View receipt
               </Button>
             )}
-            <Button href={`/copilot?tx=${tx.id}`} variant="secondary" leading={<Sparkles />} className="flex-1">
-              Ask Copilot
-            </Button>
+            {!live && (
+              <Button href={`/copilot?tx=${tx.id}`} variant="secondary" leading={<Sparkles />} className="flex-1">
+                Ask Copilot
+              </Button>
+            )}
           </div>
         }
       >
@@ -63,7 +73,7 @@ export function TxDetailSheet({ tx, onClose }: { tx: Transaction | null; onClose
               for <TokenAmount amount={tx.amount} symbol={tx.symbol} />
             </p>
           )}
-          <Fiat usd={tx.usdValue} className="mt-1 text-[14px] text-ink-muted" />
+          {live ? <p className="mt-1 text-[13px] text-ink-muted">Testnet tokens: no market value</p> : <Fiat usd={tx.usdValue} className="mt-1 text-[14px] text-ink-muted" />}
         </div>
 
         <dl className="mt-4 divide-y divide-line rounded-[1.5rem] bg-card px-4 shadow-[var(--shadow-card)]">
@@ -91,11 +101,14 @@ export function TxDetailSheet({ tx, onClose }: { tx: Transaction | null; onClose
             </dd>
           </div>
         </dl>
-        <p className="mt-2 flex items-center gap-1 px-1 text-[12px] text-ink-muted">
-          <ExternalLink className="size-3" /> {net.explorerName} links are disabled in this demo: sample hashes don&apos;t exist on-chain.
-        </p>
+        {!live && (
+          <p className="mt-2 flex items-center gap-1 px-1 text-[12px] text-ink-muted">
+            <ExternalLink className="size-3" /> {net.explorerName} links are disabled in this demo: sample hashes don&apos;t exist on-chain.
+          </p>
+        )}
 
-        <section aria-label="Copilot explanation" className="mt-4 rounded-[1.5rem] bg-obsidian p-4 text-paper">
+        {/* The local Copilot rules engine explains demo data only; live transactions get Copilot analysis before signing. */}
+        <section aria-label="Copilot explanation" className={cn("mt-4 rounded-[1.5rem] bg-obsidian p-4 text-paper", live && "hidden")}>
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-[13px] font-medium">
               <Sparkles className="size-4 text-mint" /> Copilot explains

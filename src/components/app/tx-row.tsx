@@ -65,7 +65,8 @@ export function TxRow({ tx, onClick, compact = false }: { tx: Transaction; onCli
             <TokenAmount amount={tx.amount} symbol={tx.symbol} />
           </span>
         )}
-        {tx.status !== "confirmed" ? <StatusBadge status={tx.status} /> : <Fiat usd={tx.usdValue} className="text-[12px] text-ink-muted" />}
+        {/* Live testnet transactions have no fiat value: show the status instead of a made-up $0.00 */}
+        {tx.status !== "confirmed" || tx.valueKnown === false ? <StatusBadge status={tx.status} /> : <Fiat usd={tx.usdValue} className="text-[12px] text-ink-muted" />}
       </span>
     </Comp>
   );
