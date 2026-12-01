@@ -76,13 +76,13 @@ describe("EVM signing of backend-prepared transactions", () => {
     const signed = await signEvmWithPhrase(VECTOR, unsigned(), VECTOR_ADDRESS);
     const tx = parseTransaction(signed as Hex);
     expect(await recoverTransactionAddress({ serializedTransaction: signed as never })).toBe(VECTOR_ADDRESS);
-    expect(tx).toMatchObject({ chainId: 11155111, nonce: 7, value: 1000000000000000n, gas: 21000n, maxFeePerGas: 3000000000n, type: "eip1559" });
+    expect(tx).toMatchObject({ chainId: 11155111, nonce: 7, value: BigInt(1000000000000000), gas: BigInt(21000), maxFeePerGas: BigInt(3000000000), type: "eip1559" });
     expect(tx.to?.toLowerCase()).toBe("0x1c7d4b196cb0c7b01d743fbc6116a902379c7238");
   });
 
   it("signs legacy-priced networks", async () => {
     const signed = await signEvmWithPhrase(VECTOR, unsigned({ type: "legacy", gasPrice: "5000000000", maxFeePerGas: undefined, maxPriorityFeePerGas: undefined, chainId: 97 }), VECTOR_ADDRESS);
-    expect(parseTransaction(signed as Hex)).toMatchObject({ type: "legacy", gasPrice: 5000000000n, chainId: 97 });
+    expect(parseTransaction(signed as Hex)).toMatchObject({ type: "legacy", gasPrice: BigInt(5000000000), chainId: 97 });
   });
 
   it("refuses to sign for a different account", async () => {
