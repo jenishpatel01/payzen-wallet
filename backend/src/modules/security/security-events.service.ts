@@ -1,0 +1,56 @@
+import { Injectable, Logger } from "@nestjs/common";
+import { PrismaService } from "../../infra/prisma.service.js";
+import type { ClientInfo } from "../../common/http.js";
+import { redact } from "../../common/redact.js";
+import type { Severity } from "../../generated/prisma/enums.js";
+import type { Prisma } from "../../generated/prisma/client.js";
+
+export type SecurityEventType =
+  | "REGISTERED"
+  | "EMAIL_VERIFIED"
+  | "LOGIN_SUCCESS"
+  | "LOGIN_FAILED"
+  | "LOGIN_NEW_DEVICE"
+  | "LOGIN_OTP_FAILED"
+  | "ACCOUNT_LOCKED"
+  | "LOGOUT"
+  | "PASSWORD_CHANGED"
+  | "PASSWORD_RESET_REQUESTED"
+  | "PASSWORD_RESET"
+  | "SESSION_REVOKED"
+  | "ALL_SESSIONS_REVOKED"
+  | "DEVICE_TRUSTED"
+  | "DEVICE_REMOVED"
+  | "WALLET_ADDED"
+  | "WALLET_REMOVED"
+  | "ADDRESS_OWNERSHIP_VERIFIED"
+  | "APP_CONNECTED"
+  | "APP_DISCONNECTED"
+  | "APPROVAL_REVOKE_PREPARED"
+  | "APPROVAL_REVOKED"
+  | "HIGH_RISK_TRANSACTION_SUBMITTED"
+  | "ACCOUNT_STATUS_CHANGED";
+
+/** User-visible security history (Security Center). Distinct from the admin audit log. */
+@Injectable()
+export class SecurityEventsService {
+  private readonly log = new Logger("SecurityEvents");
+  constructor(private readonly prisma: PrismaService) {}
+
+  async record(userId: string, type: SecurityEventType, opts: { severity?: Severity; client?: ClientInfo; metadata?: Record<string, unknown> } = {}) {
+    try {
+      await this.prisma.securityEvent.create({
+        data: {
+          userId,
+          type,
+          severity: opts.severity ?? "INFO",
+          ipPrefix: opts.client?.ipPrefix ?? null,
+          userAgent: opts.client?.userAgent ?? null,
+          metadata: opts.metadata ? (redact(opts.metadata) as Prisma.InputJsonValue) : undefined,
+        },
+      });
+    } catch (err) {
+      this.log.error({ err, type }, "Failed to record security event");
+    }
+  }
+}
