@@ -15,6 +15,13 @@ import { DEMO_WORDLIST, generateDemoPhrase, useOnboarding } from "@/lib/store/on
 import { newId, useWallet } from "@/lib/store/wallet";
 import { toast } from "@/lib/store/toast";
 import { cn } from "@/lib/utils";
+import { BACKEND_ENABLED, ApiError, errorMessage } from "@/lib/api/client";
+import { walletsApi } from "@/lib/api/endpoints";
+import { useLive } from "@/lib/live/session";
+import { createPhrase, evmAddressForPhrase, isValidPhrase, normalisePhrase } from "@/lib/wallet/keys";
+import { checkVaultPassword, encryptPhrase } from "@/lib/wallet/vault-crypto";
+import { revealPhrase, storeVaultRecord } from "@/lib/wallet/vault-store";
+import { wordlist as BIP39_WORDS } from "@scure/bip39/wordlists/english.js";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -62,6 +69,7 @@ export function OnboardingChoice() {
 export function CreateWalletScreen() {
   const router = useRouter();
   const setPhrase = useOnboarding((s) => s.setPhrase);
+  const setImported = useOnboarding((s) => s.setImported);
   const walletName = useOnboarding((s) => s.walletName);
   const setWalletName = useOnboarding((s) => s.setWalletName);
   const [acks, setAcks] = useState([false, false, false]);
@@ -73,7 +81,7 @@ export function CreateWalletScreen() {
   ];
   return (
     <>
-      <OnboardingSteps current={0} />
+      <OnboardingSteps current={0} live={BACKEND_ENABLED} />
       <AuthHeading title="Create your wallet" sub="Your wallet is generated on this device. Before we do, a few things to know about self-custody." />
       <Field label="Wallet name" htmlFor="wname">
         <Input id="wname" value={walletName} onChange={(e) => setWalletName(e.target.value)} maxLength={24} />
@@ -95,8 +103,14 @@ export function CreateWalletScreen() {
         disabled={!acks.every(Boolean) || !walletName.trim()}
         onClick={async () => {
           setLoading(true);
-          await wait(900);
-          setPhrase(generateDemoPhrase());
+          if (BACKEND_ENABLED) {
+            // Real BIP-39 phrase from this browser's CSPRNG. It stays in memory until it is encrypted.
+            setPhrase(createPhrase().split(" "));
+            setImported(false);
+          } else {
+            await wait(900);
+            setPhrase(generateDemoPhrase());
+          }
           router.push("/onboarding/backup");
         }}
       >
@@ -113,17 +127,19 @@ export function BackupScreen() {
   const setPhrase = useOnboarding((s) => s.setPhrase);
   const phraseInMemory = useOnboarding((s) => s.phrase);
   // Backing up an existing (demo) wallet from Settings: generate a demo phrase on the fly.
+  // Live mode reads the real phrase from the encrypted vault after the wallet password (see UnlockToReveal).
   useEffect(() => {
-    if (!phraseInMemory && existingWalletId) setPhrase(generateDemoPhrase());
+    if (!BACKEND_ENABLED && !phraseInMemory && existingWalletId) setPhrase(generateDemoPhrase());
   }, [phraseInMemory, existingWalletId, setPhrase]);
   const phrase = usePhraseGuardFor(existingWalletId);
   const [revealed, setRevealed] = useState(false);
   const [written, setWritten] = useState(false);
 
+  if (!phrase && BACKEND_ENABLED && existingWalletId) return <UnlockToReveal walletId={existingWalletId} onPhrase={setPhrase} />;
   if (!phrase) return null;
   return (
     <>
-      <OnboardingSteps current={1} />
+      <OnboardingSteps current={1} live={BACKEND_ENABLED} />
       <AuthHeading title="Write down your recovery phrase" sub="These 12 words are the master key to your wallet. Write them on paper, in order, and keep them somewhere safe and offline." />
       <div className="relative overflow-hidden rounded-[1.5rem] bg-obsidian p-4">
         <ol className={cn("grid grid-cols-2 gap-2 transition-[filter] duration-500 sm:grid-cols-3", !revealed && "blur-md select-none")} aria-hidden={!revealed}>
@@ -149,7 +165,13 @@ export function BackupScreen() {
       )}
       <div className="mt-4 flex gap-3 rounded-2xl bg-warning/10 p-3.5 text-[13px] text-ink-soft">
         <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-        <p>Don&apos;t screenshot, copy or store these words in email, chat or cloud notes. This is a <strong className="font-medium text-ink">demo phrase</strong>, not a real wallet, and it&apos;s erased after verification.</p>
+        {BACKEND_ENABLED ? (
+          <p>
+            Don&apos;t screenshot, copy or store these words in email, chat or cloud notes. This is your <strong className="font-medium text-ink">real recovery phrase</strong>: anyone who sees it can take your funds, and PAYZEN can&apos;t recover it for you.
+          </p>
+        ) : (
+          <p>Don&apos;t screenshot, copy or store these words in email, chat or cloud notes. This is a <strong className="font-medium text-ink">demo phrase</strong>, not a real wallet, and it&apos;s erased after verification.</p>
+        )}
       </div>
       <label className="mt-4 flex items-start gap-3 text-[14px]">
         <input type="checkbox" checked={written} onChange={(e) => setWritten(e.target.checked)} className="mt-0.5 size-4 accent-emerald" disabled={!revealed} />
@@ -177,6 +199,7 @@ export function VerifyPhraseScreen() {
   const existingWalletId = params.get("wallet");
   const phrase = usePhraseGuardFor(existingWalletId);
   const wipe = useOnboarding((s) => s.wipePhrase);
+  const [saving, setSaving] = useState(false);
   const markBackedUp = useWallet((s) => s.markBackedUp);
   const phraseKey = phrase?.join(" ") ?? "";
   // Three positions to check, derived from the (random) phrase itself so they stay
@@ -198,14 +221,15 @@ export function VerifyPhraseScreen() {
   const choicesFor = (pos: number) => {
     if (!phrase) return [];
     const correct = phrase[pos];
-    const decoys = DEMO_WORDLIST.filter((w) => !phrase.includes(w)).slice(pos, pos + 3);
+    const pool = BACKEND_ENABLED ? BIP39_WORDS.filter((_, i) => i % 97 === (pos * 13) % 97) : DEMO_WORDLIST;
+    const decoys = pool.filter((w) => !phrase.includes(w)).slice(pos, pos + 3);
     return [correct, ...decoys].sort((a, b) => (a.charCodeAt(1) + pos) % 7 - (b.charCodeAt(1) + pos) % 7);
   };
 
   if (!phrase) return null;
   return (
     <>
-      <OnboardingSteps current={2} />
+      <OnboardingSteps current={2} live={BACKEND_ENABLED} />
       <AuthHeading title="Confirm your phrase" sub="Pick the correct word for each position to show you wrote it down." />
       <div className="space-y-4">
         {positions.map((pos) => (
@@ -239,10 +263,26 @@ export function VerifyPhraseScreen() {
         block
         className="mt-6"
         disabled={positions.some((p) => !answers[p])}
-        onClick={() => {
+        loading={saving}
+        onClick={async () => {
           const ok = positions.every((p) => answers[p] === phrase[p]);
           if (!ok) {
             setError("One or more words don't match. Check your written copy and try again.");
+            return;
+          }
+          if (BACKEND_ENABLED) {
+            if (!existingWalletId) return router.push("/onboarding/secure");
+            setSaving(true);
+            try {
+              await walletsApi.update(existingWalletId, { backupConfirmed: true });
+              wipe();
+              await useLive.getState().sync(["wallets", "security"]);
+              toast.success("Backup confirmed", "Keep your written phrase somewhere safe and offline.");
+              router.push("/security?tab=recovery");
+            } catch (e) {
+              setSaving(false);
+              setError(errorMessage(e));
+            }
             return;
           }
           if (existingWalletId) {
@@ -389,7 +429,8 @@ export function DoneScreen() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     // Create the (demo, empty) wallet record exactly once.
-    const created = sessionStorage.getItem("pz-onboarded");
+    // Live mode registered the wallet on the Secure step.
+    const created = BACKEND_ENABLED || sessionStorage.getItem("pz-onboarded");
     if (!created) {
       const bytes = new Uint8Array(20);
       crypto.getRandomValues(bytes);
@@ -406,7 +447,7 @@ export function DoneScreen() {
         <h1 className="mt-8 text-[clamp(1.9rem,4vw,2.5rem)] font-medium tracking-display">Your wallet is ready.</h1>
         <p className="mt-2 text-[15px] text-ink-soft">“{walletName}” is set up and protected. Add funds whenever you&apos;re ready.</p>
         <ul className="mx-auto mt-6 max-w-xs space-y-2 text-left text-[14px]">
-          {["Recovery phrase verified", "PIN created", "Transaction Copilot on"].map((t) => (
+          {(BACKEND_ENABLED ? ["Recovery phrase backed up", "Keys encrypted in this browser", "Only your public address is on PAYZEN"] : ["Recovery phrase verified", "PIN created", "Transaction Copilot on"]).map((t) => (
             <li key={t} className="flex items-center gap-2">
               <ShieldCheck className="size-4 text-emerald-deep" /> {t}
             </li>
@@ -435,6 +476,9 @@ export function DoneScreen() {
 export function ImportWalletScreen() {
   const router = useRouter();
   const addWallet = useWallet((s) => s.addWallet);
+  const setPhrase = useOnboarding((s) => s.setPhrase);
+  const setImported = useOnboarding((s) => s.setImported);
+  const setWalletName = useOnboarding((s) => s.setWalletName);
   const [length, setLength] = useState<"12" | "24">("12");
   const [words, setWords] = useState<string[]>(Array(24).fill(""));
   const [name, setName] = useState("Imported Wallet");
@@ -465,9 +509,15 @@ export function ImportWalletScreen() {
       <AuthHeading eyebrow="Restore" title="Import a wallet" sub="Enter your recovery phrase, word by word. You can paste the whole phrase into the first box." />
       <div className="mb-4 flex gap-3 rounded-2xl bg-danger/10 p-3.5 text-[13px] text-ink-soft">
         <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" />
-        <p>
-          <strong className="font-medium text-ink">This is a demo.</strong> Never enter a real recovery phrase here. Inputs are checked for format only, never stored or sent, and cleared when you leave.
-        </p>
+        {BACKEND_ENABLED ? (
+          <p>
+            Your phrase is checked on this device and then encrypted here with a wallet password. <strong className="font-medium text-ink">It is never sent to PAYZEN.</strong> Only enter it on a device you trust.
+          </p>
+        ) : (
+          <p>
+            <strong className="font-medium text-ink">This is a demo.</strong> Never enter a real recovery phrase here. Inputs are checked for format only, never stored or sent, and cleared when you leave.
+          </p>
+        )}
       </div>
       <div className="mb-3 flex items-center justify-between">
         <Segmented label="Phrase length" size="sm" value={length} onChange={setLength} options={[{ value: "12", label: "12 words" }, { value: "24", label: "24 words" }]} />
@@ -507,6 +557,15 @@ export function ImportWalletScreen() {
         disabled={filled < n}
         onClick={async () => {
           const list = words.slice(0, n);
+          if (BACKEND_ENABLED) {
+            const phrase = normalisePhrase(list.join(" "));
+            if (!isValidPhrase(phrase)) return setError("That isn't a valid recovery phrase. Check each word and the order (the last word includes a checksum).");
+            setWords(Array(24).fill("")); // clear the inputs; the phrase lives only in memory until it's encrypted
+            setPhrase(phrase.split(" "));
+            setImported(true);
+            setWalletName(name.trim() || "Imported Wallet");
+            return router.push("/onboarding/secure");
+          }
           if (list.some((w) => w.length < 3)) return setError("Every word should have at least 3 letters. Check for typos.");
           setLoading(true);
           await wait(1200);
@@ -529,3 +588,129 @@ export function ImportWalletScreen() {
   );
 }
 
+
+/** Live mode: show an existing wallet's phrase for backup, after the wallet password. */
+function UnlockToReveal({ walletId, onPhrase }: { walletId: string; onPhrase: (p: string[]) => void }) {
+  const [pw, setPw] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  return (
+    <>
+      <AuthHeading title="Back up your recovery phrase" sub="Enter this wallet's password to show its recovery phrase. It's decrypted on this device only." />
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setLoading(true);
+          setError(null);
+          try {
+            onPhrase(await revealPhrase(walletId, pw));
+          } catch (err) {
+            setError((err as Error).message);
+          } finally {
+            setPw("");
+            setLoading(false);
+          }
+        }}
+      >
+        <Field label="Wallet password" htmlFor="reveal-pw" error={error ?? undefined}>
+          <Input id="reveal-pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+        </Field>
+        <Button type="submit" block className="mt-5" loading={loading} disabled={!pw}>
+          Show phrase
+        </Button>
+      </form>
+    </>
+  );
+}
+
+/**
+ * Live mode, last step of create / import: protect the phrase with a wallet
+ * password, register ONLY the public address with PAYZEN, store the
+ * encrypted vault in this browser, then wipe the phrase from memory.
+ */
+export function SecureWalletScreen() {
+  const router = useRouter();
+  const phrase = useOnboarding((s) => s.phrase);
+  const imported = useOnboarding((s) => s.imported);
+  const walletName = useOnboarding((s) => s.walletName);
+  const wipe = useOnboarding((s) => s.wipePhrase);
+  const [pw, setPw] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!phrase) router.replace("/onboarding");
+  }, [phrase, router]);
+  if (!phrase) return null;
+
+  const weak = pw ? checkVaultPassword(pw) : null;
+  const mismatch = confirm && confirm !== pw ? "Passwords don't match." : null;
+
+  const finish = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const words = phrase.join(" ");
+      const address = evmAddressForPhrase(words);
+      // Encrypt first: a weak password or unsupported browser fails before anything is registered.
+      const record = await encryptPhrase(words, pw, address);
+      let walletId: string;
+      try {
+        const w = await walletsApi.create({ name: walletName.trim() || "My PAYZEN Wallet", kind: imported ? "SELF_CUSTODY_IMPORTED" : "SELF_CUSTODY_CREATED", backupConfirmed: !imported, accounts: [{ family: "EVM", address }] });
+        walletId = w.id;
+      } catch (e) {
+        // Already registered on this account (restoring in a new browser): attach the keys to that wallet.
+        if (!(e instanceof ApiError && e.code === "CONFLICT")) throw e;
+        const existing = (await walletsApi.list()).find((w) => w.accounts.some((a) => a.address.toLowerCase() === address.toLowerCase()));
+        if (!existing) throw e;
+        walletId = existing.id;
+      }
+      await storeVaultRecord(walletId, record);
+      wipe();
+      setPw("");
+      setConfirm("");
+      await useLive.getState().sync(["wallets", "portfolio", "security"]);
+      router.push("/onboarding/done");
+    } catch (e) {
+      setBusy(false);
+      setError(e instanceof ApiError ? errorMessage(e) : (e as Error).message);
+    }
+  };
+
+  return (
+    <>
+      <OnboardingSteps current={3} live />
+      <AuthHeading
+        title="Secure this wallet"
+        sub="Choose a wallet password. It encrypts your recovery phrase in this browser and you'll type it to approve every transaction. PAYZEN never sees it and can't reset it."
+      />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!weak && !mismatch && pw && confirm) void finish();
+        }}
+        className="space-y-4"
+      >
+        <Field label="Wallet password" htmlFor="vault-pw" hint={weak ?? "At least 10 characters, mixing letters, numbers or symbols."}>
+          <Input id="vault-pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" aria-invalid={!!weak} />
+        </Field>
+        <Field label="Confirm password" htmlFor="vault-pw2" error={mismatch ?? undefined}>
+          <Input id="vault-pw2" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" aria-invalid={!!mismatch} />
+        </Field>
+        <div className="flex gap-3 rounded-2xl bg-mist p-3.5 text-[13px] text-ink-soft">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-deep" />
+          <p>If you forget this password, restore the wallet from your recovery phrase. Your account password and your wallet password are different on purpose.</p>
+        </div>
+        {error && (
+          <p role="alert" className="text-[13px] text-danger">
+            {error}
+          </p>
+        )}
+        <Button type="submit" block arrow loading={busy} disabled={!pw || !confirm || !!weak || !!mismatch}>
+          Encrypt and finish
+        </Button>
+      </form>
+    </>
+  );
+}
