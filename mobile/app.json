@@ -1,0 +1,70 @@
+{
+  "expo": {
+    "name": "PAYZEN",
+    "slug": "payzen-wallet",
+    "scheme": "payzen",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#101313",
+    "ios": {
+      "bundleIdentifier": "app.payzen.wallet",
+      "supportsTablet": false,
+      "config": { "usesNonExemptEncryption": false },
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "PAYZEN uses Face ID to unlock your wallet and confirm transactions."
+      }
+    },
+    "android": {
+      "package": "app.payzen.wallet",
+      "adaptiveIcon": {
+        "backgroundColor": "#101313",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": true,
+      "allowBackup": false,
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      "expo-sharing",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 120,
+          "backgroundColor": "#101313",
+          "resizeMode": "contain"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "PAYZEN uses the camera only to scan wallet address and payment QR codes.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        { "faceIDPermission": "PAYZEN uses Face ID to unlock your wallet and confirm transactions." }
+      ],
+      [
+        "expo-notifications",
+        { "color": "#00C987" }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
