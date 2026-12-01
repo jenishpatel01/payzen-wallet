@@ -32,6 +32,8 @@ import { getNetwork } from "@/lib/data/catalog";
 import { formatAmount, shortAddress, timeAgo } from "@/lib/format";
 import type { Device, TokenApproval } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { BACKEND_ENABLED } from "@/lib/api/client";
+import { LiveApprovals, LiveOverview, LiveRecovery } from "./live-security";
 
 type Tab = "overview" | "approvals" | "apps" | "devices" | "alerts" | "recovery";
 const TABS: { value: Tab; label: string }[] = [
@@ -413,12 +415,12 @@ export function SecurityView() {
       <div className="max-w-full overflow-x-auto pb-1 [scrollbar-width:none]">
         <Segmented label="Security section" value={tab} onChange={go} options={TABS} />
       </div>
-      {tab === "overview" && <Overview go={go} />}
-      {tab === "approvals" && <Approvals />}
+      {tab === "overview" && (BACKEND_ENABLED ? <LiveOverview /> : <Overview go={go} />)}
+      {tab === "approvals" && (BACKEND_ENABLED ? <LiveApprovals /> : <Approvals />)}
       {tab === "apps" && <Apps />}
       {tab === "devices" && <Devices />}
       {tab === "alerts" && <Alerts />}
-      {tab === "recovery" && <Recovery />}
+      {tab === "recovery" && (BACKEND_ENABLED ? <LiveRecovery /> : <Recovery />)}
       <span className="sr-only" aria-live="polite">{tab}</span>
     </div>
   );
