@@ -1,0 +1,86 @@
+# API
+
+Base path `/api/v1`. Interactive docs at `/api/docs` (non-production); machine-readable spec in [openapi.json](openapi.json) (regenerate with `npm run docs:openapi` in `backend/`). **92 operations.**
+
+## Conventions
+
+| Topic | Rule |
+| --- | --- |
+| Auth | Opaque session cookie (`pz_session`, `__Host-` prefixed when Secure). Every route is private unless marked public. |
+| CSRF | Unsafe methods on authenticated routes need `X-CSRF-Token` = value of the `pz_csrf` cookie. Unsafe methods from a browser must come from an allowed `Origin`. |
+| Bodies | `application/json` only, ≤ 64 KB. Unknown fields → 422. |
+| Success | `{ "data": … }`; lists `{ "data": [...], "meta": { "nextCursor": "…" | null } }` |
+| Errors | `{ "error": { "code", "message", "details"?, "requestId" } }`. Switch on `code`, never on `message`. |
+| Pagination | Keyset: `?limit=1..100&cursor=…` (stable under inserts) |
+| Amounts | Decimal strings in, `{ base, formatted }` out. Never JS numbers. |
+| Idempotency | `Idempotency-Key` header (8–128 chars) on `POST /transactions/submit` and `POST /payments/requests`. Same key + same body → same response; same key + different body → 422 `IDEMPOTENCY_KEY_REUSED`; concurrent duplicate → 409. |
+| Rate limits | 300 req/min/IP overall; auth 10/min, code entry 5/min, prepare 30/min, submit 20/min, approval scans 6/min. 429 `RATE_LIMITED` with `Retry-After`. |
+| Request ids | `X-Request-Id` accepted (8–64 chars) or generated; returned on every response and in error bodies. |
+| Estimates | Every fee, quote, rate and duration from a provider is labelled as an estimate (`estimate: true`, `disclaimer`). |
+
+## Error codes
+
+`VALIDATION_FAILED` 422 · `UNAUTHENTICATED` 401 · `SESSION_EXPIRED` 401 · `FORBIDDEN` 403 · `CSRF_FAILED` 403 · `NOT_FOUND` 404 · `CONFLICT` 409 · `RATE_LIMITED` 429 · `INVALID_CREDENTIALS` 401 · `ACCOUNT_SUSPENDED` 403 · `EMAIL_NOT_VERIFIED` 403 · `INVALID_CODE` 422 · `WEAK_PASSWORD` 422 · `IDEMPOTENCY_KEY_REUSED` 422 · `IDEMPOTENCY_IN_PROGRESS` 409 · `UNSUPPORTED_NETWORK` 422 · `MAINNET_DISABLED` 422 · `INVALID_ADDRESS` 422 · `UNSUPPORTED_ASSET` 422 · `INVALID_AMOUNT` 422 · `INSUFFICIENT_BALANCE` 422 · `INSUFFICIENT_FEE_BALANCE` 422 · `INTENT_EXPIRED` 422 · `INTENT_CONSUMED` 422 · `SIGNED_TX_INVALID` 400/422 · `SIGNED_TX_MISMATCH` 422 · `BROADCAST_REJECTED` 422 · `QUOTE_EXPIRED` 422 · `PROVIDER_NOT_CONFIGURED` 503 · `PROVIDER_UNAVAILABLE` 503/422 · `RPC_UNAVAILABLE` 503 · `PAYMENT_REQUEST_CLOSED` 422 · `DATABASE_UNAVAILABLE` 503 · `INTERNAL` 500.
+
+## Endpoints
+
+Public routes are marked 🌐; everything else needs a session.
+
+**Health & reference**
+- 🌐 `GET /health/live` · 🌐 `GET /health/ready`
+- 🌐 `GET /networks?testnets=` (integration status, `readable`, `transactable` per network) · 🌐 `GET /networks/:id/status` (live RPC) · 🌐 `GET /networks/:id/assets`
+- 🌐 `GET /assets?networkId=` · 🌐 `GET /assets/:id/price?currency=` (with source/asOf/stale, or a reason when unavailable)
+
+**Auth** ([authentication.md](authentication.md))
+- 🌐 `POST /auth/register` (always 202) · 🌐 `POST /auth/verify-email` · 🌐 `POST /auth/verify-email/resend`
+- 🌐 `POST /auth/login` → `AUTHENTICATED` | `OTP_REQUIRED {challengeId}` · 🌐 `POST /auth/login/verify`
+- `POST /auth/logout {everywhere?}` · `POST /auth/refresh` · 🌐 `GET /auth/session`
+- 🌐 `POST /auth/forgot-password` (always 202) · 🌐 `POST /auth/reset-password` · `POST /auth/change-password`
+
+**Users**
+- `GET /users/me` · `PATCH /users/me` · `DELETE /users/me` (password + `confirm: "DEACTIVATE"`)
+- `PUT /users/me/username` · `GET /users/me/settings` · `PATCH /users/me/settings`
+
+**Wallets** ([blockchain.md](blockchain.md))
+- `GET /wallets` · `POST /wallets` (public addresses only) · `GET|PATCH|DELETE /wallets/:id`
+- `POST /wallets/:id/accounts` · `POST /wallets/:id/accounts/:accountId/ownership-challenge` · `POST …/ownership-proof`
+- `GET /wallets/:id/assets` · `POST /wallets/:id/assets` · `POST /wallets/:id/balances/refresh`
+
+**Transactions**
+- `POST /transactions/prepare` · `POST /transactions/submit` (Idempotency-Key)
+- `GET /transactions?walletId&accountId&networkId&status&direction&limit&cursor` · `GET /transactions/:id` · `POST /transactions/:id/refresh`
+
+**Copilot**
+- `POST /copilot/analyze`
+
+**Payments**
+- `GET /payments/resolve/:username`
+- `GET /payments` · `GET|POST /payments/requests` (Idempotency-Key) · `GET /payments/requests/:id` · `POST …/decline` · `POST …/cancel`
+- `GET|POST /payments/links` · `PATCH /payments/links/:id` · 🌐 `GET /pay/:slug`
+- `GET|POST /payments/recipients` · `PATCH|DELETE /payments/recipients/:id`
+- `GET|POST /payments/recurring` · `GET|PATCH|DELETE /payments/recurring/:id`
+
+**Swaps & cross-chain**
+- `POST /swaps/quote` · `POST /swaps/execute` · `GET /swaps/orders` · `GET /swaps/orders/:id`
+
+**Portfolio**
+- `GET /portfolio/summary?currency=` · `GET /portfolio/allocation` · `GET /portfolio/history?range=`
+
+**Security**
+- `GET /security/overview` · `GET /security/events` · `POST /security/events/:id/resolve`
+- `GET /security/sessions` · `DELETE /security/sessions/:id` · `POST /security/sessions/revoke-others`
+- `GET /security/devices` · `POST /security/devices/:id/trust` · `DELETE /security/devices/:id`
+- `GET /security/approvals` · `POST /security/approvals/scan` · `POST /security/approvals/:id/refresh` · `POST /security/approvals/:id/revoke` (prepares a tx)
+- `GET|POST /security/apps` · `DELETE /security/apps/:id`
+
+**Notifications**
+- `GET /notifications?unread=` · `GET /notifications/unread-count` · `POST /notifications/:id/read` · `POST /notifications/read-all`
+
+**Admin** (roles)
+- `GET /admin/users` (ADMIN, SUPPORT with masked emails) · `PATCH /admin/users/:id/status` (ADMIN) · `GET /admin/audit-logs` (ADMIN) · `GET /admin/system` (ADMIN, SUPPORT)
+
+### Differences from the original proposal
+- `POST /auth/refresh` rotates the opaque session (there is no JWT).
+- `GET /assets/:id/price` returns `available: false` with a reason instead of a number when no trustworthy price exists.
+- `POST /payments/links` plus public `GET /pay/:slug`; `GET /payments` lists payment requests.
+- Added: `/auth/login/verify`, `/auth/session`, ownership proof, `/transactions/:id/refresh`, `/copilot/analyze`, `/swaps/*`, approvals scan/revoke, `/security/sessions`, `/admin/*`, `/networks/*`.

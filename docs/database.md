@@ -1,0 +1,99 @@
+# Database
+
+PostgreSQL, Prisma 7 (driver adapter `@prisma/adapter-pg`). Schema: [`backend/prisma/schema.prisma`](../backend/prisma/schema.prisma). Migrations: `backend/prisma/migrations/` (3 so far: `init`, `tx_intent_verified`, `payment_request_relations`).
+
+## Decisions
+
+- **Snake_case tables and columns**, camelCase in code (`@@map`/`@map`).
+- **UUID v4 keys**, except reference data with natural keys: `blockchain_networks.id` (`ethereum-sepolia`, `solana-devnet`…).
+- **Money is never floating point.**
+  - On-chain amounts are **base units** (wei, lamports, token atoms) in `NUMERIC(78,0)`; any uint256 fits. Code uses `bigint`.
+  - Fiat values are `NUMERIC(38,18)`, computed with `decimal.js`, and always stored with `source` + `as_of`.
+  - The API exchanges amounts as decimal **strings** (`{ base, formatted }`).
+  - Provider JSON prices are parsed from their source text (`parseJsonExact`), so `3051.27` never passes through a binary float.
+- **No key material anywhere.** There is no column for private keys, seed/recovery phrases or signing secrets. Request schemas are strict, so such fields are rejected before reaching a service.
+- **Hashes, not secrets:** session tokens and device cookies are stored as SHA-256; one-time codes and reset tokens as HMAC-SHA256 keyed with `SESSION_SECRET`; passwords as Argon2id.
+- **Soft delete only where history depends on it:** `users.deleted_at` (deactivation), `wallets.deleted_at` (transactions keep referencing the wallet). Everything else is hard-deleted or status-driven.
+- **Idempotency and duplicate prevention in the database:** `transaction_intents` are consumed with a conditional update inside a DB transaction (one intent → at most one transaction, `transactions.intent_id UNIQUE`); `idempotency_keys UNIQUE(user, route, key)`; `payment_requests UNIQUE(requester, idempotency_key)`; `recurring_payment_executions UNIQUE(rule, scheduled_for)`; `portfolio_snapshots UNIQUE(user, currency, taken_at)`; `transactions UNIQUE(network, hash, user)`.
+
+## ER diagram
+
+```mermaid
+erDiagram
+  users ||--|| user_profiles : has
+  users ||--|| user_settings : has
+  users ||--o{ user_sessions : opens
+  users ||--o{ connected_devices : uses
+  connected_devices ||--o{ user_sessions : "signed in from"
+  users ||--o{ auth_challenges : "codes/tokens"
+  users ||--o{ wallets : owns
+  wallets ||--o{ wallet_accounts : contains
+  wallet_accounts ||--o{ wallet_assets : tracks
+  supported_assets ||--o{ wallet_assets : "is"
+  blockchain_networks ||--o{ supported_assets : lists
+  wallet_accounts ||--o{ wallet_ownership_challenges : proves
+  users ||--o{ transaction_intents : prepares
+  wallet_accounts ||--o{ transaction_intents : from
+  transaction_intents ||--o| transactions : "submitted as"
+  users ||--o{ transactions : owns
+  wallet_accounts ||--o{ transactions : from
+  blockchain_networks ||--o{ transactions : on
+  transactions ||--o{ transaction_events : logs
+  users ||--o{ payment_requests : requests
+  users ||--o{ payment_requests : "is asked to pay"
+  payment_requests ||--o{ transactions : "paid by"
+  blockchain_networks ||--o{ payment_requests : on
+  supported_assets ||--o{ payment_requests : in
+  users ||--o{ payment_links : publishes
+  users ||--o{ payment_recipients : "address book"
+  users ||--o{ recurring_payment_rules : schedules
+  recurring_payment_rules ||--o{ recurring_payment_executions : "due runs"
+  users ||--o{ swap_quotes : requests
+  swap_quotes ||--o{ swap_orders : executes
+  wallet_accounts ||--o{ token_approvals : grants
+  users ||--o{ connected_applications : connects
+  users ||--o{ notifications : receives
+  users ||--o{ security_events : "security history"
+  users ||--o{ audit_logs : "actor of"
+  users ||--o{ idempotency_keys : uses
+  users ||--o{ portfolio_snapshots : "daily value"
+  asset_prices }o..o{ supported_assets : "price_source_id"
+```
+
+## Tables (29)
+
+| Group | Tables |
+| --- | --- |
+| Identity | `users`, `user_profiles`, `user_settings`, `user_sessions`, `connected_devices`, `auth_challenges` |
+| Chains | `blockchain_networks`, `supported_assets`, `asset_prices` |
+| Wallets | `wallets`, `wallet_accounts`, `wallet_ownership_challenges`, `wallet_assets` |
+| Transactions | `transaction_intents`, `transactions`, `transaction_events` |
+| Payments | `payment_recipients`, `payment_requests`, `payment_links`, `recurring_payment_rules`, `recurring_payment_executions` |
+| Swaps | `swap_quotes`, `swap_orders` (one table for same-chain and cross-chain, `cross_chain` flag) |
+| Security | `token_approvals`, `connected_applications`, `security_events`, `audit_logs` |
+| Platform | `notifications`, `idempotency_keys`, `portfolio_snapshots` |
+
+Key indexes: `transactions(status, last_checked_at)` for the monitor, `transactions(user_id, submitted_at DESC)` for history, `notifications(user_id, read_at, created_at DESC)`, `security_events(user_id, created_at DESC)`, `audit_logs(action, created_at DESC)`, expiry indexes on `user_sessions`, `auth_challenges`, `idempotency_keys`.
+
+## Retention policy (to implement as scheduled jobs before production)
+
+| Data | Keep | Then |
+| --- | --- | --- |
+| `auth_challenges` | until expiry + 7 days | delete |
+| `user_sessions` | until expiry + 30 days | delete |
+| `idempotency_keys` | 24 h (`expires_at`) | delete |
+| `transaction_intents` (unsubmitted) | 7 days | delete |
+| `notifications` | 180 days | delete |
+| `security_events` | 2 years | delete |
+| `audit_logs` | 7 years (financial record-keeping; confirm with counsel) | archive to cold storage |
+| `transactions`, `payment_requests` | life of account + legal retention | anonymise on account erasure |
+| Deactivated users | 30-day grace | scrub email/profile, keep pseudonymous financial records |
+
+The cleanup jobs are not written yet. They are listed in [production-readiness.md](production-readiness.md).
+
+## Backups
+
+- Managed Postgres with point-in-time recovery (WAL archiving), 35-day window, encrypted at rest.
+- Daily logical dump (`pg_dump -Fc`) to a separate account/region, 90-day retention.
+- Quarterly restore drill into a scratch database, verified by running the migration status check and the integration test suite against it.
+- `prisma migrate deploy` runs only forward migrations; destructive changes go through expand → migrate data → contract across releases.

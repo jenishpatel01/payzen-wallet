@@ -1,0 +1,22 @@
+# PAYZEN WALLET: Engineering documentation
+
+| Document | What it covers |
+| --- | --- |
+| [audit.md](audit.md) | Frontend audit and feature inventory (what is real, mock, planned) |
+| [architecture.md](architecture.md) | System architecture, modules, request lifecycle, background jobs |
+| [database.md](database.md) | ER diagram, schema decisions, money types, retention, backups |
+| [api.md](api.md) | API conventions and the full endpoint list ([openapi.json](openapi.json)) |
+| [authentication.md](authentication.md) | Accounts, sessions, CSRF, codes, lockout, passkeys/2FA evaluation |
+| [blockchain.md](blockchain.md) | Wallet model, chain adapters, send/receive, swaps, approvals, recurring payments, network status |
+| [security.md](security.md) | Threat model, controls, known findings |
+| [frontend-integration.md](frontend-integration.md) | Frontend ↔ backend contract, screen by screen |
+| [testing.md](testing.md) | Test strategy and latest results |
+| [deployment.md](deployment.md) | Deploying, configuration, migrations, backups, scaling |
+| [production-readiness.md](production-readiness.md) | What must be true before real funds or mainnet |
+| [phase-reports.md](phase-reports.md) | Per-phase implementation reports |
+| [mobile.md](mobile.md) | Native mobile app (Expo/React Native): architecture, screens, security model, integration, run/build |
+| [mobile-qa.md](mobile-qa.md) | Mobile app QA results and what still needs device testing |
+
+Backend code: [`../backend`](../backend/README.md). Web frontend: repository root (`src/`). Mobile app: [`../mobile`](../mobile/README.md).
+
+**One rule above all:** the PAYZEN backend is non-custodial. It never receives or stores private keys, seed phrases or signing secrets, and it never reports a transaction as successful without chain confirmation data.
