@@ -58,6 +58,8 @@ export interface NetworkDto {
   integrationStatus: "implemented" | "planned";
   readable: boolean;
   transactable: boolean;
+  requiredConfirmations?: number;
+  explorerTxUrl?: string | null;
 }
 
 export interface TransactionDto {
@@ -79,6 +81,7 @@ export interface TransactionDto {
   confirmations: number;
   requiredConfirmations: number;
   failure: { code: string; reason: string | null } | null;
+  note?: string | null;
   submittedAt: string;
   confirmedAt: string | null;
 }
@@ -90,4 +93,252 @@ export interface NotificationDto {
   body: string;
   read: boolean;
   createdAt: string;
+}
+
+export interface AssetDto {
+  id: string;
+  networkId: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  kind: "native" | "erc20" | "spl";
+  contractAddress: string | null;
+  hasMarketPrice: boolean;
+}
+
+export interface WalletAssetDto {
+  id: string;
+  assetId: string;
+  networkId: string;
+  symbol: string;
+  decimals: number;
+  balance: { base: string; formatted: string; atBlock: string | null; fetchedAt: string | null } | null;
+}
+
+export interface WalletAccountDto {
+  id: string;
+  family: "evm" | "solana";
+  address: string;
+  label: string | null;
+  ownershipVerified: boolean;
+  assets: WalletAssetDto[];
+}
+
+export interface WalletDto {
+  id: string;
+  name: string;
+  kind: string;
+  custody: "non-custodial";
+  tone: string;
+  status: string;
+  backupConfirmed: boolean;
+  createdAt: string;
+  accounts: WalletAccountDto[];
+}
+
+export interface PortfolioHolding {
+  walletId: string;
+  accountId: string;
+  assetId: string;
+  symbol: string;
+  networkId: string;
+  isTestnet: boolean;
+  balance: { base: string; formatted: string; atBlock: string | null; fetchedAt: string | null; stale: boolean } | null;
+  price: { value: string; change24hPct: string | null; source: string; asOf: string; stale: boolean } | null;
+  value: string | null;
+  valueUnavailableReason: string | null;
+}
+
+export interface PortfolioSummary {
+  currency: string;
+  total: string;
+  partial: boolean;
+  change24h: { value: string; pct: string | null; basis: string };
+  pnl: { value: null; reason: string };
+  holdings: PortfolioHolding[];
+}
+
+export interface PortfolioHistory {
+  available: boolean;
+  reason: string | null;
+  points: { t: string; value: string; partial: boolean }[];
+}
+
+export interface RiskIndicator {
+  code: string;
+  severity: "info" | "low" | "medium" | "high";
+  basis: "verified" | "heuristic";
+  message: string;
+}
+
+export interface CopilotAnalysis {
+  transactionSummary: string;
+  action: string;
+  network: { id: string; name: string; isTestnet: boolean };
+  destination: { address: string; isContract: boolean | null; label: string | null; knownContact: boolean; ownAccount: boolean; previouslyPaid: boolean };
+  asset: { symbol: string; decimals: number } | null;
+  amount: Amount | null;
+  estimatedFee: (Amount & { symbol: string }) | null;
+  requestedPermissions: { kind: string; token: string | null; spender: string; amount: string | null; unlimited: boolean }[];
+  riskIndicators: RiskIndicator[];
+  riskLevel: "low" | "medium" | "high";
+  warnings: string[];
+  limitations: string[];
+  analysisTimestamp: string;
+}
+
+/** POST /transactions/prepare. The unsigned transaction is signed as-is by the client. */
+export interface PreparedTransfer {
+  intentId: string;
+  expiresAt: string;
+  review: {
+    network: { id: string; name: string; isTestnet: boolean };
+    asset: { id: string; symbol: string; decimals: number };
+    from: string;
+    to: string;
+    recipient: { kind: string; label: string | null };
+    amount: Amount;
+    balance: { before: string; afterAmount: string };
+    fee: { estimate: true; symbol: string; method: string; chosen: string; options: { speed: string; expected: string; max: string }[]; extras: { label: string; amount: string }[] };
+  };
+  unsignedTransaction: Record<string, unknown> & { family: "evm" | "solana" };
+  analysis: CopilotAnalysis;
+}
+
+/** POST /security/approvals/:id/revoke */
+export interface PreparedRevoke {
+  intentId: string;
+  expiresAt: string;
+  unsignedTransaction: Record<string, unknown> & { family: "evm" };
+  fee: { estimate: true; symbol: string; expected: string; max: string };
+  analysis: CopilotAnalysis;
+  note: string;
+}
+
+export interface PaymentRequestDto {
+  id: string;
+  reference: string;
+  direction: "incoming" | "outgoing";
+  status: "open" | "paid" | "expired" | "declined" | "cancelled";
+  network: { id: string; name: string };
+  asset: { id: string; symbol: string; decimals: number };
+  amount: Amount;
+  receiveAddress: string;
+  requester: { username: string | null; displayName: string };
+  payer: { username: string | null; displayName: string } | null;
+  note: string | null;
+  qr: { uri: string };
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface PaymentLinkDto {
+  id: string;
+  label: string;
+  url: string;
+  active: boolean;
+  views: number;
+  network: { id: string; name: string };
+  asset: { id: string; symbol: string };
+  amount: Amount | null;
+  receiveAddress: string;
+  qr: { uri: string };
+  createdAt?: string;
+}
+
+export interface RecipientDto {
+  id: string;
+  name: string;
+  username: string | null;
+  family: string;
+  address: string;
+  favorite: boolean;
+  lastPaidAt: string | null;
+}
+
+export interface RecurringDto {
+  id: string;
+  label: string;
+  network: { id: string; name: string };
+  asset: { id: string; symbol: string };
+  recipient: { address: string; name: string | null };
+  amount: Amount;
+  frequency: "weekly" | "biweekly" | "monthly" | "quarterly";
+  nextRunAt: string;
+  active: boolean;
+  authorization: "manual_approval";
+  executions: { id: string; scheduledFor: string; status: string; transactionId: string | null }[];
+  createdAt?: string;
+}
+
+export interface SecurityOverview {
+  checklist: { id: string; ok: boolean; basis: string; detail: string }[];
+  counts: { activeSessions: number; devices: number; trustedDevices: number; connectedApps: number; activeApprovals: number; unlimitedApprovals: number };
+  note: string;
+}
+
+export interface SecurityEventDto {
+  id: string;
+  type: string;
+  severity: "info" | "low" | "medium" | "high";
+  ipPrefix: string | null;
+  userAgent: string | null;
+  metadata: unknown;
+  resolved: boolean;
+  createdAt: string;
+}
+
+export interface SessionDto {
+  id: string;
+  current: boolean;
+  device: { id: string; name: string; platform: string } | null;
+  ipPrefix: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+}
+
+export interface ApprovalDto {
+  id: string;
+  networkId: string;
+  token: { address: string; symbol: string | null; decimals: number | null };
+  spender: { address: string; label: string | null };
+  allowance: { base: string; formatted: string; unlimited: boolean } | null;
+  status: "active" | "revoked";
+  riskIndicators: { code: string; basis: string; message: string }[];
+  lastCheckedAt: string | null;
+}
+
+export interface DeviceDto {
+  id: string;
+  name: string;
+  platform: string;
+  trusted: boolean;
+  current: boolean;
+  lastActiveAt: string;
+}
+
+export interface ConnectedAppDto {
+  id: string;
+  name: string;
+  domain: string;
+  permissions: string[];
+  connectedAt: string;
+  lastActiveAt: string;
+}
+
+export interface SwapQuoteDto {
+  quoteId: string;
+  provider: string;
+  tool: string | null;
+  crossChain: boolean;
+  from: { networkId: string; symbol: string; amount: string };
+  to: { networkId: string; symbol: string; estimatedAmount: string; minimumAmount: string };
+  slippageBps: number;
+  fees: { name: string; amountBase: string; token: string; amountUsd: string | null; included: boolean }[];
+  gasCosts: { amountBase: string; token: string; amountUsd: string | null }[];
+  estimatedSeconds: number | null;
+  approvalRequired: boolean;
+  expiresAt: string;
+  disclaimer: string;
 }
