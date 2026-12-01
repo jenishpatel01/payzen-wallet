@@ -1,6 +1,9 @@
 "use client";
 
 import { create } from "zustand";
+import { BACKEND_ENABLED, errorMessage } from "@/lib/api/client";
+import { usersApi } from "@/lib/api/endpoints";
+import { toast } from "@/lib/store/toast";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { DEMO_USER } from "@/lib/data/account";
 
@@ -46,7 +49,13 @@ export const useProfile = create<ProfileState>()(
       editorOpen: false,
       openEditor: () => set({ editorOpen: true }),
       closeEditor: () => set({ editorOpen: false }),
-      save: (p) => set(p),
+      save: (p) => {
+        set(p);
+        if (!BACKEND_ENABLED) return;
+        void usersApi
+          .updateProfile({ displayName: p.name, bio: p.bio ?? null, location: p.location ?? null })
+          .catch((e) => toast.danger("Couldn't save your profile", errorMessage(e)));
+      },
     }),
     {
       name: "payzen-profile",
