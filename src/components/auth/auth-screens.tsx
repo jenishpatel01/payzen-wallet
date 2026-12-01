@@ -36,8 +36,14 @@ function strength(pw: string) {
   return s;
 }
 
+/** Only same-site relative paths are allowed as a post-login destination (no open redirects). */
+const safeNext = (v: string | null) => (v && v.startsWith("/") && !v.startsWith("//") ? v : "/dashboard");
+
 export function LoginScreen() {
   const router = useRouter();
+  const params = useSearchParams();
+  const next = safeNext(params.get("next"));
+  const expired = params.get("expired") === "1";
   const [email, setEmail] = useState(BACKEND_ENABLED ? "" : "aarav@payzen.demo");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -53,8 +59,8 @@ export function LoginScreen() {
     if (BACKEND_ENABLED) {
       try {
         const r = await authApi.login({ email, password });
-        if (r.status === "AUTHENTICATED") return router.push("/dashboard");
-        return router.push(`/verify-otp?email=${encodeURIComponent(email)}&next=/dashboard&challenge=${r.challengeId}`);
+        if (r.status === "AUTHENTICATED") return router.push(next);
+        return router.push(`/verify-otp?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}&challenge=${r.challengeId}`);
       } catch (err) {
         setLoading(false);
         if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED")
@@ -69,6 +75,11 @@ export function LoginScreen() {
   return (
     <>
       <AuthHeading eyebrow="Welcome back" title="Sign in to PAYZEN" sub="Your financial world, one intelligent wallet." />
+      {expired && (
+        <p role="status" className="mb-4 rounded-2xl bg-warning/10 px-4 py-3 text-[13px] text-ink-soft ring-1 ring-warning/25">
+          Your session ended, so you were signed out. Sign in again to continue.
+        </p>
+      )}
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Email" htmlFor="email">
           <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
