@@ -1,0 +1,163 @@
+import { Inject, Injectable } from "@nestjs/common";
+import type { Request, Response, CookieOptions } from "express";
+import { ENV, type Env } from "../../config/env.js";
+import { hmac, randomToken, sha256 } from "../../common/crypto.js";
+import { ErrorCode, unauthenticated } from "../../common/errors.js";
+import type { AuthUser, ClientInfo } from "../../common/http.js";
+import { PrismaService } from "../../infra/prisma.service.js";
+import type { DevicePlatform } from "../../generated/prisma/enums.js";
+
+/** Cookie names. `__Host-` (Secure, Path=/, no Domain) whenever cookies are Secure. */
+export function cookieNames(env: Env) {
+  const p = env.COOKIE_SECURE ? "__Host-" : "";
+  return { session: `${p}pz_session`, csrf: `${p}pz_csrf`, device: `${p}pz_device` };
+}
+
+const LAST_SEEN_WRITE_INTERVAL_MS = 60_000;
+
+/**
+ * Opaque, server-side sessions.
+ * - The browser holds a 256-bit random token in an HttpOnly, SameSite=Lax cookie.
+ * - The database stores only SHA-256(token), so a DB read can't hijack sessions.
+ * - Absolute expiry (SESSION_TTL_HOURS) + sliding idle expiry (SESSION_IDLE_MINUTES).
+ * - Revocation is immediate: the row is checked on every request.
+ * - CSRF token = HMAC(secret, "csrf:" + sessionId), exposed in a readable cookie and
+ *   required back in the X-CSRF-Token header on unsafe requests (double submit, session-bound).
+ */
+@Injectable()
+export class SessionService {
+  readonly cookies: ReturnType<typeof cookieNames>;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(ENV) private readonly env: Env,
+  ) {
+    this.cookies = cookieNames(env);
+  }
+
+  csrfFor(sessionId: string) {
+    return hmac(this.env.SESSION_SECRET, `csrf:${sessionId}`);
+  }
+
+  private baseCookie(): CookieOptions {
+    return { secure: this.env.COOKIE_SECURE, sameSite: "lax", path: "/" };
+  }
+
+  async create(userId: string, deviceId: string | null, client: ClientInfo) {
+    const token = randomToken(32);
+    const now = Date.now();
+    const session = await this.prisma.userSession.create({
+      data: {
+        userId,
+        deviceId,
+        tokenHash: sha256(token),
+        ipPrefix: client.ipPrefix,
+        userAgent: client.userAgent,
+        expiresAt: new Date(now + this.env.SESSION_TTL_HOURS * 3_600_000),
+        idleExpiresAt: new Date(now + this.env.SESSION_IDLE_MINUTES * 60_000),
+      },
+    });
+    return { token, session };
+  }
+
+  writeCookies(res: Response, token: string, sessionId: string, expiresAt: Date) {
+    res.cookie(this.cookies.session, token, { ...this.baseCookie(), httpOnly: true, expires: expiresAt });
+    res.cookie(this.cookies.csrf, this.csrfFor(sessionId), { ...this.baseCookie(), httpOnly: false, expires: expiresAt });
+  }
+
+  clearCookies(res: Response) {
+    res.clearCookie(this.cookies.session, { ...this.baseCookie(), httpOnly: true });
+    res.clearCookie(this.cookies.csrf, { ...this.baseCookie(), httpOnly: false });
+  }
+
+  /** Resolves the session cookie to an authenticated principal, or null. Throws on expired/revoked. */
+  async authenticate(req: Request): Promise<AuthUser | null> {
+    const token = (req.cookies as Record<string, string> | undefined)?.[this.cookies.session];
+    if (!token) return null;
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw unauthenticated();
+    const session = await this.prisma.userSession.findUnique({
+      where: { tokenHash: sha256(token) },
+      include: { user: { select: { id: true, email: true, role: true, status: true } } },
+    });
+    if (!session || session.revokedAt) throw unauthenticated(ErrorCode.SESSION_EXPIRED, "Your session has ended. Sign in again.");
+    const now = new Date();
+    if (session.expiresAt <= now || session.idleExpiresAt <= now)
+      throw unauthenticated(ErrorCode.SESSION_EXPIRED, "Your session has expired. Sign in again.");
+    if (session.user.status === "SUSPENDED" || session.user.status === "DEACTIVATED") {
+      await this.revoke(session.id, "account_inactive");
+      throw unauthenticated(ErrorCode.ACCOUNT_SUSPENDED, "This account is not active");
+    }
+    if (now.getTime() - session.lastSeenAt.getTime() > LAST_SEEN_WRITE_INTERVAL_MS) {
+      const idle = new Date(Math.min(now.getTime() + this.env.SESSION_IDLE_MINUTES * 60_000, session.expiresAt.getTime()));
+      await this.prisma.userSession.update({ where: { id: session.id }, data: { lastSeenAt: now, idleExpiresAt: idle } });
+      if (session.deviceId) await this.prisma.device.update({ where: { id: session.deviceId }, data: { lastSeenAt: now } }).catch(() => undefined);
+    }
+    return { id: session.user.id, email: session.user.email, role: session.user.role, sessionId: session.id, deviceId: session.deviceId };
+  }
+
+  async revoke(sessionId: string, reason: string) {
+    await this.prisma.userSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: reason } });
+  }
+
+  async revokeAll(userId: string, reason: string, exceptSessionId?: string) {
+    const r = await this.prisma.userSession.updateMany({
+      where: { userId, revokedAt: null, ...(exceptSessionId ? { id: { not: exceptSessionId } } : {}) },
+      data: { revokedAt: new Date(), revokeReason: reason },
+    });
+    return r.count;
+  }
+
+  // ── Devices ──────────────────────────────────────────────────────────────
+
+  /** Reads (or mints) the long-lived random device cookie. Only its hash is stored. */
+  deviceKey(req: Request, res: Response): string {
+    const existing = (req.cookies as Record<string, string> | undefined)?.[this.cookies.device];
+    if (existing && /^[A-Za-z0-9_-]{32}$/.test(existing)) return existing;
+    const key = randomToken(24);
+    res.cookie(this.cookies.device, key, { ...this.baseCookie(), httpOnly: true, maxAge: 400 * 86_400_000 });
+    return key;
+  }
+
+  async resolveDevice(userId: string, deviceKey: string, client: ClientInfo) {
+    const deviceKeyHash = sha256(deviceKey);
+    const existing = await this.prisma.device.findUnique({ where: { userId_deviceKeyHash: { userId, deviceKeyHash } } });
+    if (existing && !existing.removedAt) {
+      const device = await this.prisma.device.update({
+        where: { id: existing.id },
+        data: { lastSeenAt: new Date(), lastIpPrefix: client.ipPrefix, userAgent: client.userAgent },
+      });
+      return { device, isNew: false, deviceKeyHash };
+    }
+    const { name, platform } = describeUserAgent(client.userAgent);
+    const device = existing
+      ? await this.prisma.device.update({
+          where: { id: existing.id },
+          data: { removedAt: null, trustedAt: null, firstSeenAt: new Date(), lastSeenAt: new Date(), name, platform, userAgent: client.userAgent, lastIpPrefix: client.ipPrefix },
+        })
+      : await this.prisma.device.create({
+          data: { userId, deviceKeyHash, name, platform, userAgent: client.userAgent, lastIpPrefix: client.ipPrefix },
+        });
+    return { device, isNew: true, deviceKeyHash };
+  }
+}
+
+/** Coarse device naming from the User-Agent (display only, never used for security decisions). */
+export function describeUserAgent(ua: string | null): { name: string; platform: DevicePlatform } {
+  const s = ua ?? "";
+  const platform: DevicePlatform = /iPhone|iPad|iOS/i.test(s)
+    ? "IOS"
+    : /Android/i.test(s)
+      ? "ANDROID"
+      : /Mac OS X|Macintosh/i.test(s)
+        ? "MACOS"
+        : /Windows/i.test(s)
+          ? "WINDOWS"
+          : /Linux/i.test(s)
+            ? "LINUX"
+            : s
+              ? "WEB"
+              : "UNKNOWN";
+  const browser = /Edg\//.test(s) ? "Edge" : /Chrome\//.test(s) ? "Chrome" : /Firefox\//.test(s) ? "Firefox" : /Safari\//.test(s) ? "Safari" : "Browser";
+  const os = { IOS: "iOS", ANDROID: "Android", MACOS: "macOS", WINDOWS: "Windows", LINUX: "Linux", WEB: "Web", UNKNOWN: "Unknown device" }[platform];
+  return { name: platform === "UNKNOWN" ? os : `${browser} on ${os}`, platform };
+}

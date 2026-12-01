@@ -1,0 +1,317 @@
+import { HttpStatus, Inject, Injectable } from "@nestjs/common";
+import type { Request, Response } from "express";
+import { ENV, type Env } from "../../config/env.js";
+import { AppError, ErrorCode, unauthenticated } from "../../common/errors.js";
+import type { AuthUser, ClientInfo } from "../../common/http.js";
+import { PrismaService } from "../../infra/prisma.service.js";
+import { AuditService } from "../../infra/audit.service.js";
+import { MailService } from "../mail/mail.service.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
+import { SecurityEventsService } from "../security/security-events.service.js";
+import { ChallengeService } from "./challenge.service.js";
+import { PasswordService } from "./password.service.js";
+import { SessionService } from "./session.service.js";
+
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MINUTES = 15;
+
+/** Same response for wrong email, wrong password and a temporarily locked account. */
+const invalidCredentials = () =>
+  new AppError(
+    HttpStatus.UNAUTHORIZED,
+    ErrorCode.INVALID_CREDENTIALS,
+    "Those details didn't match. After several failed attempts, sign-in pauses for 15 minutes.",
+  );
+
+export const normaliseEmail = (email: string) => email.trim().toLowerCase();
+
+export type LoginResult =
+  | { status: "AUTHENTICATED"; user: { id: string; email: string } }
+  | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: Date };
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly passwords: PasswordService,
+    private readonly sessions: SessionService,
+    private readonly challenges: ChallengeService,
+    private readonly mail: MailService,
+    private readonly notifications: NotificationsService,
+    private readonly securityEvents: SecurityEventsService,
+    private readonly audit: AuditService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  // ── Registration & email verification ────────────────────────────────────
+
+  /**
+   * Always answers the same way whether or not the email is registered.
+   * A new address gets a verification code; an existing one gets a
+   * "someone tried to sign up with your email" notice instead.
+   */
+  async register(input: { email: string; password: string; displayName: string }, client: ClientInfo) {
+    const email = normaliseEmail(input.email);
+    this.passwords.assertStrong(input.password, { email });
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+
+    if (existing) {
+      await this.mail.send({
+        to: email,
+        template: "signup-existing",
+        subject: "Sign-up attempt on PAYZEN",
+        text: `Someone tried to create a PAYZEN account with this email. If it was you, sign in or reset your password at ${this.env.APP_BASE_URL}/forgot-password. If not, you can ignore this message.`,
+      });
+      return { accepted: true };
+    }
+
+    const passwordHash = await this.passwords.hash(input.password);
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        passwordChangedAt: new Date(),
+        profile: { create: { displayName: input.displayName.trim() } },
+        settings: { create: {} },
+      },
+    });
+    await this.sendVerification(user.id, email);
+    await this.securityEvents.record(user.id, "REGISTERED", { client });
+    await this.audit.record({ actorUserId: user.id, action: "auth.register", targetType: "user", targetId: user.id, client });
+    return { accepted: true };
+  }
+
+  private async sendVerification(userId: string, email: string) {
+    const { secret } = await this.challenges.issue(userId, "EMAIL_VERIFICATION", { kind: "code" });
+    await this.mail.send({
+      to: email,
+      template: "verify-email",
+      subject: "Your PAYZEN verification code",
+      text: `Your PAYZEN verification code is ${secret}. It expires in 30 minutes. PAYZEN will never ask for your recovery phrase.`,
+      vars: { code: secret },
+    });
+  }
+
+  async resendVerification(emailInput: string) {
+    const email = normaliseEmail(emailInput);
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (user && !user.emailVerifiedAt && !user.deletedAt) await this.sendVerification(user.id, email);
+    return { accepted: true };
+  }
+
+  async verifyEmail(input: { email: string; code: string }, req: Request, res: Response, client: ClientInfo) {
+    const email = normaliseEmail(input.email);
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user || user.deletedAt) throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CODE, "That code is incorrect or has expired");
+    await this.challenges.consumeCode({ userId: user.id, purpose: "EMAIL_VERIFICATION" }, input.code);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { emailVerifiedAt: user.emailVerifiedAt ?? new Date(), status: user.status === "PENDING_VERIFICATION" ? "ACTIVE" : user.status },
+    });
+    await this.securityEvents.record(user.id, "EMAIL_VERIFIED", { client });
+    // Proving the inbox on this device also counts as the new-device check.
+    const { device } = await this.sessions.resolveDevice(user.id, this.sessions.deviceKey(req, res), client);
+    await this.prisma.device.update({ where: { id: device.id }, data: { trustedAt: device.trustedAt ?? new Date() } });
+    return this.startSession(user.id, user.email, device.id, res, client);
+  }
+
+  // ── Login ────────────────────────────────────────────────────────────────
+
+  async login(input: { email: string; password: string }, req: Request, res: Response, client: ClientInfo): Promise<LoginResult> {
+    const email = normaliseEmail(input.email);
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    // Unknown email: spend the same time on a dummy hash, then fail identically.
+    if (!user || user.deletedAt) {
+      await this.passwords.verify(null, input.password);
+      throw invalidCredentials();
+    }
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      await this.passwords.verify(null, input.password);
+      await this.securityEvents.record(user.id, "LOGIN_FAILED", { severity: "MEDIUM", client, metadata: { reason: "locked" } });
+      throw invalidCredentials();
+    }
+
+    const ok = await this.passwords.verify(user.passwordHash, input.password);
+    if (!ok) {
+      await this.recordFailedLogin(user.id, user.email, user.failedLoginCount + 1, client);
+      throw invalidCredentials();
+    }
+
+    // Correct password from here on, so account-state errors don't leak registration.
+    if (user.status === "SUSPENDED" || user.status === "DEACTIVATED")
+      throw new AppError(HttpStatus.FORBIDDEN, ErrorCode.ACCOUNT_SUSPENDED, "This account is not active. Contact support.");
+    if (!user.emailVerifiedAt) {
+      await this.sendVerification(user.id, user.email);
+      throw new AppError(HttpStatus.FORBIDDEN, ErrorCode.EMAIL_NOT_VERIFIED, "Verify your email first. We've sent you a new code.");
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        failedLoginCount: 0,
+        lockedUntil: null,
+        ...(this.passwords.needsRehash(user.passwordHash) ? { passwordHash: await this.passwords.hash(input.password) } : {}),
+      },
+    });
+
+    const { device, isNew, deviceKeyHash } = await this.sessions.resolveDevice(user.id, this.sessions.deviceKey(req, res), client);
+    if (this.env.LOGIN_OTP_NEW_DEVICE && !device.trustedAt) {
+      const challenge = await this.challenges.issue(user.id, "LOGIN_OTP", { kind: "code", deviceKeyHash });
+      await this.mail.send({
+        to: user.email,
+        template: "login-otp",
+        subject: "Your PAYZEN sign-in code",
+        text: `Use ${challenge.secret} to finish signing in on ${device.name}. It expires in 10 minutes. If this wasn't you, change your password now.`,
+        vars: { code: challenge.secret },
+      });
+      if (isNew) await this.securityEvents.record(user.id, "LOGIN_NEW_DEVICE", { severity: "LOW", client, metadata: { device: device.name } });
+      return { status: "OTP_REQUIRED", challengeId: challenge.id, expiresAt: challenge.expiresAt };
+    }
+
+    await this.startSession(user.id, user.email, device.id, res, client);
+    return { status: "AUTHENTICATED", user: { id: user.id, email: user.email } };
+  }
+
+  async verifyLoginOtp(input: { challengeId: string; code: string }, req: Request, res: Response, client: ClientInfo) {
+    const pending = await this.prisma.authChallenge.findUnique({ where: { id: input.challengeId }, include: { user: true } });
+    if (!pending || pending.purpose !== "LOGIN_OTP")
+      throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CODE, "That code is incorrect or has expired");
+    try {
+      await this.challenges.consumeCode({ userId: pending.userId, purpose: "LOGIN_OTP", challengeId: pending.id }, input.code);
+    } catch (err) {
+      await this.securityEvents.record(pending.userId, "LOGIN_OTP_FAILED", { severity: "LOW", client });
+      throw err;
+    }
+    // The code is bound to the device that started the login.
+    const deviceKey = this.sessions.deviceKey(req, res);
+    const { device, deviceKeyHash } = await this.sessions.resolveDevice(pending.userId, deviceKey, client);
+    if (pending.deviceKeyHash && pending.deviceKeyHash !== deviceKeyHash)
+      throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CODE, "Finish signing in on the device where you started");
+    await this.prisma.device.update({ where: { id: device.id }, data: { trustedAt: new Date() } });
+    await this.notifications.notify(pending.userId, {
+      kind: "SECURITY",
+      force: true,
+      title: "New sign-in",
+      body: `Your account was signed in on ${device.name}. If this wasn't you, change your password and remove the device.`,
+    });
+    await this.startSession(pending.userId, pending.user.email, device.id, res, client);
+    return { status: "AUTHENTICATED" as const, user: { id: pending.userId, email: pending.user.email } };
+  }
+
+  private async recordFailedLogin(userId: string, email: string, count: number, client: ClientInfo) {
+    const lock = count >= MAX_FAILED_LOGINS;
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: lock ? { failedLoginCount: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } : { failedLoginCount: count },
+    });
+    await this.securityEvents.record(userId, lock ? "ACCOUNT_LOCKED" : "LOGIN_FAILED", { severity: lock ? "HIGH" : "LOW", client });
+    if (lock) {
+      await this.notifications.notify(userId, {
+        kind: "SECURITY",
+        force: true,
+        title: "Sign-in paused",
+        body: `We paused sign-in for ${LOCK_MINUTES} minutes after several wrong passwords.`,
+      });
+      await this.mail.send({
+        to: email,
+        template: "account-locked",
+        subject: "PAYZEN sign-in paused",
+        text: `We paused sign-in to your PAYZEN account for ${LOCK_MINUTES} minutes after ${MAX_FAILED_LOGINS} wrong passwords. If this wasn't you, reset your password at ${this.env.APP_BASE_URL}/forgot-password.`,
+      });
+    }
+  }
+
+  private async startSession(userId: string, email: string, deviceId: string, res: Response, client: ClientInfo) {
+    const { token, session } = await this.sessions.create(userId, deviceId, client);
+    this.sessions.writeCookies(res, token, session.id, session.expiresAt);
+    await this.prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+    await this.securityEvents.record(userId, "LOGIN_SUCCESS", { client });
+    await this.audit.record({ actorUserId: userId, action: "auth.session.create", targetType: "session", targetId: session.id, client });
+    return { status: "AUTHENTICATED" as const, user: { id: userId, email } };
+  }
+
+  // ── Session lifecycle ────────────────────────────────────────────────────
+
+  async logout(user: AuthUser, res: Response, client: ClientInfo, everywhere = false) {
+    if (everywhere) {
+      const count = await this.sessions.revokeAll(user.id, "logout_all");
+      await this.securityEvents.record(user.id, "ALL_SESSIONS_REVOKED", { client, metadata: { count } });
+    } else {
+      await this.sessions.revoke(user.sessionId, "logout");
+      await this.securityEvents.record(user.id, "LOGOUT", { client });
+    }
+    this.sessions.clearCookies(res);
+    return { signedOut: true };
+  }
+
+  /** Rotates the session token (call after privilege changes or periodically). */
+  async refresh(user: AuthUser, res: Response, client: ClientInfo) {
+    const current = await this.prisma.userSession.findUnique({ where: { id: user.sessionId } });
+    if (!current) throw unauthenticated();
+    const { token, session } = await this.sessions.create(user.id, current.deviceId, client);
+    // The new session keeps the original absolute expiry: rotation can't extend a session forever.
+    await this.prisma.userSession.update({ where: { id: session.id }, data: { expiresAt: current.expiresAt } });
+    await this.sessions.revoke(current.id, "rotated");
+    this.sessions.writeCookies(res, token, session.id, current.expiresAt);
+    return { rotated: true, expiresAt: current.expiresAt };
+  }
+
+  // ── Passwords ────────────────────────────────────────────────────────────
+
+  async forgotPassword(emailInput: string, client: ClientInfo) {
+    const email = normaliseEmail(emailInput);
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (user && !user.deletedAt) {
+      const { secret } = await this.challenges.issue(user.id, "PASSWORD_RESET", { kind: "token" });
+      await this.mail.send({
+        to: email,
+        template: "password-reset",
+        subject: "Reset your PAYZEN password",
+        text: `Reset your password: ${this.env.APP_BASE_URL}/reset-password?token=${secret}\nThe link expires in 30 minutes. Resetting your password does not affect your wallets: PAYZEN never has your recovery phrase.`,
+        vars: { token: secret },
+      });
+      await this.securityEvents.record(user.id, "PASSWORD_RESET_REQUESTED", { client });
+    }
+    return { accepted: true };
+  }
+
+  async resetPassword(input: { token: string; password: string }, client: ClientInfo) {
+    const challenge = await this.challenges.consumeToken("PASSWORD_RESET", input.token);
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: challenge.userId } });
+    this.passwords.assertStrong(input.password, { email: user.email });
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: await this.passwords.hash(input.password),
+        passwordChangedAt: new Date(),
+        failedLoginCount: 0,
+        lockedUntil: null,
+        // Reaching the inbox proves the email, so an unverified account becomes verified.
+        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+        status: user.status === "PENDING_VERIFICATION" ? "ACTIVE" : user.status,
+      },
+    });
+    const revoked = await this.sessions.revokeAll(user.id, "password_reset");
+    await this.securityEvents.record(user.id, "PASSWORD_RESET", { severity: "MEDIUM", client, metadata: { sessionsRevoked: revoked } });
+    await this.notifications.notify(user.id, { kind: "SECURITY", force: true, title: "Password reset", body: "Your password was reset and every session was signed out." });
+    await this.audit.record({ actorUserId: user.id, action: "auth.password.reset", targetType: "user", targetId: user.id, client });
+    return { reset: true };
+  }
+
+  async changePassword(user: AuthUser, input: { currentPassword: string; newPassword: string }, client: ClientInfo) {
+    const row = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    if (!(await this.passwords.verify(row.passwordHash, input.currentPassword)))
+      throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CREDENTIALS, "Your current password is incorrect");
+    this.passwords.assertStrong(input.newPassword, { email: row.email });
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await this.passwords.hash(input.newPassword), passwordChangedAt: new Date() },
+    });
+    const revoked = await this.sessions.revokeAll(user.id, "password_changed", user.sessionId);
+    await this.securityEvents.record(user.id, "PASSWORD_CHANGED", { severity: "MEDIUM", client, metadata: { otherSessionsRevoked: revoked } });
+    await this.notifications.notify(user.id, { kind: "SECURITY", force: true, title: "Password changed", body: "Your password was changed. Other sessions were signed out." });
+    await this.audit.record({ actorUserId: user.id, action: "auth.password.change", targetType: "user", targetId: user.id, client });
+    return { changed: true, otherSessionsRevoked: revoked };
+  }
+}
