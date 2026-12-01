@@ -42,6 +42,9 @@ export const loadVault = (walletId: string) => tx<VaultRecord | undefined>("read
 export const hasVault = async (walletId: string) => !!(await loadVault(walletId).catch(() => undefined));
 export const deleteVault = (walletId: string) => tx("readwrite", (s) => s.delete(walletId));
 
+/** Stores an already-encrypted record (used when the wallet id is only known after registering the address). */
+export const storeVaultRecord = (walletId: string, record: VaultRecord) => tx("readwrite", (s) => s.put(record, walletId));
+
 /** Encrypts and stores the phrase for a wallet. Returns the derived public address. */
 export async function saveVault(walletId: string, phrase: string, password: string) {
   const address = evmAddressForPhrase(phrase);

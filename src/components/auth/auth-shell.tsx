@@ -69,8 +69,8 @@ export function AuthHeading({ eyebrow, title, sub }: { eyebrow?: string; title: 
 }
 
 /** Onboarding progress dots */
-export function OnboardingSteps({ current }: { current: number }) {
-  const labels = ["Create", "Back up", "Verify", "PIN", "Biometrics"];
+export function OnboardingSteps({ current, live = false }: { current: number; live?: boolean }) {
+  const labels = live ? ["Create", "Back up", "Verify", "Secure"] : ["Create", "Back up", "Verify", "PIN", "Biometrics"];
   return (
     <ol className="mb-8 flex items-center gap-1.5" aria-label={`Step ${current + 1} of ${labels.length}`}>
       {labels.map((l, i) => (

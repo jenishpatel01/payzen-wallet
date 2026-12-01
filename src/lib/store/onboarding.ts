@@ -34,10 +34,13 @@ export const DEMO_WORDLIST = [...new Set(DEMO_WORDS)];
 
 interface OnboardingState {
   phrase: string[] | null;
+  /** Live mode: true when the phrase came from Import (no backup quiz needed) */
+  imported: boolean;
   walletName: string;
   pinSet: boolean;
   biometrics: boolean | null;
   setPhrase: (p: string[] | null) => void;
+  setImported: (v: boolean) => void;
   setWalletName: (n: string) => void;
   setPinSet: (v: boolean) => void;
   setBiometrics: (v: boolean) => void;
@@ -47,13 +50,15 @@ interface OnboardingState {
 
 export const useOnboarding = create<OnboardingState>()((set) => ({
   phrase: null,
+  imported: false,
   walletName: "My PAYZEN Wallet",
   pinSet: false,
   biometrics: null,
   setPhrase: (phrase) => set({ phrase }),
+  setImported: (imported) => set({ imported }),
   setWalletName: (walletName) => set({ walletName }),
   setPinSet: (pinSet) => set({ pinSet }),
   setBiometrics: (biometrics) => set({ biometrics }),
   wipePhrase: () => set({ phrase: null }),
-  reset: () => set({ phrase: null, walletName: "My PAYZEN Wallet", pinSet: false, biometrics: null }),
+  reset: () => set({ phrase: null, imported: false, walletName: "My PAYZEN Wallet", pinSet: false, biometrics: null }),
 }));
