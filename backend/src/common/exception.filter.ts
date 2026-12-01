@@ -1,0 +1,56 @@
+import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, HttpStatus, Logger } from "@nestjs/common";
+import { ThrottlerException } from "@nestjs/throttler";
+import type { Response } from "express";
+import { AppError, ErrorCode } from "./errors.js";
+import type { AppRequest } from "./http.js";
+
+/**
+ * Standard error envelope:
+ *   { "error": { "code": "VALIDATION_FAILED", "message": "...", "details": [...], "requestId": "..." } }
+ * Internal errors never leak stack traces or driver messages to clients.
+ */
+@Catch()
+export class AllExceptionsFilter implements ExceptionFilter {
+  private readonly log = new Logger("Errors");
+
+  catch(exception: unknown, host: ArgumentsHost) {
+    const ctx = host.switchToHttp();
+    const res = ctx.getResponse<Response>();
+    const req = ctx.getRequest<AppRequest>();
+    const { status, code, message, details } = this.map(exception);
+    if (status >= 500) this.log.error({ err: exception, requestId: req.id }, "Unhandled error");
+    res.status(status).json({ error: { code, message, ...(details !== undefined ? { details } : {}), requestId: req.id ?? null } });
+  }
+
+  private map(e: unknown): { status: number; code: string; message: string; details?: unknown } {
+    if (e instanceof AppError) return { status: e.status, code: e.code, message: e.message, details: e.details };
+    if (e instanceof ThrottlerException)
+      return { status: 429, code: ErrorCode.RATE_LIMITED, message: "Too many requests. Please wait and try again." };
+    const prismaCode = (e as { code?: unknown })?.code;
+    if (typeof prismaCode === "string" && /^P\d{4}$/.test(prismaCode)) {
+      if (prismaCode === "P2002") return { status: 409, code: ErrorCode.CONFLICT, message: "This record already exists" };
+      if (prismaCode === "P2025") return { status: 404, code: ErrorCode.NOT_FOUND, message: "Resource not found" };
+      if (prismaCode === "P1001" || prismaCode === "P1002" || prismaCode === "P2024")
+        return { status: 503, code: "DATABASE_UNAVAILABLE", message: "The service is temporarily unavailable" };
+    }
+    if (e instanceof HttpException) {
+      const status = e.getStatus();
+      const code =
+        status === 404 ? ErrorCode.NOT_FOUND
+        : status === 401 ? ErrorCode.UNAUTHENTICATED
+        : status === 403 ? ErrorCode.FORBIDDEN
+        : status === 413 ? "PAYLOAD_TOO_LARGE"
+        : status === 400 ? "BAD_REQUEST"
+        : status >= 500 ? ErrorCode.INTERNAL
+        : "HTTP_ERROR";
+      return { status, code, message: status >= 500 ? "Something went wrong" : e.message };
+    }
+    // body-parser errors (malformed JSON, payload too large) carry a numeric status
+    const s = (e as { status?: unknown; type?: unknown })?.status;
+    if (typeof s === "number" && s >= 400 && s < 500) {
+      const tooLarge = (e as { type?: unknown }).type === "entity.too.large";
+      return { status: s, code: tooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST", message: tooLarge ? "Request body is too large" : "Malformed request body" };
+    }
+    return { status: HttpStatus.INTERNAL_SERVER_ERROR, code: ErrorCode.INTERNAL, message: "Something went wrong" };
+  }
+}

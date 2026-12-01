@@ -1,0 +1,65 @@
+import { HttpStatus } from "@nestjs/common";
+
+/** Stable, documented error codes. Clients switch on `code`, never on `message`. */
+export const ErrorCode = {
+  VALIDATION_FAILED: "VALIDATION_FAILED",
+  UNAUTHENTICATED: "UNAUTHENTICATED",
+  SESSION_EXPIRED: "SESSION_EXPIRED",
+  FORBIDDEN: "FORBIDDEN",
+  CSRF_FAILED: "CSRF_FAILED",
+  NOT_FOUND: "NOT_FOUND",
+  CONFLICT: "CONFLICT",
+  RATE_LIMITED: "RATE_LIMITED",
+  INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
+  ACCOUNT_LOCKED: "ACCOUNT_LOCKED",
+  ACCOUNT_SUSPENDED: "ACCOUNT_SUSPENDED",
+  EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
+  INVALID_CODE: "INVALID_CODE",
+  WEAK_PASSWORD: "WEAK_PASSWORD",
+  IDEMPOTENCY_KEY_REUSED: "IDEMPOTENCY_KEY_REUSED",
+  IDEMPOTENCY_IN_PROGRESS: "IDEMPOTENCY_IN_PROGRESS",
+  UNSUPPORTED_NETWORK: "UNSUPPORTED_NETWORK",
+  MAINNET_DISABLED: "MAINNET_DISABLED",
+  INVALID_ADDRESS: "INVALID_ADDRESS",
+  UNSUPPORTED_ASSET: "UNSUPPORTED_ASSET",
+  INVALID_AMOUNT: "INVALID_AMOUNT",
+  INSUFFICIENT_BALANCE: "INSUFFICIENT_BALANCE",
+  INSUFFICIENT_FEE_BALANCE: "INSUFFICIENT_FEE_BALANCE",
+  INTENT_EXPIRED: "INTENT_EXPIRED",
+  INTENT_CONSUMED: "INTENT_CONSUMED",
+  SIGNED_TX_INVALID: "SIGNED_TX_INVALID",
+  SIGNED_TX_MISMATCH: "SIGNED_TX_MISMATCH",
+  BROADCAST_REJECTED: "BROADCAST_REJECTED",
+  QUOTE_EXPIRED: "QUOTE_EXPIRED",
+  PROVIDER_NOT_CONFIGURED: "PROVIDER_NOT_CONFIGURED",
+  PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
+  RPC_UNAVAILABLE: "RPC_UNAVAILABLE",
+  PAYMENT_REQUEST_CLOSED: "PAYMENT_REQUEST_CLOSED",
+  INTERNAL: "INTERNAL",
+} as const;
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+export class AppError extends Error {
+  constructor(
+    readonly status: HttpStatus,
+    readonly code: ErrorCode,
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+}
+
+export const badRequest = (code: ErrorCode, message: string, details?: unknown) =>
+  new AppError(HttpStatus.BAD_REQUEST, code, message, details);
+export const unprocessable = (code: ErrorCode, message: string, details?: unknown) =>
+  new AppError(HttpStatus.UNPROCESSABLE_ENTITY, code, message, details);
+export const notFound = (what = "Resource") => new AppError(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, `${what} not found`);
+export const forbidden = (message = "You do not have access to this resource") =>
+  new AppError(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, message);
+export const unauthenticated = (code: ErrorCode = ErrorCode.UNAUTHENTICATED, message = "Sign in to continue") =>
+  new AppError(HttpStatus.UNAUTHORIZED, code, message);
+export const conflict = (code: ErrorCode, message: string, details?: unknown) =>
+  new AppError(HttpStatus.CONFLICT, code, message, details);
+export const unavailable = (code: ErrorCode, message: string) => new AppError(HttpStatus.SERVICE_UNAVAILABLE, code, message);
