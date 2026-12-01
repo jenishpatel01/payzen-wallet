@@ -14,6 +14,9 @@ export const BACKEND_ENABLED = process.env.NEXT_PUBLIC_PAYZEN_BACKEND === "1";
 
 const BASE = "/api/v1";
 
+/** Fired on window when a protected request comes back 401 (expired, revoked or missing session). */
+export const SESSION_EXPIRED_EVENT = "payzen:session-expired";
+
 export interface ApiErrorBody {
   code: string;
   message: string;
@@ -65,7 +68,10 @@ async function request<T>(method: Method, path: string, body?: unknown, opts: { 
   const json = (await res.json().catch(() => null)) as { data?: T; meta?: { nextCursor: string | null }; error?: ApiErrorBody } | null;
   if (!res.ok || !json || json.error) {
     const e = json?.error;
-    throw new ApiError(res.status, e?.code ?? "HTTP_ERROR", e?.message ?? "Something went wrong. Please try again.", e?.details, e?.requestId);
+    const code = e?.code ?? "HTTP_ERROR";
+    // An expired or missing session on a protected call: tell the app once, centrally (see lib/live/session.ts).
+    if (res.status === 401 && !path.startsWith("/auth/") && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { code } }));
+    throw new ApiError(res.status, code, e?.message ?? "Something went wrong. Please try again.", e?.details, e?.requestId);
   }
   return { data: json.data as T, meta: json.meta };
 }
