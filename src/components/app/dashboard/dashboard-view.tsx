@@ -2,7 +2,7 @@
 import { RippleLink } from "@/components/ui/ripple-button";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, Repeat2, ShieldCheck, Sparkles } from "lucide-react";
 import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { usePortfolio } from "@/hooks/use-portfolio";
 import { usePrefs } from "@/lib/store/prefs";
 import { newId, useWallet } from "@/lib/store/wallet";
 import { toast } from "@/lib/store/toast";
-import { historySeries, seriesChange, walletValue } from "@/lib/portfolio";
+import { seriesChange, walletValue } from "@/lib/portfolio";
 import { walletHealth } from "@/lib/security";
 import { getAsset } from "@/lib/data/catalog";
 import { ProfileAvatar } from "@/components/app/profile-editor";
@@ -28,6 +28,10 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { awaitConfirmation, estimateFees, submitTransfer } from "@/lib/services/transactions";
 import type { TimeRange, Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { BACKEND_ENABLED } from "@/lib/api/client";
+import { useLive } from "@/lib/live/session";
+import { usePortfolioHistory } from "@/hooks/use-history";
+import { ChartUnavailable, LiveValueNote, RefreshBalancesButton } from "@/components/app/live-ui";
 import { useMarkets } from "@/hooks/use-market";
 import { joinRows } from "@/lib/market/derive";
 import { formatPrice } from "@/lib/market/format";
@@ -45,8 +49,9 @@ function greeting() {
 function BalanceCard() {
   const { summary } = usePortfolio();
   const [range, setRange] = useState<TimeRange>("1M");
-  const series = useMemo(() => historySeries(summary.total, range, 7), [summary.total, range]);
-  const change = seriesChange(series);
+  const history = usePortfolioHistory(range, summary.total, 7);
+  const series = history.series;
+  const change = series ? seriesChange(series) : null;
   return (
     <Card className="min-w-0 p-5 sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -60,11 +65,13 @@ function BalanceCard() {
               <ChangeText value={summary.change24hPct} /> <span className="text-ink-muted">24h ·</span>
               <Fiat usd={summary.change24hUsd} signed className="text-ink-soft" />
             </span>
-            <span className="text-ink-muted">
-              {range} <span className={change.pct >= 0 ? "text-emerald-deep" : "text-danger"}>{change.pct >= 0 ? "+" : ""}{change.pct.toFixed(2)}%</span>
-            </span>
-            <span className="text-ink-muted">
-              All-time P&amp;L <Fiat usd={summary.pnlUsd} signed className={summary.pnlUsd >= 0 ? "text-emerald-deep" : "text-danger"} />
+            {change && (
+              <span className="text-ink-muted">
+                {range} <span className={change.pct >= 0 ? "text-emerald-deep" : "text-danger"}>{change.pct >= 0 ? "+" : ""}{change.pct.toFixed(2)}%</span>
+              </span>
+            )}
+            <span className="text-ink-muted" title={summary.pnlKnown ? undefined : "PAYZEN has no cost basis for these assets yet, so it doesn't show profit or loss."}>
+              All-time P&amp;L {summary.pnlKnown ? <Fiat usd={summary.pnlUsd} signed className={summary.pnlUsd >= 0 ? "text-emerald-deep" : "text-danger"} /> : <span className="text-ink-soft">not available</span>}
             </span>
           </div>
         </div>
@@ -78,8 +85,10 @@ function BalanceCard() {
           <Button href="/swap" size="sm" variant="soft" leading={<Repeat2 />}>
             Swap
           </Button>
+          <RefreshBalancesButton />
         </div>
       </div>
+      <LiveValueNote partial={summary.partial} />
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <RippleLink href="/copilot?q=Summarise%20my%20wallet%20activity%20this%20week" className="group inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-card px-3 py-1.5 text-[12.5px] font-medium text-ink shadow-sm">
           <Sparkles className="size-3.5 text-emerald-deep" /> Ask Copilot why
@@ -89,9 +98,7 @@ function BalanceCard() {
           <Segmented label="Chart range" size="sm" value={range} onChange={setRange} options={RANGES} />
         </div>
       </div>
-      <div className="mt-3">
-        <PerformanceChart data={series} range={range} positive={change.pct >= 0} />
-      </div>
+      <div className="mt-3">{series ? <PerformanceChart data={series} range={range} positive={(change?.pct ?? 0) >= 0} /> : <ChartUnavailable reason={history.reason} loading={history.loading} />}</div>
     </Card>
   );
 }
@@ -247,6 +254,15 @@ function HoldingsCard() {
   return (
     <Card className="p-5">
       <CardHeader title="Holdings" action={<Link href="/portfolio" className="text-[13px] font-medium text-ink-soft hover:text-ink">View all</Link>} />
+      {summary.rows.length === 0 && (
+        <div className="py-6 text-center text-[13.5px] text-ink-muted">
+          <p className="font-medium text-ink">No balances yet</p>
+          <p className="mt-1">{BACKEND_ENABLED ? "Receive test tokens from a testnet faucet, then refresh balances." : "Receive funds to get started."}</p>
+          <Button className="mt-3" size="sm" variant="secondary" href="/receive">
+            Receive
+          </Button>
+        </div>
+      )}
       <ul className="mt-3 divide-y divide-line">
         {summary.rows.slice(0, 5).map((r) => (
           <li key={r.symbol}>
@@ -256,10 +272,18 @@ function HoldingsCard() {
                 <span className="block text-[14.5px] font-medium text-ink">{r.name}</span>
                 <TokenAmount amount={r.amount} symbol={r.symbol} className="text-[12.5px] text-ink-muted" />
               </span>
-              <Sparkline values={getAsset(r.symbol).spark} />
-              <span className="w-24 text-right">
-                <Fiat usd={r.valueUsd} className="block text-[14px] font-medium text-ink" />
-                <ChangeText value={r.change24h} className="text-[12px]" />
+              {!BACKEND_ENABLED && <Sparkline values={getAsset(r.symbol).spark} />}
+              <span className="w-28 text-right">
+                {r.priced ? (
+                  <>
+                    <Fiat usd={r.valueUsd} className="block text-[14px] font-medium text-ink" />
+                    <ChangeText value={r.change24h} className="text-[12px]" />
+                  </>
+                ) : (
+                  <span className="block text-[12px] text-ink-muted" title={r.valueReason ?? undefined}>
+                    No market value
+                  </span>
+                )}
               </span>
             </Link>
           </li>
@@ -337,7 +361,45 @@ function MarketCard() {
   );
 }
 
+function LiveSecurityCard() {
+  const overview = useLive((s) => s.securityOverview);
+  const items = overview?.checklist ?? [];
+  const passed = items.filter((i) => i.ok).length;
+  return (
+    <Card tone="dark" className="pz-dots p-5">
+      <div className="flex items-center justify-between">
+        <h2 className="flex items-center gap-2 text-[17px] font-medium tracking-snug">
+          <ShieldCheck className="size-5 text-mint" /> Security checklist
+        </h2>
+        <Link href="/security" className="relative text-[13px] text-silver hover:text-paper">
+          Open
+        </Link>
+      </div>
+      <p className="relative mt-3 text-[15px] font-medium">{overview ? `${passed} of ${items.length} checks passed` : "Loading checks…"}</p>
+      <p className="relative text-[12.5px] text-silver">Each check shows what it&apos;s based on. PAYZEN doesn&apos;t give a score.</p>
+      <ul className="relative mt-4 space-y-1.5">
+        {items
+          .filter((i) => !i.ok)
+          .slice(0, 3)
+          .map((i) => (
+            <li key={i.id}>
+              <RippleLink href="/security" className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.06] px-3 py-2.5 text-[13px] hover:bg-white/10">
+                <span>{i.detail}</span>
+                <ArrowRight className="size-3.5 shrink-0 text-silver" />
+              </RippleLink>
+            </li>
+          ))}
+      </ul>
+    </Card>
+  );
+}
+
 function SecurityCard() {
+  if (BACKEND_ENABLED) return <LiveSecurityCard />;
+  return <DemoSecurityCard />;
+}
+
+function DemoSecurityCard() {
   const s = useWallet();
   const safeMode = usePrefs((p) => p.safeMode);
   const health = walletHealth({ wallets: s.wallets, approvals: s.approvals, alerts: s.alerts, devices: s.devices, apps: s.apps, safeMode });
@@ -434,7 +496,7 @@ export function DashboardView() {
           </Reveal>
         </div>
         <Reveal delay={0.08} className="lg:col-span-2 xl:col-span-1">
-          <QuickSend />
+          {BACKEND_ENABLED ? null : <QuickSend />}
         </Reveal>
       </div>
       <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr_1fr]">
