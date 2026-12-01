@@ -59,6 +59,28 @@ export interface Holding {
   amount: number;
   /** Average cost basis per unit in USD, used for P&L */
   costBasisUsd: number;
+  /**
+   * Live mode only: valuation from the backend (with provenance). null value
+   * = no trustworthy price (e.g. testnet assets); P&L is never invented.
+   */
+  live?: LiveValuation;
+}
+
+export interface LiveValuation {
+  assetId: string;
+  accountId: string;
+  walletId: string;
+  /** Backend network id, e.g. "ethereum-sepolia" */
+  networkId: string;
+  isTestnet: boolean;
+  decimals: number;
+  /** Exact balance as the backend returned it (decimal string) */
+  amountExact: string;
+  priceUsd: number | null;
+  change24h: number | null;
+  valueUsd: number | null;
+  valueReason: string | null;
+  fetchedAt: string | null;
 }
 
 export interface Wallet {
@@ -71,6 +93,8 @@ export interface Wallet {
   holdings: Holding[];
   createdAt: string;
   backedUp: boolean;
+  /** Live mode: the on-chain accounts registered for this wallet (public addresses only) */
+  accounts?: { id: string; family: "evm" | "solana"; address: string }[];
 }
 
 export type TxDirection = "in" | "out" | "swap" | "approval" | "contract";
@@ -95,6 +119,15 @@ export interface Transaction {
   timestamp: string;
   note?: string;
   category?: SpendCategory;
+  /** Live mode extras */
+  explorerUrl?: string | null;
+  /** false when there is no trustworthy fiat value (testnets); hide usdValue/feeUsd then */
+  valueKnown?: boolean;
+  /** Fee in the network's native asset, e.g. "0.000021 ETH" */
+  feeLabel?: string | null;
+  confirmations?: number;
+  requiredConfirmations?: number;
+  failureReason?: string | null;
 }
 
 export type SpendCategory =

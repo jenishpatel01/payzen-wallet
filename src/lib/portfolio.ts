@@ -8,10 +8,18 @@ export interface ValuedHolding extends Holding {
   change24h: number;
   pnlUsd: number;
   pnlPct: number;
+  /** false when no trustworthy price exists (live testnet assets) */
+  priced: boolean;
+  /** false when cost basis is unknown (live mode never invents P&L) */
+  pnlKnown: boolean;
 }
 
 export function valueHoldings(holdings: Holding[]): ValuedHolding[] {
   return holdings.map((h) => {
+    if (h.live) {
+      const valueUsd = h.live.valueUsd ?? 0;
+      return { ...h, valueUsd, priceUsd: h.live.priceUsd ?? 0, change24h: h.live.change24h ?? 0, pnlUsd: 0, pnlPct: 0, priced: h.live.valueUsd !== null, pnlKnown: false };
+    }
     const asset = getAsset(h.symbol);
     const valueUsd = h.amount * asset.priceUsd;
     const cost = h.amount * h.costBasisUsd;
@@ -23,6 +31,8 @@ export function valueHoldings(holdings: Holding[]): ValuedHolding[] {
       change24h: asset.change24h,
       pnlUsd,
       pnlPct: cost > 0 ? (pnlUsd / cost) * 100 : 0,
+      priced: true,
+      pnlKnown: true,
     };
   });
 }
@@ -33,29 +43,40 @@ export function walletValue(wallet: Wallet) {
 
 /** Merges holdings of the same symbol across networks/wallets. */
 export function aggregateBySymbol(holdings: Holding[]) {
-  const map = new Map<string, { symbol: string; amount: number; valueUsd: number; cost: number; networks: Set<string> }>();
+  const map = new Map<string, { symbol: string; amount: number; valueUsd: number; cost: number; networks: Set<string>; priced: boolean; pnlKnown: boolean; price: number; change: number; reason: string | null }>();
   for (const h of valueHoldings(holdings)) {
-    const row = map.get(h.symbol) ?? { symbol: h.symbol, amount: 0, valueUsd: 0, cost: 0, networks: new Set() };
+    const row = map.get(h.symbol) ?? { symbol: h.symbol, amount: 0, valueUsd: 0, cost: 0, networks: new Set(), priced: true, pnlKnown: true, price: h.priceUsd, change: h.change24h, reason: null };
     row.amount += h.amount;
     row.valueUsd += h.valueUsd;
     row.cost += h.amount * h.costBasisUsd;
     row.networks.add(h.network);
+    row.priced &&= h.priced;
+    row.pnlKnown &&= h.pnlKnown;
+    if (h.live) {
+      row.price = h.priceUsd;
+      row.change = h.change24h;
+      row.reason ??= h.live.valueReason;
+    }
     map.set(h.symbol, row);
   }
   return [...map.values()]
     .map((r) => {
       const asset = getAsset(r.symbol);
+      const live = !r.pnlKnown;
       return {
         symbol: r.symbol,
         name: asset.name,
         accent: asset.accent,
         amount: r.amount,
         valueUsd: r.valueUsd,
-        priceUsd: asset.priceUsd,
-        change24h: asset.change24h,
-        pnlUsd: r.valueUsd - r.cost,
-        pnlPct: r.cost > 0 ? ((r.valueUsd - r.cost) / r.cost) * 100 : 0,
+        priceUsd: live ? r.price : asset.priceUsd,
+        change24h: live ? r.change : asset.change24h,
+        pnlUsd: r.pnlKnown ? r.valueUsd - r.cost : 0,
+        pnlPct: r.pnlKnown && r.cost > 0 ? ((r.valueUsd - r.cost) / r.cost) * 100 : 0,
         networks: [...r.networks],
+        priced: r.priced,
+        pnlKnown: r.pnlKnown,
+        valueReason: r.reason,
       };
     })
     .sort((a, b) => b.valueUsd - a.valueUsd);
@@ -76,6 +97,10 @@ export function portfolioSummary(wallets: Wallet[]) {
     change24hPct: total > 0 ? (change24hUsd / (total - change24hUsd)) * 100 : 0,
     pnlUsd,
     pnlPct: cost > 0 ? (pnlUsd / cost) * 100 : 0,
+    /** false in live mode: there is no cost-basis source, so P&L is shown as unavailable */
+    pnlKnown: rows.every((r) => r.pnlKnown),
+    /** true when some holdings have no trustworthy price, so the total covers only priced assets */
+    partial: rows.some((r) => !r.priced),
     rows,
     allocation: rows.map((r) => ({ symbol: r.symbol, name: r.name, accent: r.accent, valueUsd: r.valueUsd, pct: total > 0 ? (r.valueUsd / total) * 100 : 0 })),
   };
