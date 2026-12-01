@@ -1,0 +1,214 @@
+import {
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc20Abi,
+  HttpRequestError,
+  keccak256,
+  numberToHex,
+  parseTransaction,
+  recoverTransactionAddress,
+  type Hex,
+  type PublicClient,
+} from "viem";
+import { sepolia, baseSepolia } from "viem/chains";
+import type { NetworkRef } from "../../src/modules/chains/chain.types.js";
+
+interface StoredTx {
+  hash: Hex;
+  from: string;
+  to: string | null;
+  value: bigint;
+  input: Hex;
+  nonce: number;
+  chainId: number;
+  receipt?: { blockNumber: bigint; status: "0x1" | "0x0"; gasUsed: bigint; effectiveGasPrice: bigint };
+}
+
+/**
+ * In-memory EVM JSON-RPC node for tests. Plugged into viem through the
+ * `custom` transport, so the production EvmAdapter code runs unchanged
+ * (ABI encoding, signature recovery, fee maths, receipt handling).
+ */
+export class FakeEvm {
+  block = 1_000n;
+  baseFee = 1_000_000_000n; // 1 gwei
+  tip = 100_000_000n; // 0.1 gwei
+  native = new Map<string, bigint>();
+  tokens = new Map<string, Map<string, bigint>>();
+  allowances = new Map<string, bigint>(); // token:owner:spender
+  nonces = new Map<string, number>();
+  code = new Set<string>();
+  txs = new Map<string, StoredTx>();
+  approvalLogs: { token: string; owner: string; spender: string; block: bigint }[] = [];
+  /** When true every call fails like an unreachable provider. */
+  down = false;
+  /** Next sendRawTransaction rejects with this node error message. */
+  rejectNext: string | null = null;
+  calls: string[] = [];
+
+  constructor(readonly chainId: number) {}
+
+  setNative(addr: string, wei: bigint) {
+    this.native.set(addr.toLowerCase(), wei);
+  }
+  setToken(token: string, addr: string, amount: bigint) {
+    const t = token.toLowerCase();
+    if (!this.tokens.has(t)) this.tokens.set(t, new Map());
+    this.tokens.get(t)!.set(addr.toLowerCase(), amount);
+    this.code.add(t);
+  }
+  mine(n = 1) {
+    this.block += BigInt(n);
+  }
+  /** Includes a broadcast tx in the next block. */
+  include(hash: string, ok = true) {
+    const tx = this.txs.get(hash.toLowerCase());
+    if (!tx) throw new Error(`unknown tx ${hash}`);
+    this.mine();
+    tx.receipt = { blockNumber: this.block, status: ok ? "0x1" : "0x0", gasUsed: 21_000n, effectiveGasPrice: this.baseFee + this.tip };
+    this.nonces.set(tx.from, Math.max(this.nonces.get(tx.from) ?? 0, tx.nonce + 1));
+  }
+
+  client(network: NetworkRef): PublicClient {
+    const chain = network.chainId === baseSepolia.id ? baseSepolia : sepolia;
+    return createPublicClient({ chain, transport: custom({ request: (a) => this.request(a as { method: string; params?: unknown[] }) }, { retryCount: 0 }) }) as PublicClient;
+  }
+
+  private txJson(t: StoredTx) {
+    return {
+      hash: t.hash,
+      from: t.from,
+      to: t.to,
+      value: numberToHex(t.value),
+      input: t.input,
+      nonce: numberToHex(t.nonce),
+      chainId: numberToHex(t.chainId),
+      gas: numberToHex(21_000),
+      gasPrice: numberToHex(this.baseFee + this.tip),
+      maxFeePerGas: numberToHex(this.baseFee * 2n + this.tip),
+      maxPriorityFeePerGas: numberToHex(this.tip),
+      type: "0x2",
+      blockHash: t.receipt ? `0x${"11".repeat(32)}` : null,
+      blockNumber: t.receipt ? numberToHex(t.receipt.blockNumber) : null,
+      transactionIndex: t.receipt ? "0x0" : null,
+      v: "0x0",
+      r: `0x${"22".repeat(32)}`,
+      s: `0x${"33".repeat(32)}`,
+      yParity: "0x0",
+      accessList: [],
+    };
+  }
+
+  async request({ method, params = [] }: { method: string; params?: unknown[] }): Promise<unknown> {
+    this.calls.push(method);
+    if (this.down) throw new HttpRequestError({ url: "https://rpc.invalid", status: 503, body: { method } });
+    const p = params as unknown[];
+    switch (method) {
+      case "eth_chainId":
+        return numberToHex(this.chainId);
+      case "eth_blockNumber":
+        return numberToHex(this.block);
+      case "eth_getBalance":
+        return numberToHex(this.native.get(String(p[0]).toLowerCase()) ?? 0n);
+      case "eth_getCode":
+        return this.code.has(String(p[0]).toLowerCase()) ? "0x6080" : "0x";
+      case "eth_getTransactionCount":
+        return numberToHex(this.nonces.get(String(p[0]).toLowerCase()) ?? 0);
+      case "eth_estimateGas": {
+        const call = p[0] as { from: string; to: string; value?: Hex; data?: Hex };
+        const value = call.value ? BigInt(call.value) : 0n;
+        if (value > (this.native.get(call.from.toLowerCase()) ?? 0n)) throw Object.assign(new Error("insufficient funds for transfer"), { code: -32000 });
+        return numberToHex(call.data && call.data !== "0x" ? 52_000 : 21_000);
+      }
+      case "eth_feeHistory": {
+        const n = Number(BigInt(p[0] as string));
+        return {
+          oldestBlock: numberToHex(this.block - BigInt(n) + 1n),
+          baseFeePerGas: Array.from({ length: n + 1 }, () => numberToHex(this.baseFee)),
+          gasUsedRatio: Array.from({ length: n }, () => 0.5),
+          reward: Array.from({ length: n }, () => [numberToHex(this.tip / 2n), numberToHex(this.tip), numberToHex(this.tip * 3n)]),
+        };
+      }
+      case "eth_gasPrice":
+        return numberToHex(this.baseFee + this.tip);
+      case "eth_maxPriorityFeePerGas":
+        return numberToHex(this.tip);
+      case "eth_getBlockByNumber":
+        return { number: numberToHex(this.block), baseFeePerGas: numberToHex(this.baseFee), timestamp: numberToHex(1_800_000_000), hash: `0x${"44".repeat(32)}`, transactions: [] };
+      case "eth_call": {
+        const call = p[0] as { to: string; data: Hex };
+        const token = call.to.toLowerCase();
+        const d = decodeFunctionData({ abi: erc20Abi, data: call.data });
+        if (d.functionName === "balanceOf") {
+          const owner = String(d.args[0]).toLowerCase();
+          return encodeAbiParameters([{ type: "uint256" }], [this.tokens.get(token)?.get(owner) ?? 0n]);
+        }
+        if (d.functionName === "allowance") {
+          const [owner, spender] = d.args as [string, string];
+          return encodeAbiParameters([{ type: "uint256" }], [this.allowances.get(`${token}:${owner.toLowerCase()}:${spender.toLowerCase()}`) ?? 0n]);
+        }
+        throw new Error(`eth_call ${d.functionName} not faked`);
+      }
+      case "eth_getLogs": {
+        const filter = p[0] as { fromBlock: Hex; toBlock: Hex; topics?: (Hex | null)[] };
+        const from = BigInt(filter.fromBlock);
+        const to = BigInt(filter.toBlock);
+        const ownerTopic = filter.topics?.[1]?.toLowerCase();
+        return this.approvalLogs
+          .filter((l) => l.block >= from && l.block <= to)
+          .map((l, i) => {
+            const topics = encodeEventTopics({ abi: erc20Abi, eventName: "Approval", args: { owner: l.owner as Hex, spender: l.spender as Hex } });
+            return { address: l.token, topics, data: encodeAbiParameters([{ type: "uint256" }], [1n]), blockNumber: numberToHex(l.block), transactionHash: `0x${"55".repeat(32)}`, transactionIndex: "0x0", blockHash: `0x${"66".repeat(32)}`, logIndex: numberToHex(i), removed: false };
+          })
+          .filter((l) => !ownerTopic || String(l.topics[1] ?? "").toLowerCase() === ownerTopic);
+      }
+      case "eth_sendRawTransaction": {
+        const raw = p[0] as Hex;
+        if (this.rejectNext) {
+          const msg = this.rejectNext;
+          this.rejectNext = null;
+          throw Object.assign(new Error(msg), { code: -32000 });
+        }
+        const parsed = parseTransaction(raw);
+        const from = (await recoverTransactionAddress({ serializedTransaction: raw as never })).toLowerCase();
+        const hash = keccak256(raw);
+        this.txs.set(hash, { hash, from, to: parsed.to?.toLowerCase() ?? null, value: parsed.value ?? 0n, input: parsed.data ?? "0x", nonce: parsed.nonce ?? 0, chainId: parsed.chainId ?? this.chainId });
+        return hash;
+      }
+      case "eth_getTransactionByHash": {
+        const t = this.txs.get(String(p[0]).toLowerCase());
+        return t ? this.txJson(t) : null;
+      }
+      case "eth_getTransactionReceipt": {
+        const t = this.txs.get(String(p[0]).toLowerCase());
+        if (!t?.receipt) return null;
+        return {
+          transactionHash: t.hash,
+          transactionIndex: "0x0",
+          blockHash: `0x${"11".repeat(32)}`,
+          blockNumber: numberToHex(t.receipt.blockNumber),
+          from: t.from,
+          to: t.to,
+          cumulativeGasUsed: numberToHex(t.receipt.gasUsed),
+          gasUsed: numberToHex(t.receipt.gasUsed),
+          effectiveGasPrice: numberToHex(t.receipt.effectiveGasPrice),
+          contractAddress: null,
+          logs: [],
+          logsBloom: `0x${"00".repeat(256)}`,
+          status: t.receipt.status,
+          type: "0x2",
+        };
+      }
+      default:
+        throw new Error(`FakeEvm: ${method} not implemented`);
+    }
+  }
+
+  /** Records a broadcast that happened outside PAYZEN (wallet eth_sendTransaction). */
+  async externalBroadcast(raw: Hex) {
+    return (await this.request({ method: "eth_sendRawTransaction", params: [raw] })) as Hex;
+  }
+}
