@@ -13,6 +13,7 @@ import { GooeyMenu } from "@/components/ui/gooey-menu";
 import { Pill } from "@/components/ui/primitives";
 import { APP_NAV, MOBILE_MORE, MOBILE_NAV, QUICK_ACTIONS } from "./nav-config";
 import { NotificationsPanel } from "./notifications-panel";
+import { LiveGate } from "./live-gate";
 import { usePrefs } from "@/lib/store/prefs";
 import { useWallet } from "@/lib/store/wallet";
 import { NETWORK_LIST } from "@/lib/data/catalog";
@@ -20,13 +21,15 @@ import { ProfileAvatar, ProfileEditorSheet } from "./profile-editor";
 import { useProfile } from "@/lib/store/profile";
 import { cn } from "@/lib/utils";
 import { BACKEND_ENABLED } from "@/lib/api/client";
-import { authApi } from "@/lib/api/auth";
+import { useLive } from "@/lib/live/session";
 
-/** Demo banner: honest about what this build is. */
+/** Mode banner: honest about what this build is. */
 function DemoStrip() {
   return (
     <div className="bg-obsidian px-4 py-1.5 text-center text-[11.5px] tracking-snug text-paper/75">
-      Demo build: sample data and simulated transactions. No real funds move.
+      {BACKEND_ENABLED
+        ? "Live wallet on testnets only: test tokens have no value. Mainnet is switched off."
+        : "Demo build: sample data and simulated transactions. No real funds move."}
     </div>
   );
 }
@@ -122,7 +125,7 @@ function ProfileMenu() {
           "Sign out": "/login",
         };
         // Backend mode: revoke the session server-side before leaving (best effort; cookies are cleared by the API).
-        if (o === "Sign out" && BACKEND_ENABLED) return void authApi.logout().catch(() => undefined).finally(() => router.push("/login"));
+        if (o === "Sign out" && BACKEND_ENABLED) return void useLive.getState().signOut().finally(() => router.push("/login"));
         router.push(to[o]);
       }}
       optionClassName={(o) => (o === "Sign out" ? "!text-[#f0848a]" : undefined)}
@@ -258,7 +261,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
 
-          <main id="main">{children}</main>
+          <main id="main">
+            <LiveGate>{children}</LiveGate>
+          </main>
         </div>
       </div>
 
