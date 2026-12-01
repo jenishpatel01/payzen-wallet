@@ -1,0 +1,84 @@
+import { Module } from "@nestjs/common";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
+import { ScheduleModule } from "@nestjs/schedule";
+import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { LoggerModule } from "nestjs-pino";
+import { randomUUID } from "node:crypto";
+import { loadEnv } from "./config/env.js";
+import { AllExceptionsFilter } from "./common/exception.filter.js";
+import { EnvelopeInterceptor } from "./common/http.js";
+import { LOG_REDACT_PATHS } from "./common/redact.js";
+import { InfraModule } from "./infra/infra.module.js";
+import { CoreModule } from "./modules/core.module.js";
+import { MailModule } from "./modules/mail/mail.service.js";
+import { AuthModule } from "./modules/auth/auth.module.js";
+import { CsrfGuard, RolesGuard, SessionGuard } from "./modules/auth/guards.js";
+import { UsersModule } from "./modules/users/users.module.js";
+import { HealthModule } from "./modules/health/health.module.js";
+import { ChainsModule } from "./modules/chains/chains.module.js";
+import { MarketModule } from "./modules/market/market.module.js";
+import { WalletsModule } from "./modules/wallets/wallets.module.js";
+import { TransactionsModule } from "./modules/transactions/transactions.module.js";
+import { PaymentsModule } from "./modules/payments/payments.module.js";
+import { PortfolioModule } from "./modules/portfolio/portfolio.module.js";
+import { CopilotModule } from "./modules/copilot/copilot.module.js";
+import { SecurityModule } from "./modules/security/security.module.js";
+import { NotificationsModule } from "./modules/notifications/notifications.module.js";
+import { SwapsModule } from "./modules/swaps/swaps.module.js";
+import { AdminModule } from "./modules/admin/admin.module.js";
+
+const env = loadEnv();
+const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+@Module({
+  imports: [
+    LoggerModule.forRoot({
+      pinoHttp: {
+        level: env.LOG_LEVEL,
+        redact: { paths: LOG_REDACT_PATHS, censor: "[REDACTED]" },
+        genReqId: (req, res) => {
+          const incoming = req.headers["x-request-id"];
+          const id = typeof incoming === "string" && REQUEST_ID.test(incoming) ? incoming : randomUUID();
+          res.setHeader("X-Request-Id", id);
+          return id;
+        },
+        // Never log request bodies: they can contain passwords, codes and signed payloads.
+        serializers: {
+          req: (req: { id: string; method: string; url: string }) => ({ id: req.id, method: req.method, url: req.url.split("?")[0] }),
+          res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+        },
+        autoLogging: { ignore: (req) => (req.url ?? "").startsWith("/api/v1/health") },
+        transport: env.NODE_ENV === "development" ? { target: "pino-pretty", options: { singleLine: true } } : undefined,
+      },
+    }),
+    ThrottlerModule.forRoot({ throttlers: [{ name: "default", ttl: 60_000, limit: 300 }] }),
+    ScheduleModule.forRoot(),
+    InfraModule,
+    CoreModule,
+    MailModule,
+    ChainsModule,
+    MarketModule,
+    HealthModule,
+    AuthModule,
+    UsersModule,
+    WalletsModule,
+    TransactionsModule,
+    PaymentsModule,
+    PortfolioModule,
+    CopilotModule,
+    SecurityModule,
+    NotificationsModule,
+    SwapsModule,
+    AdminModule,
+  ],
+  providers: [
+    // Order matters: throttle → authenticate → CSRF → roles.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: SessionGuard },
+    { provide: APP_GUARD, useClass: CsrfGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+  ],
+})
+export class AppModule {}
