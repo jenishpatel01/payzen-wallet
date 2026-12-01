@@ -1,0 +1,48 @@
+# Production readiness checklist
+
+Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready to handle real customer funds.** It is a working testnet backend with the foundations in place.
+
+## Must be true before any real funds or mainnet
+
+| # | Item | Status |
+| --- | --- | --- |
+| 1 | Independent security review + penetration test (backend and frontend) | ❌ |
+| 2 | Real client signer implemented and reviewed (embedded wallet, hardware, WalletConnect) | ❌ (frontend has none) |
+| 3 | At least one real testnet transfer per network, prepared → signed → broadcast → confirmed, through PAYZEN | ❌ (needs a funded testnet wallet) |
+| 4 | Multi-provider RPC with quorum checks for confirmations and balances on mainnet | ❌ (failover only) |
+| 5 | Legal and compliance review (licensing, KYC/AML scope, terms, privacy policy replacing placeholders) | ❌ |
+| 6 | `ALLOW_MAINNET` turned on deliberately per environment after 1–5 | ✅ off by default |
+| 7 | Incident response runbook, on-call, bug bounty | ❌ |
+
+## Engineering
+
+| Area | Item | Status |
+| --- | --- | --- |
+| Auth | Argon2id, sessions, CSRF, lockout, new-device codes, reset/change, session/device management | ✅ |
+| Auth | Passkeys / TOTP | ❌ evaluated, see [authentication.md](authentication.md) |
+| Auth | Breached-password check, geo/impossible-travel signals | ❌ |
+| Wallets | Metadata, ownership proof, balances | ✅ |
+| Transactions | Prepare, verify, broadcast, monitor, idempotency, history | ✅ testnet |
+| Transactions | Indexing of external incoming transfers | ❌ |
+| Payments | Identity, requests, links, address book, recurring (manual approval) | ✅ |
+| Payments | Fiat | ❌ needs a licensed provider |
+| Swaps | LI.FI quotes/execute/bridge status | 🟡 implemented, not live-verified (no testnet liquidity) |
+| Market data | CoinGecko with provenance and staleness | 🟡 implemented, needs an API key and a live check |
+| Copilot | Decoding + indicators, verified vs heuristic | 🟡 no threat-intelligence feed |
+| Approvals | Discovery, live allowance, revoke via transaction | ✅ EVM ERC-20; ❌ NFTs, Solana delegates, Permit2 |
+| Notifications | In-app | ✅ · email fan-out ❌ · push ❌ |
+| Admin | Roles, suspension, audit log, system view | ✅ · four-eyes approval ❌ · admin MFA ❌ |
+| Data | Migrations, constraints, exact money types | ✅ |
+| Data | Retention cleanup jobs | ❌ |
+| Data | Backups with PITR + restore drills | ❌ (platform task) |
+| Security | Helmet, CORS, rate limits, validation, redaction, audit log | ✅ |
+| Security | Frontend CSP | ❌ |
+| Security | Shared rate limiting across instances (Redis) | ❌ |
+| Security | Dependency audit | 🟡 one accepted dev-tooling advisory ([security.md](security.md#known-findings)) |
+| Ops | Health/readiness, graceful shutdown, structured logs | ✅ |
+| Ops | Error monitoring, metrics, alerting | ❌ |
+| Ops | Container image built and scanned in CI; CI pipeline | ❌ |
+| Quality | 100 automated tests, typecheck, lint, build | ✅ |
+| Quality | Load tests, coverage thresholds | ❌ |
+| Frontend | Auth connected to the backend | ✅ (behind the flag) |
+| Frontend | Wallet screens connected | ❌ blocked on #2 |
