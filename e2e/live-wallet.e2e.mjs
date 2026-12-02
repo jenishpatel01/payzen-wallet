@@ -206,6 +206,22 @@ try {
   check("security lists the current session", /This session/.test(sec));
   await shot("06-security");
 
+  // 9b. Real signature from the browser vault, verified by the backend (EIP-191 ownership proof; moves nothing)
+  await page.goto(`${BASE}/security?tab=recovery`);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+  await page.getByRole("button", { name: /prove ownership/i }).click();
+  await page.locator("#own-pw").fill("Wrong-Password-1!");
+  await page.getByRole("button", { name: /sign message/i }).click();
+  await page.getByText(/wallet password isn't right/i).waitFor({ timeout: 30_000 });
+  check("wrong wallet password signs nothing", true);
+  await page.locator("#own-pw").fill(walletPassword);
+  await page.getByRole("button", { name: /sign message/i }).click();
+  await page.getByText(/Ownership proven/i).waitFor({ timeout: 30_000 });
+  const proven = (await apiCall("GET", "/wallets")).json.data[0].accounts[0].ownershipVerified;
+  check("vault signature verified by the backend (ownership proof)", proven === true);
+  await shot("07-ownership");
+
   // 10. Settings persist to the account
   await page.goto(`${BASE}/settings`);
   await page.waitForLoadState("networkidle");
