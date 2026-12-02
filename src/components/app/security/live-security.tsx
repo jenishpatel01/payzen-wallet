@@ -8,7 +8,9 @@ import { Sheet } from "@/components/ui/sheet";
 import { TokenBadge } from "@/components/ui/token-badge";
 import { CopilotReview, ErrorNote, SignAndSubmit, TxProgress } from "@/components/app/live-tx";
 import { errorMessage } from "@/lib/api/client";
-import { securityApi } from "@/lib/api/endpoints";
+import { securityApi, walletsApi } from "@/lib/api/endpoints";
+import { Field, Input } from "@/components/ui/primitives";
+import { signOwnershipMessage } from "@/lib/wallet/vault-store";
 import type { PreparedRevoke, TransactionDto } from "@/lib/api/types";
 import { getNetwork } from "@/lib/data/catalog";
 import { formatAmount, shortAddress, timeAgo } from "@/lib/format";
@@ -18,6 +20,14 @@ import { toast } from "@/lib/store/toast";
 import { useWallet } from "@/lib/store/wallet";
 import type { TokenApproval } from "@/lib/types";
 import { hasVault } from "@/lib/wallet/vault-store";
+
+const BASIS: Record<string, string> = {
+  verified: "checked by PAYZEN",
+  verified_onchain: "read from the blockchain",
+  self_reported: "your confirmation",
+  heuristic: "a pattern, not proof",
+};
+const basisLabel = (b: string) => BASIS[b] ?? b.replace(/_/g, " ");
 import { cn } from "@/lib/utils";
 
 /** Live overview: the backend's checklist (each item says what it's based on), Safe Mode and sessions. No score. */
@@ -69,7 +79,7 @@ export function LiveOverview() {
                 <span className={cn("grid size-8 shrink-0 place-items-center rounded-full", i.ok ? "bg-emerald/12 text-emerald-deep" : "bg-warning/12 text-warning")}>{i.ok ? <Check className="size-4" /> : <TriangleAlert className="size-4" />}</span>
                 <span className="min-w-0">
                   <span className="block text-[14px] font-medium text-ink">{i.detail}</span>
-                  <span className="text-[12px] text-ink-muted">Based on: {i.basis}</span>
+                  <span className="text-[12px] text-ink-muted">Based on: {basisLabel(i.basis)}</span>
                 </span>
               </li>
             ))}
@@ -240,8 +250,58 @@ export function LiveApprovals() {
 }
 
 /** Live backup status, plus whether this browser holds each wallet's encrypted keys. */
+/** Signs the server's challenge on this device (EIP-191) to prove the address is yours. Authorises nothing. */
+function ProveOwnership({ walletId, accountId, onDone }: { walletId: string; accountId: string; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const prove = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const c = await walletsApi.ownershipChallenge(walletId, accountId);
+      const signature = await signOwnershipMessage(walletId, pw, c.message);
+      await walletsApi.ownershipProof(walletId, accountId, { challengeId: c.challengeId, signature });
+      toast.success("Ownership proven", "PAYZEN verified the signature. Nothing was authorised or moved.");
+      setOpen(false);
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setPw("");
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        Prove ownership
+      </Button>
+      <Sheet open={open} onClose={() => !busy && setOpen(false)} title="Prove you own this address" description="Sign a one-time message on this device. It can't move funds or approve anything.">
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (pw) void prove();
+          }}
+        >
+          <Field label="Wallet password" htmlFor="own-pw">
+            <Input id="own-pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+          </Field>
+          <ErrorNote err={err} />
+          <Button type="submit" block loading={busy} disabled={!pw}>
+            Sign message
+          </Button>
+        </form>
+      </Sheet>
+    </>
+  );
+}
+
 export function LiveRecovery() {
   const wallets = useWallet((s) => s.wallets);
+  const walletDtos = useLive((s) => s.walletDtos);
   const [local, setLocal] = useState<Record<string, boolean>>({});
   useEffect(() => {
     let alive = true;
@@ -268,6 +328,8 @@ export function LiveRecovery() {
                 <Button size="sm" variant="secondary" href="/onboarding/import">
                   Import here
                 </Button>
+              ) : walletDtos.find((d) => d.id === w.id)?.accounts.some((a) => a.family === "evm" && !a.ownershipVerified) ? (
+                <ProveOwnership walletId={w.id} accountId={walletDtos.find((d) => d.id === w.id)!.accounts.find((a) => a.family === "evm" && !a.ownershipVerified)!.id} onDone={() => void useLive.getState().sync(["wallets", "security"])} />
               ) : !w.backedUp ? (
                 <Button size="sm" href={`/onboarding/backup?wallet=${w.id}`}>
                   Back up
