@@ -57,12 +57,22 @@ export function isTransportFailure(err: unknown): boolean {
 }
 const normData = (d: string | null | undefined) => (d && d !== "0x" ? d.toLowerCase() : "0x");
 
+/**
+ * Transaction types PAYZEN prepares and accepts. EIP-4844 (blob) and EIP-7702
+ * (set-code: delegates the account to a contract, i.e. hands over control) are
+ * never part of a reviewed transfer, so they are refused outright.
+ */
+const ALLOWED_TX_TYPES = new Set(["legacy", "eip2930", "eip1559"]);
+/** Signed gas limit may exceed the reviewed one by at most 50%. */
+const MAX_GAS_INCREASE_PCT = 150n;
+
 /** The EVM fields that must match between the prepared intent and what was signed / broadcast. */
 export function compareEvmTx(
   prepared: Record<string, unknown>,
-  actual: { chainId?: number | null; to?: string | null; value?: bigint | null; data?: string | null; nonce?: number | bigint | null; maxFeePerGas?: bigint | null; gasPrice?: bigint | null },
+  actual: { chainId?: number | null; to?: string | null; value?: bigint | null; data?: string | null; nonce?: number | bigint | null; maxFeePerGas?: bigint | null; gasPrice?: bigint | null; type?: string | null },
 ): string[] {
   const problems: string[] = [];
+  if (actual.type && !ALLOWED_TX_TYPES.has(actual.type)) problems.push(`transaction type ${actual.type} is not allowed`);
   if (Number(prepared.chainId) !== Number(actual.chainId)) problems.push("chainId differs");
   if (lower(prepared.to as string) !== lower(actual.to)) problems.push("destination differs");
   if (BigInt(String(prepared.value ?? "0")) !== (actual.value ?? 0n)) problems.push("value differs");
@@ -244,14 +254,24 @@ export class EvmAdapter implements ChainAdapter {
     }
     if (!("r" in tx) || !tx.r) throw new SignedTxError("invalid", "The transaction is not signed");
     if (lower(signer) !== lower(expectedFrom)) throw new SignedTxError("mismatch", "The transaction was signed by a different account");
-    const problems = compareEvmTx(prepared, { chainId: tx.chainId, to: tx.to, value: tx.value, data: tx.data, nonce: tx.nonce });
+    // A valid signature proves who signed, not what was reviewed: every security-relevant field is compared.
+    const problems = compareEvmTx(prepared, { chainId: tx.chainId, to: tx.to, value: tx.value, data: tx.data, nonce: tx.nonce, type: tx.type });
+    // The nonce was chosen at prepare time. A different one could replace another pending transaction.
+    if (prepared.nonce !== undefined && Number(prepared.nonce) !== tx.nonce) problems.push("nonce differs");
+    const accessList = (tx as { accessList?: unknown[] }).accessList;
+    if (accessList?.length) problems.push("access list added");
+    const preparedGas = BigInt(String(prepared.gas ?? "0"));
+    const signedGas = tx.gas ?? 0n;
+    if (preparedGas > 0n && signedGas * 100n > preparedGas * MAX_GAS_INCREASE_PCT) problems.push("gas limit raised more than 50%");
     if (problems.length) throw new SignedTxError("mismatch", `Signed transaction does not match the reviewed one: ${problems.join(", ")}`);
 
     const notes: string[] = [];
-    if (tx.nonce !== undefined && prepared.nonce !== undefined && Number(prepared.nonce) !== tx.nonce) notes.push(`Wallet used nonce ${tx.nonce} (prepared ${String(prepared.nonce)})`);
     const preparedCap = BigInt(String(prepared.maxFeePerGas ?? prepared.gasPrice ?? "0"));
     const signedCap = tx.maxFeePerGas ?? tx.gasPrice ?? 0n;
     if (preparedCap > 0n && signedCap > preparedCap * 2n) throw new SignedTxError("mismatch", "Signed fee cap is more than double the reviewed fee");
+    // Worst case the user can pay = gas limit × fee cap; never more than double what was reviewed.
+    if (preparedGas > 0n && preparedCap > 0n && signedGas * signedCap > preparedGas * preparedCap * 2n)
+      throw new SignedTxError("mismatch", "Signed maximum network fee is more than double the reviewed one");
     if (signedCap > preparedCap) notes.push("Wallet raised the fee cap above the reviewed estimate");
     return { hash: keccak256(signed as Hex), from: lower(signer), nonce: tx.nonce !== undefined ? BigInt(tx.nonce) : undefined, notes };
   }
@@ -261,7 +281,7 @@ export class EvmAdapter implements ChainAdapter {
     return this.rpc(network, async (c) => {
       try {
         const tx = await c.getTransaction({ hash: hash as Hex });
-        return { from: lower(tx.from), to: tx.to ? lower(tx.to) : null, value: tx.value, data: tx.input, chainId: tx.chainId ?? network.chainId, nonce: BigInt(tx.nonce) };
+        return { from: lower(tx.from), to: tx.to ? lower(tx.to) : null, value: tx.value, data: tx.input, chainId: tx.chainId ?? network.chainId, nonce: BigInt(tx.nonce), type: tx.type };
       } catch (err) {
         if (err instanceof TransactionNotFoundError) return null;
         throw err;
