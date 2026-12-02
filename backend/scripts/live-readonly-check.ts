@@ -19,8 +19,8 @@ const sol = new SolanaAdapter(env.rpcUrls, env.RPC_TIMEOUT_MS);
 const PROBE = { EVM: "0x000000000000000000000000000000000000dEaD", SOLANA: "11111111111111111111111111111111" } as const;
 
 for (const n of NETWORKS.filter((x) => x.isTestnet && x.enabled)) {
-  const ref = { id: n.id, family: n.family, chainId: n.chainId, isTestnet: true, nativeSymbol: n.nativeSymbol, nativeDecimals: n.nativeDecimals, requiredConfirmations: n.requiredConfirmations, avgBlockSeconds: n.avgBlockSeconds };
-  const asset = { id: "native", symbol: n.nativeSymbol, decimals: n.nativeDecimals, kind: "NATIVE" as const, contractAddress: null };
+  const ref = { id: n.id, family: n.family, chainId: n.chainId, isTestnet: true, nativeSymbol: n.native.symbol, nativeDecimals: n.native.decimals, requiredConfirmations: n.requiredConfirmations, avgBlockSeconds: n.avgBlockSeconds };
+  const asset = { id: "native", symbol: n.native.symbol, decimals: n.native.decimals, kind: "NATIVE" as const, contractAddress: null };
   if (!env.rpcUrls[n.id]) {
     console.log(`${n.id.padEnd(18)} SKIP (no RPC_URLS_ configured)`);
     continue;

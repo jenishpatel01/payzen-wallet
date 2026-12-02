@@ -1,9 +1,8 @@
 /**
  * Reference data: blockchain networks and supported assets. Idempotent (upserts).
  *
- * - Testnets are enabled and IMPLEMENTED (adapters covered by automated tests with mocked RPC).
- * - Mainnets are seeded DISABLED and PLANNED: the same adapters apply, but mainnet use needs
- *   an audit, live verification and ALLOW_MAINNET=true. Flip them deliberately, not by default.
+ * - Networks are defined in the code registry (testnets enabled and IMPLEMENTED; mainnets
+ *   DISABLED and PLANNED until audited, live-verified and ALLOW_MAINNET=true).
  * - Testnet assets have no price source: they have no market value.
  * - USDC addresses come from Circle's official list (developers.circle.com/stablecoins/usdc-contract-addresses).
  */
@@ -11,55 +10,11 @@ import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.js";
-import type { AssetKind, ChainFamily, IntegrationStatus } from "../src/generated/prisma/enums.js";
+import type { AssetKind } from "../src/generated/prisma/enums.js";
+import { assertRegistryConsistent, NETWORK_REGISTRY } from "../src/modules/chains/network-registry.js";
 
-interface NetworkSeed {
-  id: string;
-  key: string;
-  name: string;
-  family: ChainFamily;
-  chainId: number | null;
-  isTestnet: boolean;
-  nativeSymbol: string;
-  nativeName: string;
-  nativeDecimals: number;
-  nativePriceId: string | null;
-  requiredConfirmations: number;
-  avgBlockSeconds: number;
-  explorerTxUrl: string | null;
-  integrationStatus: IntegrationStatus;
-  enabled: boolean;
-  logo: string;
-}
-
-const T = (n: Omit<NetworkSeed, "isTestnet" | "integrationStatus" | "enabled" | "nativePriceId">): NetworkSeed => ({
-  ...n,
-  isTestnet: true,
-  integrationStatus: "IMPLEMENTED",
-  enabled: true,
-  nativePriceId: null,
-});
-const M = (n: Omit<NetworkSeed, "isTestnet" | "integrationStatus" | "enabled">): NetworkSeed => ({ ...n, isTestnet: false, integrationStatus: "PLANNED", enabled: false });
-
-export const NETWORKS: NetworkSeed[] = [
-  T({ id: "ethereum-sepolia", key: "ethereum", name: "Ethereum Sepolia", family: "EVM", chainId: 11155111, nativeSymbol: "ETH", nativeName: "Sepolia Ether", nativeDecimals: 18, requiredConfirmations: 3, avgBlockSeconds: 12, explorerTxUrl: "https://sepolia.etherscan.io/tx/{hash}", logo: "/logos/eth.png" }),
-  T({ id: "base-sepolia", key: "base", name: "Base Sepolia", family: "EVM", chainId: 84532, nativeSymbol: "ETH", nativeName: "Sepolia Ether", nativeDecimals: 18, requiredConfirmations: 3, avgBlockSeconds: 2, explorerTxUrl: "https://sepolia.basescan.org/tx/{hash}", logo: "/logos/base.png" }),
-  T({ id: "arbitrum-sepolia", key: "arbitrum", name: "Arbitrum Sepolia", family: "EVM", chainId: 421614, nativeSymbol: "ETH", nativeName: "Sepolia Ether", nativeDecimals: 18, requiredConfirmations: 3, avgBlockSeconds: 1, explorerTxUrl: "https://sepolia.arbiscan.io/tx/{hash}", logo: "/logos/arb.png" }),
-  T({ id: "optimism-sepolia", key: "optimism", name: "OP Sepolia", family: "EVM", chainId: 11155420, nativeSymbol: "ETH", nativeName: "Sepolia Ether", nativeDecimals: 18, requiredConfirmations: 3, avgBlockSeconds: 2, explorerTxUrl: "https://sepolia-optimism.etherscan.io/tx/{hash}", logo: "/logos/eth.png" }),
-  T({ id: "polygon-amoy", key: "polygon", name: "Polygon Amoy", family: "EVM", chainId: 80002, nativeSymbol: "POL", nativeName: "Amoy POL", nativeDecimals: 18, requiredConfirmations: 5, avgBlockSeconds: 2, explorerTxUrl: "https://amoy.polygonscan.com/tx/{hash}", logo: "/logos/pol.png" }),
-  T({ id: "bsc-testnet", key: "bsc", name: "BNB Smart Chain Testnet", family: "EVM", chainId: 97, nativeSymbol: "BNB", nativeName: "Test BNB", nativeDecimals: 18, requiredConfirmations: 5, avgBlockSeconds: 3, explorerTxUrl: "https://testnet.bscscan.com/tx/{hash}", logo: "/logos/eth.png" }),
-  T({ id: "solana-devnet", key: "solana", name: "Solana Devnet", family: "SOLANA", chainId: null, nativeSymbol: "SOL", nativeName: "Devnet SOL", nativeDecimals: 9, requiredConfirmations: 32, avgBlockSeconds: 1, explorerTxUrl: "https://explorer.solana.com/tx/{hash}?cluster=devnet", logo: "/logos/sol.png" }),
-
-  M({ id: "ethereum", key: "ethereum", name: "Ethereum", family: "EVM", chainId: 1, nativeSymbol: "ETH", nativeName: "Ether", nativeDecimals: 18, nativePriceId: "ethereum", requiredConfirmations: 12, avgBlockSeconds: 12, explorerTxUrl: "https://etherscan.io/tx/{hash}", logo: "/logos/eth.png" }),
-  M({ id: "base", key: "base", name: "Base", family: "EVM", chainId: 8453, nativeSymbol: "ETH", nativeName: "Ether", nativeDecimals: 18, nativePriceId: "ethereum", requiredConfirmations: 10, avgBlockSeconds: 2, explorerTxUrl: "https://basescan.org/tx/{hash}", logo: "/logos/base.png" }),
-  M({ id: "arbitrum", key: "arbitrum", name: "Arbitrum One", family: "EVM", chainId: 42161, nativeSymbol: "ETH", nativeName: "Ether", nativeDecimals: 18, nativePriceId: "ethereum", requiredConfirmations: 10, avgBlockSeconds: 1, explorerTxUrl: "https://arbiscan.io/tx/{hash}", logo: "/logos/arb.png" }),
-  M({ id: "optimism", key: "optimism", name: "OP Mainnet", family: "EVM", chainId: 10, nativeSymbol: "ETH", nativeName: "Ether", nativeDecimals: 18, nativePriceId: "ethereum", requiredConfirmations: 10, avgBlockSeconds: 2, explorerTxUrl: "https://optimistic.etherscan.io/tx/{hash}", logo: "/logos/eth.png" }),
-  M({ id: "polygon", key: "polygon", name: "Polygon PoS", family: "EVM", chainId: 137, nativeSymbol: "POL", nativeName: "POL", nativeDecimals: 18, nativePriceId: "polygon-ecosystem-token", requiredConfirmations: 32, avgBlockSeconds: 2, explorerTxUrl: "https://polygonscan.com/tx/{hash}", logo: "/logos/pol.png" }),
-  M({ id: "bsc", key: "bsc", name: "BNB Smart Chain", family: "EVM", chainId: 56, nativeSymbol: "BNB", nativeName: "BNB", nativeDecimals: 18, nativePriceId: "binancecoin", requiredConfirmations: 15, avgBlockSeconds: 3, explorerTxUrl: "https://bscscan.com/tx/{hash}", logo: "/logos/eth.png" }),
-  M({ id: "solana", key: "solana", name: "Solana", family: "SOLANA", chainId: null, nativeSymbol: "SOL", nativeName: "Solana", nativeDecimals: 9, nativePriceId: "solana", requiredConfirmations: 32, avgBlockSeconds: 1, explorerTxUrl: "https://explorer.solana.com/tx/{hash}", logo: "/logos/sol.png" }),
-  // The frontend shows Bitcoin; no backend adapter exists for it.
-  { id: "bitcoin", key: "bitcoin", name: "Bitcoin", family: "BITCOIN", chainId: null, isTestnet: false, nativeSymbol: "BTC", nativeName: "Bitcoin", nativeDecimals: 8, nativePriceId: "bitcoin", requiredConfirmations: 3, avgBlockSeconds: 600, explorerTxUrl: "https://mempool.space/tx/{hash}", integrationStatus: "PLANNED", enabled: false, logo: "/logos/btc.png" },
-];
+/** Networks come from the code registry; see src/modules/chains/network-registry.ts. */
+export const NETWORKS = NETWORK_REGISTRY;
 
 interface TokenSeed {
   networkId: string;
@@ -108,6 +63,7 @@ function MAINNET_USDC(): TokenSeed[] {
 }
 
 export async function seed(prisma: PrismaClient) {
+  assertRegistryConsistent();
   for (const n of NETWORKS) {
     const data = {
       key: n.key,
@@ -115,17 +71,17 @@ export async function seed(prisma: PrismaClient) {
       family: n.family,
       chainId: n.chainId,
       isTestnet: n.isTestnet,
-      nativeSymbol: n.nativeSymbol,
-      nativeDecimals: n.nativeDecimals,
+      nativeSymbol: n.native.symbol,
+      nativeDecimals: n.native.decimals,
       requiredConfirmations: n.requiredConfirmations,
       avgBlockSeconds: n.avgBlockSeconds,
-      explorerTxUrl: n.explorerTxUrl,
+      explorerTxUrl: n.explorer.txUrl,
       integrationStatus: n.integrationStatus,
       enabled: n.enabled,
     };
     await prisma.blockchainNetwork.upsert({ where: { id: n.id }, create: { id: n.id, ...data }, update: data });
     const native = await prisma.supportedAsset.findFirst({ where: { networkId: n.id, kind: "NATIVE" } });
-    const nativeData = { symbol: n.nativeSymbol, name: n.nativeName, decimals: n.nativeDecimals, priceSourceId: n.nativePriceId, logoPath: n.logo, verified: true };
+    const nativeData = { symbol: n.native.symbol, name: n.native.name, decimals: n.native.decimals, priceSourceId: n.native.priceId, logoPath: n.logo, verified: true };
     if (native) await prisma.supportedAsset.update({ where: { id: native.id }, data: nativeData });
     else await prisma.supportedAsset.create({ data: { networkId: n.id, kind: "NATIVE", contractAddress: null, ...nativeData } });
   }
