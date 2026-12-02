@@ -99,6 +99,10 @@ export interface NetworkHealth {
   latestBlock: bigint | null;
   latencyMs: number | null;
   error?: string;
+  /** Per-endpoint health (host only, never the URL) */
+  providers?: { endpoint: string; state: string; latencyMs: number | null; consecutiveFailures: number; successes: number; failures: number; lastError: string | null }[];
+  /** False with a single provider: confirmations can't be cross-checked */
+  quorumCapable?: boolean;
 }
 
 export interface ChainAdapter {

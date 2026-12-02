@@ -1,8 +1,9 @@
+import { Logger } from "@nestjs/common";
 import {
   createPublicClient,
+  custom,
   encodeFunctionData,
   erc20Abi,
-  fallback,
   getAddress,
   http,
   isAddress,
@@ -12,6 +13,7 @@ import {
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
   type Chain,
+  type EIP1193RequestFn,
   type Hex,
   type PublicClient,
 } from "viem";
@@ -34,6 +36,9 @@ import {
   type TransferRequest,
   type VerifiedSignedTx,
 } from "./chain.types.js";
+import { EndpointIdentityError, endpointLabel, InconsistentRpcError, ProviderPool, type PoolOptions } from "./rpc/provider-pool.js";
+
+type RawRequest = (args: { method: string; params?: unknown }) => Promise<unknown>;
 
 const VIEM_CHAINS: Record<number, Chain> = Object.fromEntries(
   [mainnet, sepolia, base, baseSepolia, arbitrum, arbitrumSepolia, optimism, optimismSepolia, polygon, polygonAmoy, bsc, bscTestnet, avalanche, avalancheFuji].map((c) => [c.id, c]),
@@ -50,11 +55,22 @@ const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
  */
 export function isTransportFailure(err: unknown): boolean {
   for (let e = err as { name?: string; code?: string; cause?: unknown } | undefined, depth = 0; e && depth < 8; e = e.cause as typeof e, depth++) {
-    if (/^(HttpRequestError|TimeoutError|WebSocketRequestError|SocketClosedError|FetchError|AbortError)$/.test(e.name ?? "")) return true;
+    if (/^(HttpRequestError|TimeoutError|WebSocketRequestError|SocketClosedError|FetchError|AbortError|RpcUnavailableError)$/.test(e.name ?? "")) return true;
     if (e.code === "ECONNREFUSED" || e.code === "ENOTFOUND" || e.code === "ECONNRESET") return true;
   }
   return false;
 }
+/** Provider failures worth trying another endpoint for. JSON-RPC answers (reverts, nonce errors) are not. */
+export function isRetryableEvmError(err: unknown): boolean {
+  if (isTransportFailure(err)) return true;
+  for (let e = err as { code?: number; status?: number; message?: string; cause?: unknown } | undefined, depth = 0; e && depth < 8; e = e.cause as typeof e, depth++) {
+    if (e.status === 429 || (e.status !== undefined && e.status >= 500)) return true;
+    if (e.code === -32005) return true; // limit exceeded
+    if (/rate limit|too many requests|capacity exceeded/i.test(e.message ?? "")) return true;
+  }
+  return false;
+}
+
 const normData = (d: string | null | undefined) => (d && d !== "0x" ? d.toLowerCase() : "0x");
 
 /**
@@ -80,15 +96,24 @@ export function compareEvmTx(
   return problems;
 }
 
+export interface EvmAdapterOptions {
+  /** Tests: replaces the HTTP transport of each endpoint, keeping the provider pool in play. */
+  transportFactory?: (network: NetworkRef, url: string) => RawRequest;
+  pool?: Partial<Omit<PoolOptions<RawRequest>, "timeoutMs" | "isRetryable" | "verifyIdentity">>;
+}
+
 export class EvmAdapter implements ChainAdapter {
   readonly family = "EVM" as const;
+  private readonly log = new Logger("EvmAdapter");
   private readonly clients = new Map<string, PublicClient>();
+  private readonly pools = new Map<string, ProviderPool<RawRequest>>();
 
   constructor(
     private readonly rpcUrls: Record<string, string[]>,
     private readonly timeoutMs: number,
-    /** Injected in tests to replace the RPC transport. */
+    /** Injected in tests to replace the whole RPC client (no provider pool). */
     private readonly clientFactory?: (network: NetworkRef) => PublicClient,
+    private readonly options: EvmAdapterOptions = {},
   ) {}
 
   normaliseAddress(address: string): string | null {
@@ -102,16 +127,64 @@ export class EvmAdapter implements ChainAdapter {
     let client: PublicClient;
     if (this.clientFactory) client = this.clientFactory(network);
     else {
-      const urls = this.rpcUrls[network.id];
-      if (!urls?.length) throw new RpcUnavailableError(network.id, new Error("No RPC URL configured"));
       const chain = network.chainId ? VIEM_CHAINS[network.chainId] : undefined;
-      client = createPublicClient({
-        chain,
-        transport: fallback(urls.map((u) => http(u, { timeout: this.timeoutMs, retryCount: 1 }))),
-      }) as PublicClient;
+      const pool = this.pool(network);
+      // viem keeps doing ABI work, receipts and error typing; the pool decides which endpoint answers.
+      const request = (({ method, params }: { method: string; params?: unknown }) =>
+        pool.run((req) => req({ method, params }), { failoverOnly: method === "eth_sendRawTransaction" })) as EIP1193RequestFn;
+      client = createPublicClient({ chain, transport: custom({ request }, { retryCount: 0 }) }) as PublicClient;
     }
     this.clients.set(network.id, client);
     return client;
+  }
+
+  /** One provider pool per network, each endpoint pinned to the network's chain id. */
+  pool(network: NetworkRef): ProviderPool<RawRequest> {
+    const cached = this.pools.get(network.id);
+    if (cached) return cached;
+    const urls = this.rpcUrls[network.id];
+    if (!urls?.length) throw new RpcUnavailableError(network.id, new Error("No RPC URL configured"));
+    const chain = network.chainId ? VIEM_CHAINS[network.chainId] : undefined;
+    const endpoints = urls.map((url) => ({
+      label: endpointLabel(url),
+      client: this.options.transportFactory?.(network, url) ?? (http(url, { timeout: this.timeoutMs, retryCount: 0 })({ chain, retryCount: 0 }).request as RawRequest),
+    }));
+    const pool = new ProviderPool<RawRequest>(network.id, endpoints, {
+      ...this.options.pool,
+      timeoutMs: this.timeoutMs,
+      isRetryable: isRetryableEvmError,
+      verifyIdentity: async (req) => {
+        if (network.chainId === null) return;
+        const reported = Number(BigInt((await req({ method: "eth_chainId" })) as string));
+        if (reported !== network.chainId) throw new EndpointIdentityError(`endpoint reports chain id ${reported}, expected ${network.chainId}`);
+      },
+    });
+    this.pools.set(network.id, pool);
+    return pool;
+  }
+
+  /**
+   * Before a transaction is reported final, every configured provider is asked
+   * for the receipt. Different block hashes or statuses mean the answer can't be
+   * trusted yet, so this returns false. With a single provider there is nothing
+   * to compare (health() reports quorumCapable: false).
+   */
+  private async receiptAgreed(network: NetworkRef, hash: string, blockHash: string, status: string): Promise<boolean> {
+    const pool = this.clientFactory ? null : this.pool(network);
+    if (!pool || pool.size < 2) return true;
+    const key = (r: unknown) => {
+      const x = r as { blockHash?: string; status?: string } | null;
+      return x ? `${lower(x.blockHash)}|${x.status}` : "none";
+    };
+    try {
+      const r = await pool.quorum((req) => req({ method: "eth_getTransactionReceipt", params: [hash] }), key, 2);
+      const agreed = key(r.value) === `${lower(blockHash)}|${status === "success" ? "0x1" : "0x0"}`;
+      if (!agreed) this.log.warn(`${network.id}: receipt for ${hash} differs between providers; not confirming yet`);
+      return agreed;
+    } catch (err) {
+      if (err instanceof InconsistentRpcError || err instanceof RpcUnavailableError) return false;
+      throw err;
+    }
   }
 
   private async rpc<T>(network: NetworkRef, fn: (c: PublicClient) => Promise<T>): Promise<T> {
@@ -317,13 +390,15 @@ export class EvmAdapter implements ChainAdapter {
       try {
         const receipt = await c.getTransactionReceipt({ hash: tx.hash as Hex });
         const latest = await c.getBlockNumber({ cacheTime: 0 });
-        const confirmations = Number(latest - receipt.blockNumber + 1n);
+        let confirmations = Math.max(Number(latest - receipt.blockNumber + 1n), 0);
+        if (confirmations >= network.requiredConfirmations && !(await this.receiptAgreed(network, tx.hash, receipt.blockHash, receipt.status)))
+          confirmations = network.requiredConfirmations - 1; // hold just below final until providers agree
         const l1Fee = (receipt as { l1Fee?: bigint | null }).l1Fee ?? 0n;
         return {
           state: "included",
           success: receipt.status === "success",
           blockNumber: receipt.blockNumber,
-          confirmations: Math.max(confirmations, 0),
+          confirmations,
           feeBase: receipt.gasUsed * receipt.effectiveGasPrice + (l1Fee ?? 0n),
         };
       } catch (err) {
@@ -349,9 +424,15 @@ export class EvmAdapter implements ChainAdapter {
     const t = Date.now();
     try {
       const latestBlock = await this.rpc(network, (c) => c.getBlockNumber({ cacheTime: 0 }));
-      return { ok: true, latestBlock, latencyMs: Date.now() - t };
+      return { ok: true, latestBlock, latencyMs: Date.now() - t, ...this.providerReport(network) };
     } catch (err) {
-      return { ok: false, latestBlock: null, latencyMs: null, error: err instanceof RpcUnavailableError ? "RPC unavailable" : "RPC error" };
+      return { ok: false, latestBlock: null, latencyMs: null, error: err instanceof RpcUnavailableError ? "RPC unavailable" : "RPC error", ...this.providerReport(network) };
     }
+  }
+
+  private providerReport(network: NetworkRef) {
+    if (this.clientFactory || !this.rpcUrls[network.id]?.length) return {};
+    const pool = this.pool(network);
+    return { providers: pool.stats(), quorumCapable: pool.size >= 2 };
   }
 }
