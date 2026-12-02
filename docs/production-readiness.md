@@ -7,7 +7,7 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | # | Item | Status |
 | --- | --- | --- |
 | 1 | Independent security review + penetration test (backend and frontend) | ❌ |
-| 2 | Real client signer implemented and reviewed (embedded wallet, hardware, WalletConnect) | ❌ (frontend has none) |
+| 2 | Real client signer implemented and reviewed (embedded wallet, hardware, WalletConnect) | 🟡 embedded web wallet implemented (encrypted vault, on-device signing, see [wallet-connection.md](wallet-connection.md)); not yet independently reviewed; WalletConnect and hardware wallets not built |
 | 3 | At least one real testnet transfer per network, prepared → signed → broadcast → confirmed, through PAYZEN | ❌ (needs a funded testnet wallet) |
 | 4 | Multi-provider RPC with quorum checks for confirmations and balances on mainnet | ❌ (failover only) |
 | 5 | Legal and compliance review (licensing, KYC/AML scope, terms, privacy policy replacing placeholders) | ❌ |
@@ -36,7 +36,7 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | Data | Retention cleanup jobs | ❌ |
 | Data | Backups with PITR + restore drills | ❌ (platform task) |
 | Security | Helmet, CORS, rate limits, validation, redaction, audit log | ✅ |
-| Security | Frontend CSP | ❌ |
+| Security | Frontend CSP | 🟡 production CSP (no third-party scripts, `connect-src 'self'`); `script-src` still needs `'unsafe-inline'` for static pages |
 | Security | Shared rate limiting across instances (Redis) | ❌ |
 | Security | Dependency audit | 🟡 one accepted dev-tooling advisory ([security.md](security.md#known-findings)) |
 | Ops | Health/readiness, graceful shutdown, structured logs | ✅ |
@@ -45,4 +45,4 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | Quality | 100 automated tests, typecheck, lint, build | ✅ |
 | Quality | Load tests, coverage thresholds | ❌ |
 | Frontend | Auth connected to the backend | ✅ (behind the flag) |
-| Frontend | Wallet screens connected | ❌ blocked on #2 |
+| Frontend | Wallet screens connected | ✅ testnets, EVM (dashboard, portfolio, activity, send, receive, swap, payments, security, settings, notifications) · Solana signing ❌ |
