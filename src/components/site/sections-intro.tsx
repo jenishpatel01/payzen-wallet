@@ -8,6 +8,9 @@ import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
 import { WalletBalance, type WalletAccount } from "@/components/ui/wallet-balance";
 import { PayzenMark } from "@/components/brand/payzen-mark";
+import { CoinLogo } from "@/components/ui/token-badge";
+import { NETWORKS } from "@/lib/data/catalog";
+import type { NetworkId } from "@/lib/types";
 import { ScrollVelocityContainer, ScrollVelocityRow } from "@/components/ui/scroll-based-velocity";
 import { SectionLabel } from "./section-label";
 import { SectionHeading } from "./section-heading";
@@ -157,7 +160,7 @@ export function WhySection() {
 /* ───────────────────────────── 003 · Capabilities ───────────────────────────── */
 
 function NetworkTree() {
-  const nodes = ["ETH", "BASE", "ARB", "POL", "SOL", "BTC"];
+  const nodes: NetworkId[] = ["ethereum", "base", "arbitrum", "polygon", "solana", "bitcoin"];
   return (
     <div className="relative mt-6 flex flex-1 flex-col items-center justify-end pb-2">
       <div className="relative grid size-24 place-items-center rounded-full bg-card shadow-[0_0_0_10px_rgb(255_255_255/0.6),0_0_60px_rgb(0_201_135/0.35)]">
@@ -170,14 +173,14 @@ function NetworkTree() {
         <path d="M150 0v30M25 30h250M25 30v40M75 30v40M125 30v40M175 30v40M225 30v40M275 30v40" />
       </svg>
       <div className="grid w-full max-w-[19rem] grid-cols-6 gap-1.5">
-        {nodes.map((n, i) => (
-          <span
-            key={n}
-            className={`pz-tile grid aspect-square place-items-center rounded-xl font-mono text-[9px] font-bold ${i < 3 ? "text-mint" : "text-paper/80"}`}
-          >
-            {n}
-          </span>
-        ))}
+        {nodes.map((id) => {
+          const n = NETWORKS[id];
+          return (
+            <span key={id} title={n.name} className="pz-tile grid aspect-square place-items-center rounded-xl">
+              <CoinLogo src={n.logo} alt={n.name} size={28} fallback={n.shortName} className="ring-1 ring-white/15" />
+            </span>
+          );
+        })}
       </div>
     </div>
   );
