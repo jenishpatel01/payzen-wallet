@@ -6,7 +6,9 @@
 | --- | --- | --- | --- |
 | Unit (`backend/test/unit`) | Vitest + SWC | Pure logic, providers' parsing, Solana adapter with real ed25519 keys | HTTP (`fetch`), Solana RPC object |
 | Integration (`backend/test/integration`) | Vitest + supertest + `@nestjs/testing` | The whole Nest app (guards, pipes, filters, services, Prisma) on a **real PostgreSQL** test DB; production `EvmAdapter` | EVM JSON-RPC: an in-memory node (`test/helpers/fake-evm.ts`) behind viem's `custom` transport |
-| Browser E2E (manual script) | Playwright (system Chrome) | Next production build in backend mode → proxy → API → Postgres | Email delivery (codes read from the dev email log) |
+| Web unit (`src/**/__tests__`) | Vitest | Wallet vault crypto (WebCrypto), BIP-39/BIP-44 derivation, EVM signing, live DTO mapping, exact amounts | Nothing (pure logic) |
+| Web ↔ backend signing contract (`backend/test/unit/web-signer-contract.test.ts`) | Vitest | Production `EvmAdapter.verifySigned` against signatures made exactly like the web signer | No RPC needed |
+| Browser E2E (`e2e/live-wallet.e2e.mjs`) | Playwright (system Chrome) | Web app (dev or production build, backend mode) → proxy → API → Postgres; real vault, real signatures | Email delivery (codes read from the dev email log); no funded wallet, so no broadcast |
 | Live read-only | `npm run check:live` | Public testnet RPCs | Nothing; reads only, never signs or broadcasts |
 
 Test wallets sign with keys generated inside the test process (`test/helpers/wallet.ts`). The backend under test never receives them, the same as production.
@@ -31,24 +33,39 @@ Each integration test truncates and re-seeds the test DB, and clears the in-memo
 | Database connection failure | `health › database outage` (readiness 503, no driver details leaked) |
 | Tampered signed transaction | `rejects a signed transaction that differs…`, `… signed by a different key`, Solana message mismatch |
 
-## Results (2026-11-28)
+## Results (2026-12-02, Phase 1 web wallet integration)
 
 ```
 backend: npm test
- Test Files  7 passed (7)
-      Tests  100 passed (100)
+ Test Files  8 passed (8)
+      Tests  108 passed (108)      (100 existing + 8 web-signer contract)
+backend: typecheck ✓  lint ✓
 
-backend: typecheck ✓  lint ✓  build ✓
-frontend: npm run check (typecheck + lint + next build) ✓
-browser E2E (auth, backend mode): 15/15 checks passed
+web: npm test (vitest)            19 passed (wallet vault + signing 9, live mapping 6, amounts 4)
+web: typecheck ✓  lint ✓  next build ✓ (demo and backend mode, 96 pages)
+browser E2E (live wallet, backend mode): 23/23 checks passed on the dev server
+                                          23/23 on the production build with CSP (no CSP violations)
+
+Previous auth-only browser E2E: 15/15 checks passed (2026-11-28)
 live read-only: ethereum-sepolia, base-sepolia, arbitrum-sepolia, optimism-sepolia, polygon-amoy, bsc-testnet, solana-devnet: all OK (chainId verified)
 ```
 
 Files: `unit/core.test.ts` (amounts, config, redaction, password, helpers), `unit/providers.test.ts` (Solana adapter, LI.FI, CoinGecko, payment URIs), `integration/auth.test.ts` (18), `integration/transactions.test.ts` (27), `integration/payments.test.ts` (10), `integration/wallets-security.test.ts` (11), `integration/health.test.ts` (4).
 
+### Running the web tests
+
+```bash
+npm test                                  # web unit tests
+# live E2E: backend running (npm run dev in backend/, EMAIL_PROVIDER=log) and the web app in backend mode
+NEXT_PUBLIC_PAYZEN_BACKEND=1 PAYZEN_API_ORIGIN=http://127.0.0.1:4000 npx next dev -p 6969
+PLAYWRIGHT_FROM=<package.json with playwright-core> node e2e/live-wallet.e2e.mjs --backend-log <backend stdout log> [--base http://localhost:6969]
+```
+
+The E2E test creates a fresh account each run. To run it against another origin (e.g. a production build on :6971), add that origin to the backend's `CORS_ORIGINS`; the backend refuses unknown origins by design.
+
 ## Not covered yet
 
-- A real testnet broadcast (needs a funded wallet).
+- A real testnet broadcast (needs a funded wallet; faucets require a human). The full prepare → sign → submit path is unit- and contract-tested and the backend refuses unfunded transfers live, but no transaction has been confirmed on-chain from the web wallet.
 - LI.FI / CoinGecko / Resend against the live services (need keys; LI.FI needs mainnet).
 - Swap execute and bridge polling integration tests (provider fakes would be straightforward to add).
 - Load and performance tests: the monitor batch size (25) and intervals were chosen conservatively, not measured.
