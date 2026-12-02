@@ -150,12 +150,80 @@ try {
   check("dashboard shows no demo sample data", !/Aarav|Riya Kapoor|w-main/.test(body));
   await shot("03-dashboard");
 
-  // 6. Unfunded send: prepared by the backend, refused honestly (no fake success)
-  await page.goto(`${BASE}/send`);
+  // API helper from inside the page: same-origin, session cookie + CSRF header, exactly like the app.
+  const apiCall = (method, p, body) =>
+    page.evaluate(
+      async ({ method, p, body }) => {
+        const m = document.cookie.match(/(?:^|;\s*)(?:__Host-)?pz_csrf=([^;]+)/);
+        const res = await fetch(`/api/v1${p}`, { method, headers: { "Content-Type": "application/json", ...(m ? { "X-CSRF-Token": decodeURIComponent(m[1]) } : {}) }, body: body ? JSON.stringify(body) : undefined });
+        return { status: res.status, json: await res.json().catch(() => null) };
+      },
+      { method, p, body },
+    );
+
+  // 6. Receive shows the address derived from the phrase (the backend only ever got this public address)
+  const wallets = (await apiCall("GET", "/wallets")).json.data;
+  const address = wallets[0].accounts[0].address;
+  await page.goto(`${BASE}/receive`);
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(1500);
-  await shot("04-send");
-  check("send page renders in live mode", (await page.locator("main").innerText()).length > 0);
+  check("receive shows the wallet's real address", (await page.locator("main").innerText()).toLowerCase().includes(address.toLowerCase()), address);
+  await shot("04-receive");
+
+  // 7. Create a real payment request from Receive; it appears in Payments
+  await page.getByRole("radio", { name: "Request an amount" }).click();
+  await page.locator("#lr-amount").fill("0.01");
+  await page.getByRole("button", { name: /create payment request/i }).click();
+  await page.getByText(/Request PZ-/).waitFor({ timeout: 20_000 });
+  const reqs = (await apiCall("GET", "/payments/requests?limit=5")).json.data;
+  check("payment request created through the API", reqs.length === 1 && reqs[0].amount.formatted === "0.01", reqs[0]?.reference);
+  await page.goto(`${BASE}/payments?tab=requests`);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1200);
+  check("payments page lists the real request", (await page.locator("main").innerText()).includes("0.01"));
+
+  // 8. Send refuses an unfunded amount; the backend independently refuses to prepare it
+  await page.goto(`${BASE}/send`);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1200);
+  await page.locator("#ls-to").fill("0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238");
+  await page.locator("#ls-amount").fill("0.001");
+  await page.waitForTimeout(300);
+  check("send flags amounts above the real balance", /More than your balance/.test(await page.locator("main").innerText()));
+  check("review stays disabled for an unfunded transfer", await page.getByRole("button", { name: /review transaction/i }).isDisabled());
+  await shot("05-send-unfunded");
+  const net = (await apiCall("GET", "/networks?testnets=true")).json.data.find((n) => n.id === "ethereum-sepolia");
+  const eth = (await apiCall("GET", `/assets?networkId=${net.id}`)).json.data.find((a) => a.kind === "native");
+  const prep = await apiCall("POST", "/transactions/prepare", { accountId: wallets[0].accounts[0].id, networkId: net.id, assetId: eth.id, to: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", amount: "0.001" });
+  check("backend refuses to prepare a transfer the wallet can't fund", prep.status === 422 && ["INSUFFICIENT_BALANCE", "INSUFFICIENT_FEE_BALANCE"].includes(prep.json?.error?.code), prep.json?.error?.code);
+
+  // 9. Security Center uses the backend checklist and real sessions (no client-side score)
+  await page.goto(`${BASE}/security`);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+  const sec = await page.locator("main").innerText();
+  check("security shows the backend checklist", /checks passed/.test(sec) && /Based on:/.test(sec) && !/Wallet Health/.test(sec));
+  check("security lists the current session", /This session/.test(sec));
+  await shot("06-security");
+
+  // 10. Settings persist to the account
+  await page.goto(`${BASE}/settings`);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1200);
+  check("settings show live network status", /Network status/.test(await page.locator("main").innerText()));
+  await page.getByRole("switch", { name: "Privacy Mode" }).click();
+  await page.waitForTimeout(1500);
+  const settings = (await apiCall("GET", "/users/me/settings")).json.data;
+  check("preference change saved to the account", settings.privacyMode === true);
+  await page.getByRole("switch", { name: "Privacy Mode" }).click();
+  await page.waitForTimeout(1200);
+
+  // 11. Expired session: the app notices on the next API call and asks to sign in again
+  await ctx.clearCookies();
+  await page.getByRole("button", { name: /notifications/i }).first().click().catch(() => {});
+  await page.goto(`${BASE}/dashboard`);
+  await page.waitForURL(/\/login/, { timeout: 30_000 });
+  check("signed-out session goes back to sign-in", true, page.url());
 } catch (e) {
   check("flow completed", false, e.message.split("\n")[0]);
   await shot("99-failure").catch(() => {});
