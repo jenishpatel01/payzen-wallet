@@ -7,6 +7,7 @@ import type { ChainFamily } from "../../generated/prisma/enums.js";
 import { BroadcastRejectedError, RpcUnavailableError, SignedTxError, type AssetRef, type ChainAdapter, type NetworkRef } from "./chain.types.js";
 import type { EvmAdapter } from "./evm.adapter.js";
 import type { SolanaAdapter } from "./solana.adapter.js";
+import { networkDefinition, type NetworkDefinition } from "./network-registry.js";
 
 export const CHAIN_ADAPTERS = Symbol("CHAIN_ADAPTERS");
 export interface ChainAdapters {
@@ -65,6 +66,7 @@ export class ChainsService {
   present(n: BlockchainNetwork) {
     const rpcConfigured = (this.env.rpcUrls[n.id]?.length ?? 0) > 0;
     const usable = n.enabled && n.integrationStatus === "IMPLEMENTED" && rpcConfigured;
+    const def = networkDefinition(n.id);
     return {
       id: n.id,
       key: n.key,
@@ -84,6 +86,13 @@ export class ChainsService {
       readable: usable,
       /** Transactions can be prepared/broadcast */
       transactable: usable && (n.isTestnet || this.env.ALLOW_MAINNET),
+      explorerAddressUrl: def?.explorer.addressUrl ?? null,
+      capabilities: def
+        ? { txTypes: def.txTypes, tokenStandards: def.tokenStandards, feeModel: def.feeModel, feeEstimation: def.feeEstimation }
+        : null,
+      verification: def?.verification ?? { liveRead: null, liveTransaction: null },
+      /** What the evidence supports. Only "live_transaction_verified" may be labelled "supported". */
+      supportLevel: supportLevel(n, def),
     };
   }
 
@@ -141,4 +150,14 @@ export class ChainsService {
       throw err.kind === "mismatch" ? unprocessable(ErrorCode.SIGNED_TX_MISMATCH, err.message) : badRequest(ErrorCode.SIGNED_TX_INVALID, err.message);
     throw err;
   }
+}
+
+export type SupportLevel = "planned" | "mock_tested" | "live_read_verified" | "live_transaction_verified";
+
+/** Evidence ladder: built and mock-tested → live reads checked → a real transaction confirmed through PAYZEN. */
+export function supportLevel(n: Pick<BlockchainNetwork, "integrationStatus">, def: NetworkDefinition | null): SupportLevel {
+  if (n.integrationStatus !== "IMPLEMENTED") return "planned";
+  if (def?.verification.liveTransaction) return "live_transaction_verified";
+  if (def?.verification.liveRead) return "live_read_verified";
+  return "mock_tested";
 }
