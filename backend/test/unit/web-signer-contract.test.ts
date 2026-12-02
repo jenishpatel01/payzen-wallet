@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { keccak256, type Hex } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { SignedTxError, type NetworkRef } from "../../src/modules/chains/chain.types.js";
-import { EvmAdapter } from "../../src/modules/chains/evm.adapter.js";
+import { compareEvmTx, EvmAdapter } from "../../src/modules/chains/evm.adapter.js";
 
 /**
  * Contract between the web wallet's signer (src/lib/wallet/keys.ts in the
@@ -85,6 +85,75 @@ describe("web signer ↔ backend verification contract", () => {
     const u = prepared();
     const signed = await webSign(u, { maxFeePerGas: 7_000_000_000n });
     await expect(adapter.verifySigned(SEPOLIA, signed, u, account.address)).rejects.toThrow(/fee/i);
+  });
+
+  it("rejects a different nonce (it could replace another pending transaction)", async () => {
+    const u = prepared();
+    const signed = await webSign(u, { nonce: 6 });
+    await expect(adapter.verifySigned(SEPOLIA, signed, u, account.address)).rejects.toThrow(/nonce differs/);
+  });
+
+  it("rejects a gas limit raised by more than 50%", async () => {
+    const u = prepared();
+    const signed = await account.signTransaction({
+      chainId: 11155111,
+      to: u.to as Hex,
+      value: BigInt(u.value),
+      nonce: 7,
+      gas: 40_000n,
+      type: "eip1559",
+      maxFeePerGas: 3_000_000_000n,
+      maxPriorityFeePerGas: 1_000_000_000n,
+    });
+    await expect(adapter.verifySigned(SEPOLIA, signed, u, account.address)).rejects.toThrow(/gas limit/);
+  });
+
+  it("rejects a worst-case fee above double the reviewed one even when each field is within bounds", async () => {
+    const u = prepared();
+    // gas +40% and fee cap +60%: 1.4 × 1.6 = 2.24x the reviewed maximum fee.
+    const signed = await account.signTransaction({ chainId: 11155111, to: u.to as Hex, value: BigInt(u.value), nonce: 7, gas: 29_400n, type: "eip1559", maxFeePerGas: 4_800_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
+    await expect(adapter.verifySigned(SEPOLIA, signed, u, account.address)).rejects.toThrow(/maximum network fee/);
+  });
+
+  it("rejects an added access list", async () => {
+    const u = prepared();
+    const signed = await account.signTransaction({
+      chainId: 11155111,
+      to: u.to as Hex,
+      value: BigInt(u.value),
+      nonce: 7,
+      gas: 21_000n,
+      type: "eip1559",
+      maxFeePerGas: 3_000_000_000n,
+      maxPriorityFeePerGas: 1_000_000_000n,
+      accessList: [{ address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", storageKeys: [] }],
+    });
+    await expect(adapter.verifySigned(SEPOLIA, signed, u, account.address)).rejects.toThrow(/access list/);
+  });
+
+  it("refuses an EIP-7702 transaction that would delegate the account to a contract", async () => {
+    const u = prepared();
+    const authorization = await account.signAuthorization!({ address: "0x000000000000000000000000000000000000dEaD", chainId: 11155111, nonce: 8 });
+    const signed = await account.signTransaction({
+      chainId: 11155111,
+      to: u.to as Hex,
+      value: BigInt(u.value),
+      nonce: 7,
+      gas: 21_000n,
+      type: "eip7702",
+      maxFeePerGas: 3_000_000_000n,
+      maxPriorityFeePerGas: 1_000_000_000n,
+      authorizationList: [authorization],
+    });
+    await expect(adapter.verifySigned(SEPOLIA, signed, u, account.address)).rejects.toThrow(/type eip7702 is not allowed/);
+  });
+
+  it("flags disallowed types on the wallet-broadcast path too", () => {
+    const u = prepared();
+    const same = { chainId: 11155111, to: u.to, value: BigInt(u.value), data: "0x" };
+    expect(compareEvmTx(u, { ...same, type: "eip1559" })).toEqual([]);
+    expect(compareEvmTx(u, { ...same, type: "eip7702" })).toEqual(["transaction type eip7702 is not allowed"]);
+    expect(compareEvmTx(u, { ...same, type: "eip4844" })).toEqual(["transaction type eip4844 is not allowed"]);
   });
 
   it("rejects an unsigned or malformed payload", async () => {
