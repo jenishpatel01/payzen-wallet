@@ -14,6 +14,25 @@ npm run check      # typecheck + lint + production build
 
 Stack: Next.js 16.4 (App Router, Turbopack), React 19.3, TypeScript, Tailwind CSS v4, framer-motion 13, zustand, recharts, qrcode.react.
 
+## Live (backend) mode
+
+The same app runs as a real testnet wallet against the PAYZEN API in `backend/`:
+
+```bash
+# 1. backend (see backend/README.md): Postgres + API on :4000
+cd backend && npm run dev
+# 2. web app in backend mode (the API is proxied same-origin at /api/v1)
+NEXT_PUBLIC_PAYZEN_BACKEND=1 PAYZEN_API_ORIGIN=http://127.0.0.1:4000 npx next dev -p 6969
+```
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_PAYZEN_BACKEND` | build time | `1` = live wallet; unset = demo with sample data |
+| `PAYZEN_API_ORIGIN` | server only | API origin the Next rewrite proxies `/api/v1/*` to; never exposed to the browser |
+| `COINGECKO_API_KEY`, `COINGECKO_API_PLAN` | server only, optional | Market data key for the Markets pages |
+
+Keys are generated and encrypted in the browser and never sent to the server: see [docs/wallet-connection.md](docs/wallet-connection.md). Tests: `npm test` (unit) and `e2e/live-wallet.e2e.mjs` (browser, see [docs/testing.md](docs/testing.md)).
+
 ## Design direction
 
 The website and product follow the **Conicorn** Framer template (studied from its public preview, `conicorn.framer.ai`), translated into the PAYZEN palette:

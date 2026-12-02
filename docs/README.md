@@ -14,6 +14,7 @@
 | [deployment.md](deployment.md) | Deploying, configuration, migrations, backups, scaling |
 | [production-readiness.md](production-readiness.md) | What must be true before real funds or mainnet |
 | [phase-reports.md](phase-reports.md) | Per-phase implementation reports |
+| [wallet-connection.md](wallet-connection.md) | Web wallet: embedded non-custodial keys, vault encryption, signing workflow, what was verified |
 | [mobile.md](mobile.md) | Native mobile app (Expo/React Native): architecture, screens, security model, integration, run/build |
 | [mobile-qa.md](mobile-qa.md) | Mobile app QA results and what still needs device testing |
 
