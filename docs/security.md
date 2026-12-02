@@ -45,5 +45,18 @@
 | Retention cleanup jobs not implemented | Medium (privacy) | Open: see [database.md](database.md#retention-policy-to-implement-as-scheduled-jobs-before-production) |
 | No real testnet broadcast performed | Process | Open: needs a funded testnet wallet |
 
+## Web wallet (Phase 1)
+
+| Threat | Control | Status |
+| --- | --- | --- |
+| Recovery phrase or key reaching the server | Keys generated and encrypted in the browser; only public addresses and signed transactions are sent; E2E inspects every API request body | Built and tested |
+| Copied vault record (disk image, sync, malware reading browser storage) | PBKDF2-SHA256 600k + AES-256-GCM, wallet password of 10+ mixed characters, never stored | Built |
+| Malicious script in the page (XSS) waiting for the wallet password | Production CSP (no third-party scripts, `connect-src 'self'`, no framing); no analytics SDK. Residual risk: `script-src 'unsafe-inline'` | Partly mitigated; hardware-backed keys (WebAuthn PRF) planned |
+| Signed transaction swapped or altered between review and broadcast | Backend verifies signer and every reviewed field before broadcasting; mismatch recorded as a high-risk event | Built; contract-tested against the web signer |
+| Double submission | Idempotency-Key reused across retries of the same submission | Built |
+| Wrong network | Only backend-transactable testnets offered; chain id pinned in the prepared transaction and verified | Built |
+
+Details: [wallet-connection.md](wallet-connection.md).
+
 ## Mandatory before real funds or mainnet
 Independent security review of the backend and frontend, a penetration test, a review of the signing UX against wallet phishing, multi-provider RPC verification, legal and compliance review (KYC/AML obligations depend on features and jurisdictions), incident response runbook, bug bounty. See [production-readiness.md](production-readiness.md).
