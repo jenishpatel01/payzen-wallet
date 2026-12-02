@@ -7,33 +7,38 @@
 - **Client:** `src/lib/api/client.ts` (fetch wrapper: envelope unwrapping, `ApiError {status, code, message, details, requestId}`, CSRF header from the `pz_csrf` cookie, `newIdempotencyKey()`), `src/lib/api/auth.ts` (typed auth endpoints), `src/lib/api/types.ts` (response types).
 - **Design untouched.** Integrated screens keep their layout; only data sources, error text and a few demo-only hints changed.
 
-## What is connected (verified end-to-end in a browser)
+## What is connected (Phase 1, 2026-12-02)
 
-| Screen | Backend calls | Notes |
+Backend mode (`NEXT_PUBLIC_PAYZEN_BACKEND=1`, `PAYZEN_API_ORIGIN`) now runs the wallet for real on testnets. Demo mode is unchanged.
+
+| Area | Backend calls | Notes |
 | --- | --- | --- |
-| `/signup` | `POST /auth/register` | `WEAK_PASSWORD` shown on the password field |
-| `/verify-email` | `POST /auth/verify-email/resend` | Copy says "6-digit code" in backend mode; "Enter the code" → `/verify-otp?mode=email` |
-| `/verify-otp` | `POST /auth/verify-email` (mode=email) · `POST /auth/login/verify` (challenge) | Backend error messages in the existing error slot; "Resend" for a sign-in code returns to `/login` (a new code needs the password) |
-| `/login` | `POST /auth/login` | `AUTHENTICATED` → `/dashboard`; `OTP_REQUIRED` → `/verify-otp?challenge=…`; `EMAIL_NOT_VERIFIED` → email code screen; passkey button reports "not available yet" |
-| `/forgot-password` | `POST /auth/forgot-password` | Unchanged "Check your inbox" copy (already enumeration-safe) |
-| `/reset-password` (**new**) | `POST /auth/reset-password` | Built from existing components; reached from the emailed link |
-| App header → Sign out | `POST /auth/logout` | Session revoked server-side, then `/login` |
-| Auth footer | n/a | Backend mode says "Preview build: sign-in uses real accounts; wallet screens still show sample data." |
+| Session | `GET /auth/session`, central 401 handling | `LiveGate` sends signed-out users to `/login?next=…`; an expired session shows a notice on sign-in. App screens never render demo data in backend mode (the wallet store starts empty). |
+| Auth | register, verify-email, login (+ OTP), forgot/reset, logout | As before; the sign-in page honours `next` (same-site paths only). |
+| Onboarding | `POST /wallets` (public address only) | Real BIP-39 phrase (create or import), backup quiz, wallet password, encrypted vault in IndexedDB. See [wallet-connection.md](wallet-connection.md). |
+| Dashboard | `/wallets`, `/portfolio/summary`, `/portfolio/history`, `/security/overview`, `/wallets/:id/balances/refresh` | Testnet holdings show "No market value"; P&L "not available"; history shows the backend's reason when there's none; the security card is the checklist (no score). Quick Send (a simulator) is hidden. |
+| Portfolio + asset page | same | Holdings with exact balances; no demo sparklines, prices or spending insights. |
+| Activity | `GET /transactions`, `GET /transactions/:id` | Real statuses, native-asset fees, confirmations (n of required), explorer links. |
+| Send | `POST /transactions/prepare` → sign on device → `POST /transactions/submit` (Idempotency-Key) → poll | Address or @username, exact-decimal amount checks, fee speeds (re-prepares), Copilot analysis, Safe Mode, expiry countdown. Paying a request uses `paymentRequestId`. |
+| Receive | wallet addresses, `POST /payments/requests` | Chain-specific EIP-681 QR; real payment requests. |
+| Payments | requests (create, decline, cancel, pay), links (create, toggle), recipients (add, favourite), recurring (create, pause, cancel) | Store actions call the API; failures revert via re-sync with a toast. |
+| Swap | `POST /swaps/quote`, `POST /swaps/execute` → sign → submit | Real provider quotes only. Providers rarely route on testnets; the reason is shown, never an invented rate. |
+| Security Center | overview, sessions (end, end others), devices, apps, events, approvals (scan, signed revoke), ownership proof | Approval disappears only after the on-chain revoke confirms. "Set a limit" is hidden (no backend support). |
+| Settings / profile | `PATCH /users/me/settings`, `PATCH /users/me`, `PUT /users/me/username` | Preference changes are saved (debounced) and never echo server values back. Network pickers list only transactable networks; a live status card shows every backend network. |
+| Notifications | list, read, read-all | Via the store. |
 
-Browser QA (15/15 checks; Playwright against `next start` in backend mode + the API + Postgres): signup → code → onboarding; cookie flags (session HttpOnly + SameSite=Lax, CSRF cookie readable); `/users/me` via the proxy; sign-out revokes the session; generic wrong-password error; new-device code required; wrong code error; correct code → dashboard; reset via emailed link; reset signs out other sessions; reset link single-use; no console errors.
+## Still not connected, and why
 
-## What is deliberately NOT connected yet, and why
+| Area | Reason |
+| --- | --- |
+| Solana signing on the web | The vault registers EVM accounts only; Solana receive works, signing is next. |
+| WalletConnect / injected wallets | Needs a Reown project ID and a security review; see [wallet-connection.md](wallet-connection.md). |
+| Copilot chat screen | Still the local rules engine (labelled). Live transactions get the backend's Copilot analysis before signing. |
+| Markets Buy/Sell | Simulated on-ramp (labelled): needs a licensed provider. Market prices themselves are live. |
+| Avatar upload | Stays on the device: the API accepts only an https avatar URL. |
+| Email change | Not offered: the account email is the sign-in identity. |
 
-The rule is: replace mock data only where the backend feature is implemented and tested **and** the screen can show it honestly.
-
-| Screen | Blocker | Backend ready? |
-| --- | --- | --- |
-| Dashboard, Portfolio, Asset detail | Testnet assets have no market value, so totals would read $0.00 next to designs built for priced assets; no wallet exists until the frontend can create/connect one | Yes: `/wallets`, `/wallets/:id/balances/refresh`, `/portfolio/*` |
-| Send, Swap, approval revoke | **No client signer.** The frontend has no wallet library (no viem/wagmi/WalletConnect/Solana wallet adapter) and its recovery phrase is a demo list | Yes: prepare/submit, swaps, revoke |
-| Onboarding create/import | Needs real client-side key generation (BIP-39/BIP-32 in a secure context) and secure storage | Partly: `POST /wallets` registers the resulting public addresses |
-| Activity, Receive, Payments, Copilot, Security, Settings, Notifications | Mechanical once wallets exist; wiring them before then would mean empty screens or mixed demo/real data | Yes (see table below) |
-
-## Contract by screen (for the next integration pass)
+## Contract by screen
 
 | Screen | Endpoint(s) | Frontend type mapping |
 | --- | --- | --- |
