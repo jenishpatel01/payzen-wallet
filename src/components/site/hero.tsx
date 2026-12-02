@@ -7,10 +7,11 @@ import { SpeedWarp } from "@/components/ui/speed-warp";
 import { Button } from "@/components/ui/button";
 import { CoinLogo } from "@/components/ui/token-badge";
 import { ScrollVelocityRow } from "@/components/ui/scroll-based-velocity";
-import { RetroGrid } from "@/components/ui/retro-grid";
+import { GlyphMatrix } from "@/components/ui/glyph-matrix";
 import { ASSET_LIST, NETWORKS } from "@/lib/data/catalog";
 import { FRAMER_EASE, templateSpring } from "@/lib/motion";
 import { useSafeReducedMotion } from "@/hooks/use-hydrated";
+import { useIsDark } from "@/hooks/use-theme-mode";
 import { useIntro } from "./intro";
 
 /** Every coin plus Base (the one network that isn't also a coin), in one list. */
@@ -18,6 +19,17 @@ const MARQUEE_ITEMS = [
   ...ASSET_LIST.map((a) => ({ key: a.symbol, name: a.name, ticker: a.symbol, logo: a.logo })),
   { key: "base", name: NETWORKS.base.name, ticker: "BASE", logo: NETWORKS.base.logo },
 ];
+
+/**
+ * Glyph Matrix colours per theme (the canvas needs hex, not CSS variables), taken
+ * from the PAYZEN palette: emerald rain with a bright head in dark mode; deep
+ * emerald rain with obsidian heads on the pale-grey stage in light mode.
+ */
+const MATRIX = {
+  dark: { color: "#00C987", headColor: "#D6F7E9", backgroundColor: "#000000", opacity: 0.9, fadeRate: 0.07 },
+  // Fading toward a light colour leaves faint 8-bit residue, so light mode clears faster (shorter trails).
+  light: { color: "#007F55", headColor: "#101313", backgroundColor: "#a3aba8", opacity: 0.95, fadeRate: 0.14 },
+} as const;
 
 /**
  * Hero
@@ -36,6 +48,8 @@ export function Hero() {
   const reduced = useSafeReducedMotion();
   const [compact, setCompact] = useState(false);
   const [warpDone, setWarpDone] = useState(false);
+  const [rainGone, setRainGone] = useState(false);
+  const isDark = useIsDark();
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 767px)");
@@ -72,6 +86,9 @@ export function Hero() {
   useMotionValueEvent(scrollYProgress, "change", (v) => {
     const done = v > 0.995;
     if (done !== warpDone) setWarpDone(done);
+    // The rain is faded out by 22% scroll; stop drawing it once it is invisible.
+    const gone = v > 0.25;
+    if (gone !== rainGone) setRainGone(gone);
   });
 
   const enter = (delay: number, distance = 20) =>
@@ -84,12 +101,25 @@ export function Hero() {
   return (
     <section ref={runway} aria-label="PAYZEN WALLET" className={reduced ? "relative" : "relative h-[260vh]"}>
       <div className="sticky top-0 h-svh min-h-[640px] overflow-hidden pz-hero-bg">
-        {/* Background: Magic UI Retro Grid in PAYZEN emerald, fading into the page colour at the
-            bottom. It sits behind the portal (DOM order) and fades out as the portal opens. */}
-        <motion.div aria-hidden className="absolute inset-0" style={reduced ? undefined : { opacity: gridOpacity }}>
-          <div className="size-full dark:opacity-60">
-            <RetroGrid angle={68} cellSize={64} opacity={1} lightLineColor="#000000" darkLineColor="#FFFFFF" fadeColor="var(--color-canvas)" />
-          </div>
+        {/* Background: EasyUI Glyph Matrix (digital rain) in PAYZEN emerald, fading into the page
+            colour at the bottom. It sits behind the portal (DOM order), reacts to the cursor in
+            the margins either side of it, and fades out as the portal opens. Rendered only after
+            hydration so the canvas starts with the correct theme colours. */}
+        <motion.div
+          aria-hidden
+          className="absolute inset-0 [mask-image:linear-gradient(to_bottom,black_0%,black_52%,transparent_92%)]"
+          style={reduced ? undefined : { opacity: gridOpacity }}
+        >
+          {isDark !== null && (
+            <GlyphMatrix
+              className="absolute inset-0 size-full min-h-0"
+              fontSize={17}
+              speed={0.9}
+              interactive
+              paused={reduced || rainGone || !ready}
+              {...MATRIX[isDark ? "dark" : "light"]}
+            />
+          )}
         </motion.div>
 
         {/* Portal: obsidian space + Speed Warp, revealed through an animated clip */}
