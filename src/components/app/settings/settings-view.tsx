@@ -14,6 +14,9 @@ import { useWallet } from "@/lib/store/wallet";
 import { toast } from "@/lib/store/toast";
 import { DEMO_USER } from "@/lib/data/account";
 import { NETWORK_LIST } from "@/lib/data/catalog";
+import { BACKEND_ENABLED } from "@/lib/api/client";
+import { useLive } from "@/lib/live/session";
+import { webNetworkId } from "@/lib/live/networks";
 import { walletValue } from "@/lib/portfolio";
 import { shortAddress, timeAgo } from "@/lib/format";
 import type { FiatCurrency, NetworkId } from "@/lib/types";
@@ -144,10 +147,11 @@ export function SettingsView() {
         </Section>
 
         <Section id="networks" title="Network preferences">
+          {BACKEND_ENABLED && <LiveNetworkStatus />}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Default network for sending" htmlFor="def-net">
               <Select id="def-net" value={prefs.defaultNetwork} onChange={(e) => prefs.setDefaultNetwork(e.target.value as NetworkId)}>
-                {NETWORK_LIST.map((n) => (
+                {pickableNetworks().map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name}
                   </option>
@@ -157,7 +161,7 @@ export function SettingsView() {
             <Field label="Show balances from" htmlFor="act-net">
               <Select id="act-net" value={prefs.activeNetwork} onChange={(e) => prefs.setActiveNetwork(e.target.value as NetworkId | "all")}>
                 <option value="all">All networks</option>
-                {NETWORK_LIST.map((n) => (
+                {pickableNetworks().map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name}
                   </option>
@@ -300,6 +304,35 @@ export function SettingsView() {
           </p>
         </div>
       </Sheet>
+    </div>
+  );
+}
+
+/** Demo: every catalogue network. Live: only networks the backend can transact on (by their testnet names). */
+function pickableNetworks() {
+  if (!BACKEND_ENABLED) return NETWORK_LIST;
+  const live = new Set(useLive.getState().networks.filter((n) => n.transactable).map((n) => webNetworkId(n.key)));
+  return NETWORK_LIST.filter((n) => live.has(n.id));
+}
+
+/** Live network status straight from the backend: nothing is called supported unless it is. */
+function LiveNetworkStatus() {
+  const networks = useLive((s) => s.networks);
+  const rows = [...networks].sort((a, b) => Number(b.transactable) - Number(a.transactable) || a.name.localeCompare(b.name));
+  return (
+    <div className="mb-5 rounded-2xl bg-card p-4 shadow-sm">
+      <p className="text-[14px] font-medium text-ink">Network status</p>
+      <p className="text-[12.5px] text-ink-muted">Live from PAYZEN. Mainnets stay off until the security audit; EVM signing works in this browser, Solana signing isn&apos;t available on the web yet.</p>
+      <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+        {rows.map((n) => (
+          <li key={n.id} className="flex items-center justify-between gap-2 rounded-xl bg-mist px-3 py-2 text-[13px]">
+            <span className="truncate text-ink">{n.name}</span>
+            <Pill tone={n.transactable && n.family === "evm" ? "emerald" : n.transactable ? "info" : "neutral"}>
+              {n.transactable && n.family === "evm" ? "Send & receive" : n.transactable ? "Receive only (web)" : n.isTestnet ? "Unavailable" : "Off (mainnet)"}
+            </Pill>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
