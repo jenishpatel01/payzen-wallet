@@ -71,6 +71,7 @@ enum ChainFamily {
   EVM
   SOLANA
   BITCOIN
+  TRON
 }
 
 enum IntegrationStatus {
@@ -82,8 +83,10 @@ enum IntegrationStatus {
 
 enum AssetKind {
   NATIVE
+  /// ERC-20 and ERC-20-compatible standards (BEP-20 on BNB Smart Chain)
   ERC20
   SPL
+  TRC20
 }
 
 enum TxDirection {
@@ -425,7 +428,7 @@ model WalletAccount {
   id          String      @id @default(uuid()) @db.Uuid
   walletId    String      @map("wallet_id") @db.Uuid
   family      ChainFamily
-  /// Canonical form: EVM lower-case hex, Solana base58 as-is.
+  /// Canonical form: EVM lower-case hex, Solana and TRON base58 as-is.
   address     String
   label       String?
   /// Set only after a valid signature over a server-issued challenge.

@@ -18,7 +18,8 @@ import { SecurityEventsService } from "../security/security-events.service.js";
 import { displayAddress, WalletsService } from "../wallets/wallets.service.js";
 import { presentTx } from "./tx-presenter.js";
 
-const INTENT_TTL_MS = { EVM: 10 * 60_000, SOLANA: 60_000, BITCOIN: 0 } as const;
+// TRON: the adapter sets the transaction's own expiration to match (10 minutes).
+const INTENT_TTL_MS = { EVM: 10 * 60_000, SOLANA: 60_000, TRON: 10 * 60_000, BITCOIN: 0 } as const;
 
 export interface PrepareInput {
   accountId: string;
