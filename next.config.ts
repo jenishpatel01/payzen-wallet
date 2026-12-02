@@ -14,6 +14,31 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), browsing-topics=()" },
 ];
 
+/**
+ * Content-Security-Policy (production builds; dev needs eval + HMR sockets).
+ * The web wallet keeps an encrypted key vault in this origin, so the policy
+ * focuses on containment: no third-party scripts, no plugins, no framing,
+ * and connect-src 'self' so injected code can't post data to another origin.
+ * script-src keeps 'unsafe-inline' because statically rendered Next pages
+ * ship inline hydration scripts (nonces would force dynamic rendering).
+ * Images from the market-data provider are proxied through /_next/image.
+ */
+const csp = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "media-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "worker-src 'self' blob:",
+].join("; ");
+if (process.env.NODE_ENV === "production") securityHeaders.push({ key: "Content-Security-Policy", value: csp });
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
