@@ -43,6 +43,8 @@ import {
   type TransferRequest,
   type VerifiedSignedTx,
 } from "./chain.types.js";
+import { networkDefinition } from "./network-registry.js";
+import { EndpointIdentityError, endpointLabel, ProviderPool, type PoolOptions } from "./rpc/provider-pool.js";
 
 type Rpc = ReturnType<typeof createSolanaRpc>;
 
@@ -61,12 +63,13 @@ const isTransportError = (err: unknown) => {
 
 export class SolanaAdapter implements ChainAdapter {
   readonly family = "SOLANA" as const;
-  private readonly rpcs = new Map<string, Rpc[]>();
+  private readonly pools = new Map<string, ProviderPool<Rpc>>();
 
   constructor(
     private readonly rpcUrls: Record<string, string[]>,
     private readonly timeoutMs: number,
     private readonly rpcFactory?: (network: NetworkRef) => Rpc,
+    private readonly poolOptions: Partial<Omit<PoolOptions<Rpc>, "timeoutMs" | "isRetryable" | "verifyIdentity">> = {},
   ) {}
 
   normaliseAddress(value: string): string | null {
@@ -74,29 +77,33 @@ export class SolanaAdapter implements ChainAdapter {
     return isAddress(a) ? a : null;
   }
 
-  private endpoints(network: NetworkRef): Rpc[] {
-    const cached = this.rpcs.get(network.id);
+  /** Provider pool per cluster. Real endpoints are pinned to the cluster's genesis hash before first use. */
+  pool(network: NetworkRef): ProviderPool<Rpc> {
+    const cached = this.pools.get(network.id);
     if (cached) return cached;
     const list = this.rpcFactory
-      ? [this.rpcFactory(network)]
-      : (this.rpcUrls[network.id] ?? []).map((u) => createSolanaRpc(u));
-    if (!list.length) throw new RpcUnavailableError(network.id, new Error("No RPC URL configured"));
-    this.rpcs.set(network.id, list);
-    return list;
+      ? [{ label: "injected", client: this.rpcFactory(network) }]
+      : (this.rpcUrls[network.id] ?? []).map((u) => ({ label: endpointLabel(u), client: createSolanaRpc(u) }));
+    const genesis = networkDefinition(network.id)?.genesisHash;
+    const pool = new ProviderPool<Rpc>(network.id, list, {
+      ...this.poolOptions,
+      timeoutMs: this.timeoutMs,
+      isRetryable: isTransportError,
+      verifyIdentity:
+        genesis && !this.rpcFactory
+          ? async (rpc, abortSignal) => {
+              const reported = await rpc.getGenesisHash().send({ abortSignal });
+              if (reported !== genesis) throw new EndpointIdentityError(`endpoint serves genesis ${reported}, expected ${genesis}`);
+            }
+          : undefined,
+    });
+    this.pools.set(network.id, pool);
+    return pool;
   }
 
-  /** Runs against each configured endpoint in order until one answers (failover). */
-  private async rpc<T>(network: NetworkRef, fn: (rpc: Rpc, signal: AbortSignal) => Promise<T>): Promise<T> {
-    let last: unknown;
-    for (const r of this.endpoints(network)) {
-      try {
-        return await fn(r, AbortSignal.timeout(this.timeoutMs));
-      } catch (err) {
-        if (!isTransportError(err)) throw err;
-        last = err;
-      }
-    }
-    throw new RpcUnavailableError(network.id, last);
+  /** Runs against the healthiest endpoint, failing over on transport errors. */
+  private rpc<T>(network: NetworkRef, fn: (rpc: Rpc, signal: AbortSignal) => Promise<T>, opts: { failoverOnly?: boolean } = {}): Promise<T> {
+    return this.pool(network).run(fn, opts);
   }
 
   async getBalance(network: NetworkRef, asset: AssetRef, owner: string): Promise<Balance> {
@@ -210,18 +217,23 @@ export class SolanaAdapter implements ChainAdapter {
   }
 
   async broadcast(network: NetworkRef, signed: string): Promise<string> {
-    return this.rpc(network, async (rpc, abortSignal) => {
-      try {
-        return await rpc
-          .sendTransaction(signed as Base64EncodedWireTransaction, { encoding: "base64", preflightCommitment: "confirmed" })
-          .send({ abortSignal });
-      } catch (err) {
-        if (isTransportError(err)) throw err;
-        const msg = JSON.stringify((err as { context?: unknown }).context ?? {}) + String((err as Error).message ?? "");
-        const code = /blockhash not found/i.test(msg) ? "BLOCKHASH_EXPIRED" : /insufficient/i.test(msg) ? "INSUFFICIENT_FUNDS" : "REJECTED";
-        throw new BroadcastRejectedError(code, "The network rejected this transaction");
-      }
-    });
+    // Failover only: the same signed bytes may go to another endpoint (the signature identifies them), never repeated blindly.
+    return this.rpc(
+      network,
+      async (rpc, abortSignal) => {
+        try {
+          return await rpc
+            .sendTransaction(signed as Base64EncodedWireTransaction, { encoding: "base64", preflightCommitment: "confirmed" })
+            .send({ abortSignal });
+        } catch (err) {
+          if (isTransportError(err)) throw err;
+          const msg = JSON.stringify((err as { context?: unknown }).context ?? {}) + String((err as Error).message ?? "");
+          const code = /blockhash not found/i.test(msg) ? "BLOCKHASH_EXPIRED" : /insufficient/i.test(msg) ? "INSUFFICIENT_FUNDS" : "REJECTED";
+          throw new BroadcastRejectedError(code, "The network rejected this transaction");
+        }
+      },
+      { failoverOnly: true },
+    );
   }
 
   async getStatus(network: NetworkRef, tx: { hash: string; prepared?: Record<string, unknown> }): Promise<ChainTxStatus> {
@@ -253,9 +265,15 @@ export class SolanaAdapter implements ChainAdapter {
     const t = Date.now();
     try {
       const slot = await this.rpc(network, (rpc, abortSignal) => rpc.getSlot({ commitment: "confirmed" }).send({ abortSignal }));
-      return { ok: true, latestBlock: BigInt(slot), latencyMs: Date.now() - t };
+      return { ok: true, latestBlock: BigInt(slot), latencyMs: Date.now() - t, ...this.providerReport(network) };
     } catch (err) {
-      return { ok: false, latestBlock: null, latencyMs: null, error: err instanceof RpcUnavailableError ? "RPC unavailable" : "RPC error" };
+      return { ok: false, latestBlock: null, latencyMs: null, error: err instanceof RpcUnavailableError ? "RPC unavailable" : "RPC error", ...this.providerReport(network) };
     }
+  }
+
+  private providerReport(network: NetworkRef) {
+    if (this.rpcFactory || !this.rpcUrls[network.id]?.length) return {};
+    const pool = this.pool(network);
+    return { providers: pool.stats(), quorumCapable: pool.size >= 2 };
   }
 }
