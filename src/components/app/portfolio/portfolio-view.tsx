@@ -11,11 +11,14 @@ import { Fiat, TokenAmount } from "@/components/ui/amount";
 import { NetworkDot, TokenBadge } from "@/components/ui/token-badge";
 import { AllocationDonut, ALLOCATION_SHADES, PerformanceChart, Sparkline } from "@/components/app/charts";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { usePortfolioHistory } from "@/hooks/use-history";
+import { ChartUnavailable, LiveValueNote, RefreshBalancesButton } from "@/components/app/live-ui";
+import { BACKEND_ENABLED } from "@/lib/api/client";
 import { NetworkWallet } from "@/components/wallet/network-wallet";
 import { TxRow } from "@/components/app/tx-row";
 import { usePrefs } from "@/lib/store/prefs";
 import { useWallet } from "@/lib/store/wallet";
-import { historySeries, seriesChange, valueHoldings } from "@/lib/portfolio";
+import { seriesChange, valueHoldings } from "@/lib/portfolio";
 import { getAsset, getNetwork } from "@/lib/data/catalog";
 import { SPENDING_BY_MONTH } from "@/lib/data/account";
 import { downloadText, transactionsToCsv } from "@/lib/csv";
@@ -63,20 +66,22 @@ function Holdings() {
                     </span>
                   </Link>
                 </td>
-                <td className="tabular">{formatFiat(r.priceUsd, "USD", { decimals: r.priceUsd < 10 ? 3 : 2 })}</td>
-                <td>
-                  <ChangeText value={r.change24h} className="text-[13px]" />
-                </td>
-                <td>
-                  <Sparkline values={getAsset(r.symbol).spark} width={72} />
-                </td>
+                <td className="tabular">{r.priced ? formatFiat(r.priceUsd, "USD", { decimals: r.priceUsd < 10 ? 3 : 2 }) : <span className="text-ink-muted">—</span>}</td>
+                <td>{r.priced ? <ChangeText value={r.change24h} className="text-[13px]" /> : <span className="text-ink-muted">—</span>}</td>
+                <td>{BACKEND_ENABLED ? <span className="text-[12px] text-ink-muted">—</span> : <Sparkline values={getAsset(r.symbol).spark} width={72} />}</td>
                 <td className="text-right">
-                  <Fiat usd={r.valueUsd} className="block font-medium text-ink" />
+                  {r.priced ? <Fiat usd={r.valueUsd} className="block font-medium text-ink" /> : <span className="block text-[12.5px] text-ink-muted" title={r.valueReason ?? undefined}>No market value</span>}
                   <TokenAmount amount={r.amount} symbol={r.symbol} className="text-[12px] text-ink-muted" />
                 </td>
                 <td className="text-right">
-                  <Fiat usd={r.pnlUsd} signed className={r.pnlUsd >= 0 ? "block text-emerald-deep" : "block text-danger"} />
-                  <span className="text-[12px] text-ink-muted">{r.pnlPct >= 0 ? "+" : ""}{r.pnlPct.toFixed(1)}%</span>
+                  {r.pnlKnown ? (
+                    <>
+                      <Fiat usd={r.pnlUsd} signed className={r.pnlUsd >= 0 ? "block text-emerald-deep" : "block text-danger"} />
+                      <span className="text-[12px] text-ink-muted">{r.pnlPct >= 0 ? "+" : ""}{r.pnlPct.toFixed(1)}%</span>
+                    </>
+                  ) : (
+                    <span className="text-[12px] text-ink-muted" title="No cost basis is known for this asset">—</span>
+                  )}
                 </td>
                 <td className="pr-3">
                   <div className="ml-auto flex w-28 items-center gap-2">
@@ -148,7 +153,42 @@ function Allocation() {
   );
 }
 
+function LiveInsights() {
+  const { transactions } = usePortfolio();
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="p-5">
+        <CardHeader title="Financial intelligence" subtitle="Needs priced assets" />
+        <p className="mt-3 text-[13.5px] text-ink-soft">
+          Spending, income and category insights are calculated from fiat values. Testnet tokens have no market value, so PAYZEN shows no numbers here rather than made-up ones. They appear once you hold priced assets.
+        </p>
+      </Card>
+      <Card tone="dark" className="p-5">
+        <p className="text-[15px] font-medium text-paper">Activity export</p>
+        <p className="mt-1 text-[13px] text-silver">Download every transaction in the current view as CSV.</p>
+        <Button
+          className="mt-4"
+          variant="secondary"
+          leading={<Download />}
+          disabled={!transactions.length}
+          onClick={() => {
+            downloadText(`payzen-activity-${new Date().toISOString().slice(0, 10)}.csv`, transactionsToCsv(transactions));
+            toast.success("Report exported", `${transactions.length} transactions`);
+          }}
+        >
+          Download CSV
+        </Button>
+      </Card>
+    </div>
+  );
+}
+
 function Insights() {
+  if (BACKEND_ENABLED) return <LiveInsights />;
+  return <DemoInsights />;
+}
+
+function DemoInsights() {
   const { transactions } = usePortfolio();
   const recurring = useWallet((s) => s.recurring);
   const privacy = usePrefs((s) => s.privacyMode);
@@ -296,12 +336,13 @@ export function PortfolioView() {
   const { summary } = usePortfolio();
   const [range, setRange] = useState<TimeRange>("3M");
   const [tab, setTab] = useState<Tab>("holdings");
-  const series = useMemo(() => historySeries(summary.total, range, 3), [summary.total, range]);
-  const change = seriesChange(series);
+  const history = usePortfolioHistory(range, summary.total, 3);
+  const series = history.series;
+  const change = series ? seriesChange(series) : null;
   const best = [...summary.rows].sort((a, b) => b.change24h - a.change24h)[0];
   const worst = [...summary.rows].sort((a, b) => a.change24h - b.change24h)[0];
-  const high = Math.max(...series.map((p) => p.value));
-  const low = Math.min(...series.map((p) => p.value));
+  const high = series ? Math.max(...series.map((p) => p.value)) : null;
+  const low = series ? Math.min(...series.map((p) => p.value)) : null;
 
   return (
     <div className="space-y-4">
@@ -310,9 +351,12 @@ export function PortfolioView() {
           <h1 className="text-[clamp(1.75rem,3vw,2.25rem)] font-medium tracking-display text-ink">Portfolio</h1>
           <p className="text-[14px] text-ink-muted">Complete visibility across every wallet and network.</p>
         </div>
-        <Button href="/swap" variant="secondary" size="sm" leading={<ArrowUpRight />}>
-          Rebalance with Swap
-        </Button>
+        <div className="flex gap-2">
+          <RefreshBalancesButton />
+          <Button href="/swap" variant="secondary" size="sm" leading={<ArrowUpRight />}>
+            Rebalance with Swap
+          </Button>
+        </div>
       </div>
 
       <Reveal>
@@ -325,28 +369,31 @@ export function PortfolioView() {
                   <p className="text-[clamp(2.2rem,4.6vw,3.2rem)] font-medium leading-none tracking-display">
                     <Fiat usd={summary.total} className="font-sans" />
                   </p>
-                  <p className="mt-2 text-[13px]">
-                    <span className={change.pct >= 0 ? "text-emerald-deep" : "text-danger"}>
-                      <Fiat usd={change.abs} signed /> ({change.pct >= 0 ? "+" : ""}
-                      {change.pct.toFixed(2)}%)
-                    </span>{" "}
-                    <span className="text-ink-muted">over {range}</span>
-                  </p>
+                  {change && (
+                    <p className="mt-2 text-[13px]">
+                      <span className={change.pct >= 0 ? "text-emerald-deep" : "text-danger"}>
+                        <Fiat usd={change.abs} signed /> ({change.pct >= 0 ? "+" : ""}
+                        {change.pct.toFixed(2)}%)
+                      </span>{" "}
+                      <span className="text-ink-muted">over {range}</span>
+                    </p>
+                  )}
+                  <LiveValueNote partial={summary.partial} />
                 </div>
                 <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
                   <Segmented label="Range" size="sm" value={range} onChange={setRange} options={RANGES} />
                 </div>
               </div>
               <div className="mt-4">
-                <PerformanceChart data={series} range={range} positive={change.pct >= 0} height={260} />
+                {series ? <PerformanceChart data={series} range={range} positive={(change?.pct ?? 0) >= 0} height={260} /> : <ChartUnavailable reason={history.reason} loading={history.loading} height={260} />}
               </div>
             </div>
             <dl className="grid grid-cols-2 gap-2 self-start lg:grid-cols-1">
               {[
-                ["All-time P&L", <Fiat key="p" usd={summary.pnlUsd} signed className={summary.pnlUsd >= 0 ? "text-emerald-deep" : "text-danger"} />],
+                ["All-time P&L", summary.pnlKnown ? <Fiat key="p" usd={summary.pnlUsd} signed className={summary.pnlUsd >= 0 ? "text-emerald-deep" : "text-danger"} /> : <span key="p" className="text-ink-muted">Not available</span>],
                 ["Today (24h)", <span key="d" className={summary.change24hUsd >= 0 ? "text-emerald-deep" : "text-danger"}><Fiat usd={summary.change24hUsd} signed /> <span className="text-[12px]">({summary.change24hPct >= 0 ? "+" : ""}{summary.change24hPct.toFixed(2)}%)</span></span>],
-                ["Period high", <Fiat key="h" usd={high} />],
-                ["Period low", <Fiat key="l" usd={low} />],
+                ["Period high", high === null ? "—" : <Fiat key="h" usd={high} />],
+                ["Period low", low === null ? "—" : <Fiat key="l" usd={low} />],
                 ["Best 24h", best ? <span key="b">{best.symbol} <ChangeText value={best.change24h} className="text-[13px]" /></span> : "—"],
                 ["Worst 24h", worst ? <span key="w">{worst.symbol} <ChangeText value={worst.change24h} className="text-[13px]" /></span> : "—"],
               ].map(([k, v]) => (
