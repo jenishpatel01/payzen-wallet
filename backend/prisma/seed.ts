@@ -46,6 +46,7 @@ export const TOKENS: TokenSeed[] = [
   usdc("arbitrum-sepolia", "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d", false),
   usdc("optimism-sepolia", "0x5fd84259d66Cd46123540766Be93DFE6D43130D7", false),
   usdc("polygon-amoy", "0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582", false),
+  usdc("avalanche-fuji", "0x5425890298aed601595a70AB815c96711a31Bc65", false),
   usdc("solana-devnet", "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", false, "SPL"),
   ...MAINNET_USDC(),
 ];
@@ -58,6 +59,7 @@ function MAINNET_USDC(): TokenSeed[] {
     usdc("arbitrum", "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", true),
     usdc("optimism", "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", true),
     usdc("polygon", "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", true),
+    usdc("avalanche", "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", true),
     usdc("solana", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", true, "SPL"),
   ];
 }

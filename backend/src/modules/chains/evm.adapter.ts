@@ -15,7 +15,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
-import { arbitrum, arbitrumSepolia, base, baseSepolia, bsc, bscTestnet, mainnet, optimism, optimismSepolia, polygon, polygonAmoy, sepolia } from "viem/chains";
+import { arbitrum, arbitrumSepolia, avalanche, avalancheFuji, base, baseSepolia, bsc, bscTestnet, mainnet, optimism, optimismSepolia, polygon, polygonAmoy, sepolia } from "viem/chains";
 import {
   BroadcastRejectedError,
   RpcUnavailableError,
@@ -36,7 +36,7 @@ import {
 } from "./chain.types.js";
 
 const VIEM_CHAINS: Record<number, Chain> = Object.fromEntries(
-  [mainnet, sepolia, base, baseSepolia, arbitrum, arbitrumSepolia, optimism, optimismSepolia, polygon, polygonAmoy, bsc, bscTestnet].map((c) => [c.id, c]),
+  [mainnet, sepolia, base, baseSepolia, arbitrum, arbitrumSepolia, optimism, optimismSepolia, polygon, polygonAmoy, bsc, bscTestnet, avalanche, avalancheFuji].map((c) => [c.id, c]),
 );
 
 /** A transaction that isn't seen for this long, with its nonce consumed or not, is treated as dropped. */
