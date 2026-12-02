@@ -16,7 +16,8 @@ import { NotificationsPanel } from "./notifications-panel";
 import { LiveGate } from "./live-gate";
 import { usePrefs } from "@/lib/store/prefs";
 import { useWallet } from "@/lib/store/wallet";
-import { NETWORK_LIST } from "@/lib/data/catalog";
+import { NETWORK_LIST as ALL_NETWORKS } from "@/lib/data/catalog";
+import { webNetworkId } from "@/lib/live/networks";
 import { ProfileAvatar, ProfileEditorSheet } from "./profile-editor";
 import { useProfile } from "@/lib/store/profile";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,10 @@ function WalletSelector() {
 function NetworkSelector() {
   const active = usePrefs((s) => s.activeNetwork);
   const setActive = usePrefs((s) => s.setActiveNetwork);
+  // Live mode lists only networks the backend can transact on (named by their testnet names).
+  const liveNets = useLive((s) => s.networks);
+  const liveIds = new Set(liveNets.filter((n) => n.transactable).map((n) => webNetworkId(n.key)));
+  const NETWORK_LIST = BACKEND_ENABLED ? ALL_NETWORKS.filter((n) => liveIds.has(n.id)) : ALL_NETWORKS;
   const options = ["All networks", ...NETWORK_LIST.map((n) => n.name)];
   const current = active === "all" ? "All networks" : (NETWORK_LIST.find((n) => n.id === active)?.name ?? "All networks");
   const accent = active === "all" ? "#00C987" : NETWORK_LIST.find((n) => n.id === active)?.accent;
