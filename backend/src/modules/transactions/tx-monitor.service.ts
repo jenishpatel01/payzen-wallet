@@ -17,7 +17,8 @@ const RECHECK_SECONDS = 5;
 /**
  * Background confirmation tracker.
  *
- * Every tick it claims a batch of SUBMITTED/PENDING transactions with
+ * Every tick it claims a batch of SUBMITTED/PENDING outgoing transactions (incoming
+ * ones belong to the IndexerService, which checks block hashes as well) with
  * `FOR UPDATE SKIP LOCKED`, so several API instances can run it without
  * double-processing. Status comes only from chain data (receipts, signature
  * statuses, confirmation depth). Side effects on confirmation: payment request
@@ -58,6 +59,7 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
         WHERE id IN (
           SELECT id FROM transactions
           WHERE status::text IN ('SUBMITTED', 'PENDING')
+            AND direction::text <> 'IN'
             AND (last_checked_at IS NULL OR last_checked_at < now() - make_interval(secs => ${RECHECK_SECONDS}))
           ORDER BY last_checked_at NULLS FIRST
           LIMIT ${BATCH}
