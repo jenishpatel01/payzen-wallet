@@ -13,6 +13,7 @@ import { Manrope_700Bold } from "@expo-google-fonts/manrope/700Bold";
 import { GeistMono_400Regular } from "@expo-google-fonts/geist-mono/400Regular";
 import { GeistMono_500Medium } from "@expo-google-fonts/geist-mono/500Medium";
 import { QueryClient, QueryClientProvider, focusManager, onlineManager } from "@tanstack/react-query";
+import NetInfo from "@react-native-community/netinfo";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Lock } from "lucide-react-native";
@@ -21,9 +22,10 @@ import { useApp } from "@/store/app";
 import { useSession } from "@/store/session";
 import { ApiError, apiConfigured, onSessionExpired } from "@/lib/api/client";
 import { auth } from "@/lib/api/endpoints";
+import { currentToken, loadSession, nativeSessions, sessionIssuedAt } from "@/lib/api/session-store";
 import { confirmWithDevice } from "@/lib/wallet/biometrics";
 import { PayzenMark } from "@/components/brand/PayzenLogo";
-import { Button, Txt } from "@/components/ui";
+import { Button, OfflineBanner, Txt } from "@/components/ui";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -39,7 +41,8 @@ const queryClient = new QueryClient({
 
 // React Query: refetch when the app returns to the foreground.
 AppState.addEventListener("change", (s) => focusManager.setFocused(s === "active"));
-onlineManager.setOnline(true);
+// Offline: queries pause instead of failing, and resume when the connection is back.
+onlineManager.setEventListener((setOnline) => NetInfo.addEventListener((s) => setOnline(s.isConnected !== false)));
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({ Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, GeistMono_400Regular, GeistMono_500Medium });
@@ -78,22 +81,36 @@ function AppStack() {
         <Stack.Screen name="send" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
         <Stack.Screen name="receive" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
       </Stack>
+      <OfflineBanner />
       <AppLock />
+      <PrivacyCover />
     </View>
   );
 }
 
-/** Live mode: restore the backend session (and CSRF token) and react to expiry. */
+const ROTATE_AFTER_MS = 24 * 3_600_000;
+
+/** Live mode: restore the session from secure storage, rotate old tokens, react to expiry. */
 function useLiveSession() {
   const mode = useApp((s) => s.mode);
   const { setSignedIn, setSignedOut } = useSession();
   useEffect(() => {
     if (mode !== "live" || !apiConfigured) return;
     const ctrl = new AbortController();
-    auth
-      .session({ signal: ctrl.signal })
-      .then((s) => (s.authenticated ? setSignedIn(s.user.email) : (setSignedOut(), router.replace("/account/sign-in?reason=expired"))))
-      .catch(() => undefined); // offline: screens show their own network errors
+    const expired = () => {
+      setSignedOut();
+      router.replace("/account/sign-in?reason=expired");
+    };
+    void (async () => {
+      await loadSession();
+      if (nativeSessions && !currentToken()) return expired();
+      const s = await auth.session({ signal: ctrl.signal });
+      if (!s.authenticated) return expired();
+      setSignedIn(s.user.email);
+      // Rotate a day-old token (the absolute expiry stays the same server-side).
+      const issued = sessionIssuedAt();
+      if (nativeSessions && issued && Date.now() - issued > ROTATE_AFTER_MS) await auth.refresh().catch(() => undefined);
+    })().catch(() => undefined); // offline: screens show their own network errors
     const off = onSessionExpired(() => {
       setSignedOut();
       queryClient.clear();
@@ -104,6 +121,25 @@ function useLiveSession() {
       off();
     };
   }, [mode, setSignedIn, setSignedOut]);
+}
+
+/**
+ * Covers the app while it's inactive, so the app switcher's snapshot never
+ * shows balances, addresses or a recovery phrase.
+ */
+function PrivacyCover() {
+  const { c } = useTheme();
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => setHidden(s !== "active"));
+    return () => sub.remove();
+  }, []);
+  if (!hidden) return null;
+  return (
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: c.bg, alignItems: "center", justifyContent: "center" }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <PayzenMark size={56} />
+    </View>
+  );
 }
 
 const RELOCK_AFTER_MS = 60_000;

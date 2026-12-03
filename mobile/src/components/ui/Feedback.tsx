@@ -1,4 +1,6 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { onlineManager } from "@tanstack/react-query";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from "react-native";
 import { AlertTriangle, CircleAlert, Info, RefreshCw, WifiOff } from "lucide-react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
@@ -102,7 +104,29 @@ export function Notice({ tone = "info", title, children }: { tone?: "info" | "wa
   );
 }
 
+/**
+ * Thin strip shown while the phone has no connection. Loaded data stays on
+ * screen; requests resume when the connection returns. Nothing is retried
+ * that could send a transaction twice (submissions use idempotency keys).
+ */
+export function OfflineBanner() {
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [online, setOnline] = useState(onlineManager.isOnline());
+  useEffect(() => onlineManager.subscribe(setOnline), []);
+  if (online) return null;
+  return (
+    <View style={[styles.offline, { top: insets.top + 4, backgroundColor: c.surfaceHigh, borderColor: c.border }]} accessibilityRole="alert" accessibilityLiveRegion="polite" pointerEvents="none">
+      <WifiOff size={14} color={c.warning} />
+      <Txt v="caption" c="textSecondary">
+        You're offline. Showing what was last loaded.
+      </Txt>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  offline: { position: "absolute", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
   empty: { alignItems: "center", gap: space.sm, paddingVertical: space.xxxl, paddingHorizontal: space.xl },
   emptyIcon: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", marginBottom: space.xs },
   notice: { flexDirection: "row", gap: space.md, padding: space.md, borderRadius: radius.md },
