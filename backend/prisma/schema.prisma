@@ -884,6 +884,63 @@ model IdempotencyKey {
 }
 
 /// Daily valuation recorded by the snapshot job. History is never back-filled with invented data.
+enum TransferStatus {
+  /// Seen in a block that hasn't reached the network's confirmation depth
+  PENDING
+  /// At the confirmation depth, and the block is still canonical
+  CONFIRMED
+  /// The block it was seen in is no longer canonical (chain reorganisation); rescanned
+  REORGED
+  /// Included but the transaction failed: nothing was received
+  FAILED
+}
+
+/// Scan position of one indexer stream (per network; per address for Solana).
+/// `lease_until` lets several API instances share the work without scanning a stream twice.
+model IndexerCursor {
+  networkId   String    @map("network_id")
+  /// "blocks" (EVM, TRON) or "address:<address>" (Solana)
+  stream      String
+  /// Next block (EVM, TRON) to scan
+  nextBlock   BigInt?   @map("next_block")
+  /// Newest signature already scanned (Solana)
+  cursorText  String?   @map("cursor_text")
+  leaseUntil  DateTime? @map("lease_until")
+  failures    Int       @default(0)
+  lastError   String?   @map("last_error")
+  retryAfter  DateTime? @map("retry_after")
+  lastRunAt   DateTime? @map("last_run_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@id([networkId, stream])
+  @@map("indexer_cursors")
+}
+
+/// An incoming transfer to a tracked address, observed on-chain. Never inferred from balances.
+model ChainTransfer {
+  id            String         @id @default(uuid()) @db.Uuid
+  networkId     String         @map("network_id")
+  txHash        String         @map("tx_hash")
+  /// Log index (token transfers); -1 for the native transfer of a transaction
+  eventIndex    Int            @map("event_index")
+  blockNumber   BigInt         @map("block_number")
+  /// Block hash (EVM, TRON) or slot (Solana) it was seen in; compared again before confirming
+  blockHash     String         @map("block_hash")
+  fromAddress   String         @map("from_address")
+  toAddress     String         @map("to_address")
+  assetId       String         @map("asset_id") @db.Uuid
+  amountBase    Decimal        @map("amount_base") @db.Decimal(78, 0)
+  status        TransferStatus
+  firstSeenAt   DateTime       @default(now()) @map("first_seen_at")
+  confirmedAt   DateTime?      @map("confirmed_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  /// Idempotency: the same event is stored once however often it is scanned
+  @@unique([networkId, txHash, eventIndex, toAddress])
+  @@index([status, networkId])
+  @@map("chain_transfers")
+}
+
 model PortfolioSnapshot {
   id         String   @id @default(uuid()) @db.Uuid
   userId     String   @map("user_id") @db.Uuid
