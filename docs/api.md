@@ -38,6 +38,7 @@ Public routes are marked 🌐; everything else needs a session.
 - 🌐 `POST /auth/register` (always 202) · 🌐 `POST /auth/verify-email` · 🌐 `POST /auth/verify-email/resend`
 - 🌐 `POST /auth/login` → `AUTHENTICATED` | `OTP_REQUIRED {challengeId}` · 🌐 `POST /auth/login/verify`
 - `POST /auth/logout {everywhere?}` · `POST /auth/refresh` · 🌐 `GET /auth/session`
+- Native app (`X-PAYZEN-Client: mobile` + `X-Device-Key`): sign-in responses include `session {token, expiresAt}` and no cookies; send `Authorization: Bearer`. See [authentication.md](authentication.md#native-app-sessions-phase-3).
 - 🌐 `POST /auth/forgot-password` (always 202) · 🌐 `POST /auth/reset-password` · `POST /auth/change-password`
 
 **Users**
@@ -51,6 +52,7 @@ Public routes are marked 🌐; everything else needs a session.
 
 **Transactions**
 - `POST /transactions/prepare` · `POST /transactions/submit` (Idempotency-Key)
+- `POST /transactions/prepare-call {accountId, networkId, to, data, valueBase, feeSpeed?, origin?}`: a connected app's EVM contract call (WalletConnect `eth_sendTransaction`). Same pipeline as transfers: live pricing, gas simulation, Copilot analysis, a short-lived `CONTRACT_CALL` intent, field-for-field verification on submit, mainnet blocked. Returns `review {to, value, data {selector, bytes}, fee, origin}`.
 - `GET /transactions?walletId&accountId&networkId&status&direction&limit&cursor` · `GET /transactions/:id` · `POST /transactions/:id/refresh`
 
 **Copilot**
@@ -78,6 +80,7 @@ Public routes are marked 🌐; everything else needs a session.
 
 **Notifications**
 - `GET /notifications?unread=` · `GET /notifications/unread-count` · `POST /notifications/:id/read` · `POST /notifications/read-all`
+- `POST /notifications/push-tokens {token, platform}`: registers this signed-in install's Expo push token (tied to the session's device; 10/min) → `{registered, delivery: "expo" | "disabled"}` · `DELETE /notifications/push-tokens {token}`. Push text is lock-screen safe: a fixed title per kind ("Transaction update", "Security alert" …) and "Open PAYZEN for details."; the payload holds only opaque ids. Delivery needs `PUSH_PROVIDER=expo`.
 
 **Admin** (roles)
 - `GET /admin/users` (ADMIN, SUPPORT with masked emails) · `PATCH /admin/users/:id/status` (ADMIN) · `GET /admin/audit-logs` (ADMIN) · `GET /admin/system` (ADMIN, SUPPORT)
