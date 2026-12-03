@@ -16,7 +16,9 @@
     "resolveJsonModule": true,
     "sourceMap": true,
     "outDir": "dist",
-    "rootDir": ".",
+    // Type-check only (the build uses tsconfig.build.json). ".." lets the mobile signer
+    // contract test import the phone's signing code from ../mobile.
+    "rootDir": "..",
     "types": ["node"]
   },
   "include": ["src", "test", "prisma", "vitest.config.ts", "prisma.config.ts"]
