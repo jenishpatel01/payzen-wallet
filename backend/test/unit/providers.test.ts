@@ -149,9 +149,15 @@ describe("CoinGecko provider", () => {
 });
 
 describe("payment URIs", () => {
-  const network = (family: "EVM" | "SOLANA") => ({ id: "n", family, chainId: family === "EVM" ? 84532 : null }) as never;
+  const network = (family: "EVM" | "SOLANA" | "TRON" | "BITCOIN") => ({ id: "n", family, chainId: family === "EVM" ? 84532 : null }) as never;
   it("builds EIP-681 and Solana Pay URIs", () => {
     expect(paymentUri(network("EVM"), { kind: "NATIVE", decimals: 18, contractAddress: null } as never, "0x00000000000000000000000000000000000000b0", 10n ** 18n)).toBe("ethereum:0x00000000000000000000000000000000000000B0@84532?value=1000000000000000000");
     expect(paymentUri(network("SOLANA"), { kind: "SPL", decimals: 6, contractAddress: "Mint1111111111111111111111111111" } as never, "Dest111111111111111111111111111", 1_500_000n, { label: "PAYZEN" })).toBe("solana:Dest111111111111111111111111111?amount=1.5&spl-token=Mint1111111111111111111111111111&label=PAYZEN");
+  });
+
+  it("uses the plain address for TRON (no ratified URI standard) and refuses unknown families", () => {
+    const trc20 = { kind: "TRC20", decimals: 6, contractAddress: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf" } as never;
+    expect(paymentUri(network("TRON"), trc20, "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL", 5_000_000n)).toBe("TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL");
+    expect(() => paymentUri(network("BITCOIN"), trc20, "bc1q", null)).toThrow(/No payment URI/);
   });
 });
