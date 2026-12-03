@@ -98,5 +98,24 @@ Details: [wallet-connection.md](wallet-connection.md).
 | | Duplicate processing / multiple instances | Unique (network, tx, event, recipient); leased cursors | — |
 | | Spam tokens in history | Only registry tokens (verified, or custom ones a user added) are recorded | A user-added custom token can still be spam: it's the user's choice and marked custom |
 
+## Phase 3: mobile app
+
+| Area | Threat | Control | Residual risk / to verify on devices |
+| --- | --- | --- | --- |
+| Session | Session token read from the OS cookie file or not wiped at logout | Bearer token in Keychain/Keystore (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`), no cookies; deleted locally on logout even offline and on `SESSION_EXPIRED`; rotated daily | Jailbroken/rooted phones can read the Keychain/Keystore |
+| Session | CSRF against bearer sessions | Bearer tokens are never sent ambiently, so CSRF doesn't apply; cookie sessions keep every CSRF layer; malformed bearer headers are rejected, not ignored | — |
+| Devices | Device id lost or spoofed | Random 192-bit device key in secure storage, only its hash stored; OTP for new devices bound to that key | A copied key + password + inbox access passes the new-device check |
+| Keys | Phrase or keys leave the phone | Derived per signature and wiped; only public addresses and signed payloads are sent; no analytics; `no-console` lint rule | JS runtimes can't guarantee memory wiping |
+| Signing | Server (compromised or buggy) prepares a different transaction than reviewed | The phone decodes the prepared bytes (EVM fields, TRON protobuf, Solana message) and checks recipient, amount, token, chain, fee limit and the user's own input before asking for Face ID; unknown Solana programs, lookup tables, extra TRON actions, EIP-7702 and access lists are refused | Token metadata (contract, decimals) comes from PAYZEN's registry, which the backend validates on-chain |
+| Signing | Biometric prompt bypass | Keychain items bound to biometrics in dev/store builds (`requireAuthentication`), plus an app-level LocalAuthentication check | Biometric changes invalidate bound items: the wallet must be restored from its phrase (the app says so) |
+| App switcher | Balances or a phrase visible in the recents snapshot | Cover view whenever the app isn't active; FLAG_SECURE on phrase screens | Android may snapshot before the cover renders on some versions: verify on devices |
+| Push | Sensitive data on the lock screen or in Apple/Google/Expo logs | Fixed per-kind titles and "Open PAYZEN for details."; payload carries opaque ids only; Android channels use private lock-screen visibility; tokens removed on logout, device removal and "sign out everywhere" | Expo, APNs and FCM see delivery metadata (token, time) |
+| Push | Tapped notification routes to an attacker-chosen screen | Only UUIDs are read from the payload; routes are built in the app | — |
+| WalletConnect | Malicious dApp or phishing domain | Reown Verify result shown; INVALID or scam-flagged domains can't be connected; only enabled EVM testnets and three methods are shared; apps that require mainnet are refused | Verify "UNKNOWN" domains can still be connected after a warning |
+| WalletConnect | Permit/order signatures that drain tokens without a transaction | Typed data is shown in full; permit/order/delegation types and spender fields are flagged as dangerous and need an extra acknowledgement; domain chain must match the session | Novel signature schemes may not match the heuristics |
+| WalletConnect | dApp transaction differs from what's signed, or skips review | `eth_sendTransaction` goes through `/transactions/prepare-call` (pricing, simulation, Copilot), the phone checks target/calldata/value/chain before signing, the backend verifies again; gas and fees always come from PAYZEN | Calldata of arbitrary contracts is shown as a selector, not decoded |
+| WalletConnect | Session keys stolen from storage | Relay keys are in AsyncStorage (SDK default); they let an app send requests, never sign | A stolen relay key lets an attacker send requests that still need the user's approval |
+| Dependencies | Supply chain of the WalletConnect SDK | Exact versions pinned (`@reown/walletkit` 1.7.0, `@walletconnect/*` 2.26.1) | Large dependency tree; re-audit on updates |
+
 ## Mandatory before real funds or mainnet
 Independent security review of the backend and frontend, a penetration test, a review of the signing UX against wallet phishing, multi-provider RPC verification, legal and compliance review (KYC/AML obligations depend on features and jurisdictions), incident response runbook, bug bounty. See [production-readiness.md](production-readiness.md).
