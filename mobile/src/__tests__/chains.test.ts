@@ -1,5 +1,5 @@
 import { addressesFromPhrase, deriveKey, seedFromPhrase } from "@/lib/wallet/chains/derive";
-import { checkEvmIntent, erc20TransferData } from "@/lib/wallet/chains/evm";
+import { checkEvmIntent, checkEvmSwap, erc20TransferData } from "@/lib/wallet/chains/evm";
 import { IntentMismatchError } from "@/lib/wallet/chains/intent";
 import { associatedTokenAddress, parseMessage, signSolana } from "@/lib/wallet/chains/solana";
 import { b64 } from "@/lib/wallet/chains/bytes";
@@ -46,6 +46,21 @@ describe("EVM intent check", () => {
     const t = { ...u, to: USDC, value: "0", data: erc20TransferData(TO, 5n) };
     expect(() => checkEvmIntent(t, { ...intent, amountBase: 5n, token: { contract: USDC, decimals: 6 } })).not.toThrow();
     expect(() => checkEvmIntent(t, { ...intent, amountBase: 6n, token: { contract: USDC, decimals: 6 } })).toThrow(IntentMismatchError);
+  });
+});
+
+describe("EVM swap check", () => {
+  const from = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94";
+  const ROUTER = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
+  const u = { chainId: 11155111, from, to: ROUTER, value: "5000", data: "0x4630a0d8" + "00".repeat(64), nonce: 2, gas: "300000", type: "eip1559", maxFeePerGas: "10", maxPriorityFeePerGas: "1" };
+  const intent = { from, chainId: 11155111, value: 5000n, router: ROUTER };
+  it("pins account, chain, provider contract and value", () => {
+    expect(() => checkEvmSwap(u, intent)).not.toThrow();
+    expect(() => checkEvmSwap({ ...u, to: "0x000000000000000000000000000000000000dEaD" }, intent)).toThrow(/different contract/);
+    expect(() => checkEvmSwap({ ...u, value: "9000" }, intent)).toThrow(/different amount/);
+    expect(() => checkEvmSwap({ ...u, chainId: 1 }, intent)).toThrow(/different network/);
+    expect(() => checkEvmSwap({ ...u, authorizationList: [] }, intent)).toThrow(/7702/);
+    expect(() => checkEvmSwap({ ...u, data: "0x" }, intent)).toThrow(/swap call/);
   });
 });
 
