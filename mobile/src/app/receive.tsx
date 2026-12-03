@@ -10,12 +10,13 @@ import { token } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { useApp } from "@/store/app";
 import { radius, space, useTheme } from "@/theme";
+import { familyOfNetwork } from "@/lib/recipient";
 import { Button, EmptyState, Field, Notice, PressScale, Screen, Segmented, Txt } from "@/components/ui";
 import { AmountInput, AssetIcon, AssetSelectorSheet, QRDisplay, SelectorField } from "@/components/wallet";
 import { useOverview, useProfile, useWallets } from "@/data/hooks";
 import type { Holding } from "@/data/types";
 
-const familyOf = (networkId: string) => (networkId.startsWith("solana") ? "solana" : networkId.startsWith("bitcoin") ? "bitcoin" : "evm");
+const familyOf = familyOfNetwork;
 
 /** Receive: right address + QR for the chosen asset/network, wrong-network warning, optional amount request. */
 export default function Receive() {

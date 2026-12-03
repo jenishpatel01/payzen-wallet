@@ -7,6 +7,7 @@ import { copilot } from "@/lib/api/endpoints";
 import type { CopilotAnalysis } from "@/lib/api/types";
 import { useApp } from "@/store/app";
 import { space, useTheme } from "@/theme";
+import { familyOfNetwork } from "@/lib/recipient";
 import { Button, Card, Field, Notice, Screen, Txt } from "@/components/ui";
 import { AssetIcon, AssetSelectorSheet, CopilotPanel, SelectorField, checkRecipientFormat } from "@/components/wallet";
 import { useOverview } from "@/data/hooks";
@@ -49,7 +50,7 @@ export default function Copilot() {
       return copilot.analyze({ networkId: h.networkId, accountId: h.accountId, to: to.trim(), assetId: h.assetId ?? undefined, amount: amount || undefined, data: data.trim() || undefined });
     },
   });
-  const family = h?.networkId.startsWith("solana") ? "solana" : "evm";
+  const family = h ? familyOfNetwork(h.networkId) : "evm";
   const toError = to ? checkRecipientFormat(to, family) : null;
 
   return (

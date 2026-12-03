@@ -8,12 +8,13 @@ import { shortAddress } from "@/lib/format";
 import { useApp } from "@/store/app";
 import { useSend } from "@/store/session";
 import { space, useTheme } from "@/theme";
+import { familyOfNetwork } from "@/lib/recipient";
 import { Button, Notice, PressScale, Screen, SectionHeader, Txt } from "@/components/ui";
 import { AddressInput, AssetIcon, checkRecipientFormat } from "@/components/wallet";
 import { Steps } from "@/components/wallet/Steps";
 import { useContacts } from "@/data/hooks";
 
-const familyOf = (networkId: string) => (networkId.startsWith("solana") ? "solana" : networkId.startsWith("bitcoin") ? "bitcoin" : "evm");
+const familyOf = familyOfNetwork;
 /** Same first and last 4 characters as a saved contact, but a different address. */
 const lookalike = (a: string, b: string) => a.toLowerCase() !== b.toLowerCase() && a.length > 12 && a.slice(0, 6).toLowerCase() === b.slice(0, 6).toLowerCase() && a.slice(-4).toLowerCase() === b.slice(-4).toLowerCase();
 
@@ -55,7 +56,7 @@ export default function SendRecipient() {
       try {
         const r = await payments.resolve(v);
         const addr = r.addresses[family];
-        if (!addr) return setError(`${v} has no ${family === "evm" ? "EVM" : family} receiving address on PAYZEN.`);
+        if (!addr) return setError(`${v} has no ${{ evm: "EVM", solana: "Solana", tron: "TRON", bitcoin: "Bitcoin" }[family]} receiving address on PAYZEN.`);
         setResolved({ label: r.displayName, address: addr });
         patch({ to: v, toLabel: r.displayName });
         router.push("/send/amount");
