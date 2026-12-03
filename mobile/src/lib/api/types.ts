@@ -37,15 +37,20 @@ export interface Network {
   id: string;
   key: string;
   name: string;
-  family: "evm" | "solana" | "bitcoin";
+  family: "evm" | "solana" | "tron" | "bitcoin";
   chainId: number | null;
   isTestnet: boolean;
   nativeSymbol: string;
+  nativeDecimals: number;
   integrationStatus: "implemented" | "planned";
   readable: boolean;
   transactable: boolean;
   requiredConfirmations: number;
   explorerTxUrl: string | null;
+  explorerAddressUrl?: string | null;
+  /** What has been verified for this network (not "supported" until a live transaction is verified). */
+  supportLevel?: "planned" | "mock_tested" | "live_read_verified" | "live_transaction_verified";
+  verification?: { liveRead: string | null; liveTransaction: string | null };
 }
 
 export interface AssetDto {
@@ -54,8 +59,10 @@ export interface AssetDto {
   symbol: string;
   name: string;
   decimals: number;
-  kind: "native" | "erc20" | "spl";
+  kind: "native" | "erc20" | "spl" | "trc20";
   contractAddress: string | null;
+  standard?: string;
+  custom?: boolean;
   hasMarketPrice: boolean;
 }
 
@@ -77,7 +84,7 @@ export interface WalletDto {
   status: string;
   backupConfirmed: boolean;
   createdAt: string;
-  accounts: { id: string; family: "evm" | "solana"; address: string; label: string | null; ownershipVerified: boolean; assets: WalletAssetDto[] }[];
+  accounts: { id: string; family: "evm" | "solana" | "tron"; address: string; label: string | null; ownershipVerified: boolean; assets: WalletAssetDto[] }[];
 }
 
 export interface PortfolioHolding {
@@ -167,7 +174,7 @@ export interface PreparedTransfer {
     balance: { before: string; afterAmount: string };
     fee: { estimate: true; symbol: string; method: string; chosen: string; options: { speed: string; expected: string; max: string }[]; extras: { label: string; amount: string }[] };
   };
-  unsignedTransaction: Record<string, unknown> & { family: "evm" | "solana" };
+  unsignedTransaction: Record<string, unknown> & { family: "evm" | "solana" | "tron" };
   analysis: CopilotAnalysis;
 }
 

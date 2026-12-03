@@ -4,10 +4,11 @@ import { Switch, View } from "react-native";
 import { Redirect, router } from "expo-router";
 import { Fingerprint, RefreshCw } from "lucide-react-native";
 import { ApiError, errorMessage, idempotencyKey } from "@/lib/api/client";
-import { txs } from "@/lib/api/endpoints";
+import { chain, txs } from "@/lib/api/endpoints";
 import { fiat, mulDecimal, shortAddress, sumMoney, token } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
-import { KeyringError, keyringSupported, signEvmTransaction } from "@/lib/wallet/keyring";
+import { IntentMismatchError, KeyringError, keyringSupported, signPrepared } from "@/lib/wallet/keyring";
+import { buildTransferIntent } from "@/lib/wallet/review-intent";
 import { useApp } from "@/store/app";
 import { useSend } from "@/store/session";
 import { space, useTheme } from "@/theme";
@@ -20,6 +21,7 @@ type Speed = "slow" | "standard" | "fast";
 
 /** Errors from prepare/submit → what the user can do about them. */
 function explain(e: unknown): { title: string; body: string; fix?: "amount" | "recipient" | "retry" } {
+  if (e instanceof IntentMismatchError) return { title: "Refused to sign", body: e.message, fix: "retry" };
   if (e instanceof KeyringError) return { title: e.code === "AUTH_CANCELLED" ? "Signature rejected" : "Can't sign", body: e.code === "AUTH_CANCELLED" ? "You cancelled. Nothing was signed or sent." : e.message };
   if (!(e instanceof ApiError)) return { title: "Something went wrong", body: "Nothing was sent.", fix: "retry" };
   switch (e.code) {
@@ -70,6 +72,16 @@ export default function SendReview() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  // Registry facts the phone checks the prepared transaction against (contract, decimals, chain id).
+  const meta = useQuery({
+    queryKey: ["live", "sign-meta", s.holding?.networkId, s.holding?.assetId],
+    queryFn: async ({ signal }) => {
+      const [nets, assets] = await Promise.all([chain.networks({ signal }), chain.assets(s.holding!.networkId, { signal })]);
+      return { network: nets.find((n) => n.id === s.holding!.networkId) ?? null, asset: assets.find((a) => a.id === s.holding!.assetId) ?? null };
+    },
+    enabled: live && !!s.holding?.assetId,
+    staleTime: 5 * 60_000,
+  });
   const p = prep.data ?? null;
   const loading = prep.isFetching;
   const problem = signProblem ?? (prep.error && !loading ? explain(prep.error) : null);
@@ -94,14 +106,16 @@ export default function SendReview() {
   const total = p && chosenFee ? (nativeSame ? `${token(sumMoney([s.amount, chosenFee.expected]).replace(/0+$/, "").replace(/\.$/, ""), h.symbol)}` : `${token(s.amount, h.symbol)} + ${token(chosenFee.expected, p.review.fee.symbol)}`) : null;
   const risky = !!p && p.analysis.riskLevel !== "low";
   const needAck = safeMode && risky;
-  const solana = p?.unsignedTransaction.family === "solana";
 
   const confirm = async () => {
     if (!p || !submitKey) return;
     setSigning(true);
     setSignProblem(null);
     try {
-      const signed = await signEvmTransaction(h.walletId, p.unsignedTransaction);
+      if (!meta.data?.asset || !meta.data.network) throw new IntentMismatchError("the asset or network details couldn't be loaded");
+      // Decodes the prepared transaction and checks it against this review before asking for Face ID / fingerprint.
+      const intent = buildTransferIntent({ prepared: p, typedTo: s.to, typedAmount: s.amount, asset: meta.data.asset, network: meta.data.network });
+      const signed = await signPrepared(h.walletId, p.unsignedTransaction, intent);
       const tx = await txs.submit({ intentId: p.intentId, signedTransaction: signed }, submitKey);
       haptic.success();
       s.patch({ submitted: mapTx(tx) });
@@ -122,12 +136,10 @@ export default function SendReview() {
     </>
   ) : !keyringSupported ? (
     <Button label="Open PAYZEN on your phone to sign" disabled />
-  ) : solana ? (
-    <Button label="Solana signing isn't available on mobile yet" disabled />
   ) : expired ? (
     <Button label="Refresh fees" icon={<RefreshCw size={16} color={c.onAccent} />} onPress={refresh} loading={loading} />
   ) : (
-    <Button label="Confirm and sign" icon={<Fingerprint size={18} color={c.onAccent} />} onPress={confirm} loading={signing} disabled={!p || loading || (needAck && !acknowledged)} accessibilityHint="Asks for Face ID, fingerprint or passcode, then signs on this device" />
+    <Button label="Confirm and sign" icon={<Fingerprint size={18} color={c.onAccent} />} onPress={confirm} loading={signing} disabled={!p || loading || !meta.data || (needAck && !acknowledged)} accessibilityHint="Asks for Face ID, fingerprint or passcode, then signs on this device" />
   );
 
   return (
@@ -215,6 +227,17 @@ export default function SendReview() {
             </Txt>
           </View>
           <Switch value={acknowledged} onValueChange={setAcknowledged} trackColor={{ true: c.accent, false: c.surfaceHigh }} thumbColor="#fff" accessibilityLabel="I've checked the recipient and amount" />
+        </Card>
+      ) : null}
+
+      {p ? (
+        <Card style={{ marginTop: space.lg, gap: 4 }}>
+          <Txt v="caption" c="textSecondary">
+            Full recipient address · check it before you sign
+          </Txt>
+          <Txt v="mono" selectable accessibilityLabel={`Recipient address ${p.review.to}`}>
+            {p.review.to}
+          </Txt>
         </Card>
       ) : null}
 
