@@ -1,16 +1,19 @@
-import { Controller, Get, Global, Module, Param } from "@nestjs/common";
+import { Controller, Get, Global, Module, Param, Post } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { ENV, type Env } from "../../config/env.js";
 import { Public } from "../../common/http.js";
-import { ApiZQuery, ZQuery } from "../../common/zod.js";
+import { ApiZBody, ApiZQuery, ZBody, ZQuery } from "../../common/zod.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import { CHAIN_ADAPTERS, ChainsService, type ChainAdapters, toNetworkRef } from "./chains.service.js";
 import { EvmAdapter } from "./evm.adapter.js";
 import { SolanaAdapter } from "./solana.adapter.js";
 import { TronAdapter } from "./tron.adapter.js";
+import { tokenStandard, TokenRegistryService } from "./token-registry.service.js";
 
 const ListQuery = z.object({ testnets: z.enum(["true", "false"]).optional() });
+const Inspect = z.strictObject({ contractAddress: z.string().trim().min(26).max(64) });
 
 @ApiTags("networks")
 @Controller("networks")
@@ -18,6 +21,7 @@ class NetworksController {
   constructor(
     private readonly chains: ChainsService,
     private readonly prisma: PrismaService,
+    private readonly tokens: TokenRegistryService,
   ) {}
 
   @Public()
@@ -42,8 +46,17 @@ class NetworksController {
   @ApiOperation({ summary: "Assets supported on a network" })
   async assets(@Param("id") id: string) {
     await this.chains.getNetwork(id);
-    const rows = await this.prisma.supportedAsset.findMany({ where: { networkId: id, enabled: true }, orderBy: [{ kind: "asc" }, { symbol: "asc" }] });
+    // The network's asset list is the verified registry; custom tokens appear only in the wallets that added them.
+    const rows = await this.prisma.supportedAsset.findMany({ where: { networkId: id, enabled: true, isCustom: false }, orderBy: [{ kind: "asc" }, { symbol: "asc" }] });
     return rows.map(presentAsset);
+  }
+
+  @Post(":id/tokens/inspect")
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: "Read a token contract's metadata from the chain (nothing is stored)" })
+  @ApiZBody(Inspect)
+  inspect(@Param("id") id: string, @ZBody(Inspect) body: z.infer<typeof Inspect>) {
+    return this.tokens.inspect(id, body.contractAddress);
   }
 }
 
@@ -58,6 +71,7 @@ export function presentAsset(a: {
   priceSourceId: string | null;
   logoPath: string | null;
   verified: boolean;
+  isCustom?: boolean;
 }) {
   return {
     id: a.id,
@@ -70,6 +84,9 @@ export function presentAsset(a: {
     hasMarketPrice: a.priceSourceId !== null,
     logo: a.logoPath,
     verified: a.verified,
+    /** ERC-20, BEP-20, TRC-20, SPL or native */
+    standard: tokenStandard(a.networkId, a.kind as never),
+    custom: a.isCustom ?? false,
   };
 }
 
@@ -87,7 +104,8 @@ export function presentAsset(a: {
       }),
     },
     ChainsService,
+    TokenRegistryService,
   ],
-  exports: [ChainsService, CHAIN_ADAPTERS],
+  exports: [ChainsService, TokenRegistryService, CHAIN_ADAPTERS],
 })
 export class ChainsModule {}
