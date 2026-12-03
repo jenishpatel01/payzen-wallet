@@ -260,7 +260,7 @@ export class PaymentsService {
     return rows.map((r) => ({ id: r.id, name: r.name, username: r.username, family: r.family.toLowerCase(), address: displayAddress(r.family, r.address), favorite: r.favorite, lastPaidAt: r.lastPaidAt, createdAt: r.createdAt }));
   }
 
-  async addRecipient(userId: string, input: { name: string; family: "EVM" | "SOLANA"; address?: string; username?: string; favorite?: boolean }) {
+  async addRecipient(userId: string, input: { name: string; family: "EVM" | "SOLANA" | "TRON"; address?: string; username?: string; favorite?: boolean }) {
     let address = input.address;
     let username: string | null = null;
     if (input.username) {

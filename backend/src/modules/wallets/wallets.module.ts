@@ -6,7 +6,7 @@ import { ApiZBody, ZBody } from "../../common/zod.js";
 import { WalletsService } from "./wallets.service.js";
 
 const Account = z.strictObject({
-  family: z.enum(["EVM", "SOLANA"]),
+  family: z.enum(["EVM", "SOLANA", "TRON"]),
   address: z.string().trim().min(26).max(64),
   label: z.string().trim().max(60).optional(),
 });

@@ -3,6 +3,7 @@ import { ErrorCode, notFound, unprocessable } from "../../common/errors.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { ChainFamily } from "../../generated/prisma/enums.js";
 import { displayAddress } from "../wallets/wallets.service.js";
+import { FAMILY_LABEL } from "../chains/chains.service.js";
 
 const USERNAME = /^[a-z0-9_]{3,20}$/;
 
@@ -52,7 +53,7 @@ export class IdentityService {
   async addressFor(usernameInput: string, family: ChainFamily) {
     const id = await this.resolve(usernameInput, family);
     if (!id.address)
-      throw unprocessable(ErrorCode.INVALID_ADDRESS, `@${id.username} has no ${family === "EVM" ? "EVM" : "Solana"} receiving address on PAYZEN`);
+      throw unprocessable(ErrorCode.INVALID_ADDRESS, `@${id.username} has no ${FAMILY_LABEL[family]} receiving address on PAYZEN`);
     return { address: id.address, label: id.displayName, userId: id.userId, username: id.username };
   }
 }

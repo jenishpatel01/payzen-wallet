@@ -35,7 +35,7 @@ const CreateLink = z.strictObject({
 const LinkPatch = z.strictObject({ active: z.boolean() });
 const AddRecipient = z.strictObject({
   name: z.string().trim().min(1).max(60),
-  family: z.enum(["EVM", "SOLANA"]),
+  family: z.enum(["EVM", "SOLANA", "TRON"]),
   address: z.string().trim().min(26).max(64).optional(),
   username: z.string().trim().max(21).optional(),
   favorite: z.boolean().optional(),

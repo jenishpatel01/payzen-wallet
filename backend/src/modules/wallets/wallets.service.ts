@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { getBase58Encoder, getPublicKeyFromAddress, address as solAddress, verifySignature, type SignatureBytes } from "@solana/kit";
+import { utils as tronUtils } from "tronweb";
 import { getAddress, verifyMessage } from "viem";
 import { fromBaseUnits } from "../../common/amounts.js";
 import { randomToken } from "../../common/crypto.js";
@@ -13,7 +14,7 @@ import { ChainsService, toAssetRef, toNetworkRef } from "../chains/chains.servic
 import { SecurityEventsService } from "../security/security-events.service.js";
 
 export interface AccountInput {
-  family: "EVM" | "SOLANA";
+  family: "EVM" | "SOLANA" | "TRON";
   address: string;
   label?: string;
 }
@@ -165,7 +166,8 @@ export class WalletsService {
       `Expiration Time: ${expires.toISOString()}`,
     ].join("\n");
     const c = await this.prisma.ownershipChallenge.create({ data: { accountId: acc.id, message, expiresAt: expires } });
-    return { challengeId: c.id, message, expiresAt: expires, signWith: acc.family === "EVM" ? "personal_sign (EIP-191)" : "signMessage (ed25519, base58 signature)" };
+    const signWith = { EVM: "personal_sign (EIP-191)", SOLANA: "signMessage (ed25519, base58 signature)", TRON: "signMessageV2 (TIP-191, hex signature)", BITCOIN: "unsupported" }[acc.family];
+    return { challengeId: c.id, message, expiresAt: expires, signWith };
   }
 
   async proveOwnership(userId: string, accountId: string, input: { challengeId: string; signature: string }, client: ClientInfo) {
@@ -180,6 +182,10 @@ export class WalletsService {
       if (acc.family === "EVM") {
         if (!/^0x[0-9a-fA-F]{130}$/.test(input.signature)) throw new Error("bad sig");
         valid = await verifyMessage({ address: getAddress(acc.address), message: c.message, signature: input.signature as `0x${string}` });
+      } else if (acc.family === "TRON") {
+        // TIP-191 ("\x19TRON Signed Message:\n" + length): TronLink signMessageV2. Recovers the signer's base58 address.
+        if (!/^(0x)?[0-9a-fA-F]{130}$/.test(input.signature)) throw new Error("bad sig");
+        valid = tronUtils.message.verifyMessage(c.message, input.signature) === acc.address;
       } else {
         const sig = getBase58Encoder().encode(input.signature) as unknown as SignatureBytes;
         if (sig.length !== 64) throw new Error("bad sig");
