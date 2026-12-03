@@ -39,6 +39,7 @@ import {
   type ChainTxStatus,
   type NetworkHealth,
   type NetworkRef,
+  type ObservedTransfer,
   type PreparedTx,
   type TokenMetadata,
   type TransferRequest,
@@ -48,6 +49,16 @@ import { networkDefinition } from "./network-registry.js";
 import { EndpointIdentityError, endpointLabel, ProviderPool, type PoolOptions } from "./rpc/provider-pool.js";
 
 type Rpc = ReturnType<typeof createSolanaRpc>;
+
+interface SolanaParsedTx {
+  transaction: { message: { accountKeys: (string | { pubkey: string })[] } };
+  meta: {
+    preBalances: (number | bigint)[];
+    postBalances: (number | bigint)[];
+    preTokenBalances?: { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string } }[];
+    postTokenBalances?: { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string } }[];
+  } | null;
+}
 
 /** SPL token account size; rent for a new recipient account is a real, one-off cost. */
 const TOKEN_ACCOUNT_SIZE = 165n;
@@ -130,6 +141,63 @@ export class SolanaAdapter implements ChainAdapter {
       const acc = res.value as { owner?: string; data?: { parsed?: { type?: string; info?: { decimals?: number } } } } | null;
       if (!acc || acc.owner !== TOKEN_PROGRAM_ADDRESS || acc.data?.parsed?.type !== "mint") return { isContract: false as const };
       return { isContract: true as const, symbol: null, name: null, decimals: acc.data.parsed.info?.decimals ?? null };
+    });
+  }
+
+  /**
+   * Incoming SOL and SPL transfers to `owner` since signature `until`, from each
+   * transaction's own pre/post balances (the runtime's record, not a guess).
+   * Pages back at most 10 × `limit` signatures; `gap` says older ones were skipped.
+   */
+  async scanAddress(network: NetworkRef, owner: string, until: string | null, mints: Set<string>, limit: number): Promise<{ transfers: ObservedTransfer[]; newest: string | null; gap: boolean }> {
+    return this.rpc(network, async (rpc, abortSignal) => {
+      const sigs: { signature: string; slot: bigint; err: unknown }[] = [];
+      let before: string | undefined;
+      let gap = false;
+      for (let page = 0; page < 10; page++) {
+        const batch = await rpc
+          .getSignaturesForAddress(address(owner), { limit, commitment: "confirmed", ...(until ? { until: toSignature(until) } : {}), ...(before ? { before: toSignature(before) } : {}) })
+          .send({ abortSignal });
+        sigs.push(...batch.map((b) => ({ signature: b.signature, slot: BigInt(b.slot), err: b.err })));
+        // First run: the newest page is the historical backfill.
+        if (batch.length < limit || !until) break;
+        before = batch.at(-1)!.signature;
+        if (page === 9) gap = true;
+      }
+      const transfers: ObservedTransfer[] = [];
+      for (const s of [...sigs].reverse()) {
+        if (s.err) continue; // failed transactions move nothing
+        const tx = (await rpc
+          .getTransaction(toSignature(s.signature), { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" })
+          .send({ abortSignal })) as unknown as SolanaParsedTx | null;
+        if (!tx?.meta) continue;
+        const keys = tx.transaction.message.accountKeys.map((k) => (typeof k === "string" ? k : k.pubkey));
+        const feePayer = keys[0] ?? "";
+        const base = { txHash: s.signature, blockNumber: s.slot, blockHash: s.slot.toString(), from: feePayer, to: owner, success: true };
+        const idx = keys.indexOf(owner);
+        if (idx >= 0 && feePayer !== owner) {
+          const delta = BigInt(tx.meta.postBalances[idx] ?? 0) - BigInt(tx.meta.preBalances[idx] ?? 0);
+          if (delta > 0n) transfers.push({ ...base, eventIndex: -1, contract: null, amount: delta });
+        }
+        for (const post of tx.meta.postTokenBalances ?? []) {
+          if (post.owner !== owner || !mints.has(post.mint)) continue;
+          const pre = tx.meta.preTokenBalances?.find((p) => p.accountIndex === post.accountIndex)?.uiTokenAmount.amount ?? "0";
+          const delta = BigInt(post.uiTokenAmount.amount) - BigInt(pre);
+          if (delta > 0n) transfers.push({ ...base, eventIndex: post.accountIndex, contract: post.mint, amount: delta });
+        }
+      }
+      return { transfers, newest: sigs[0]?.signature ?? until, gap };
+    });
+  }
+
+  /** Finalized = final. A signature the cluster no longer knows after a few minutes was on a dropped fork. */
+  async transferFinality(network: NetworkRef, t: { txHash: string; firstSeenAt: Date }): Promise<"final" | "pending" | "orphaned"> {
+    return this.rpc(network, async (rpc, abortSignal) => {
+      const res = await rpc.getSignatureStatuses([toSignature(t.txHash)], { searchTransactionHistory: true }).send({ abortSignal });
+      const st = res.value[0];
+      if (!st) return Date.now() - t.firstSeenAt.getTime() > 5 * 60_000 ? "orphaned" : "pending";
+      if (st.err) return "orphaned";
+      return st.confirmationStatus === "finalized" ? "final" : "pending";
     });
   }
 
