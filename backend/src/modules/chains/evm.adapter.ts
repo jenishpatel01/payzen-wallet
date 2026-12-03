@@ -1,5 +1,6 @@
 import { Logger } from "@nestjs/common";
 import {
+  BlockNotFoundError,
   createPublicClient,
   custom,
   decodeAbiParameters,
@@ -8,6 +9,7 @@ import {
   getAddress,
   hexToString,
   http,
+  numberToHex,
   isAddress,
   keccak256,
   parseTransaction,
@@ -34,6 +36,7 @@ import {
   type FeeSpeed,
   type NetworkHealth,
   type NetworkRef,
+  type ObservedTransfer,
   type PreparedTx,
   type TokenMetadata,
   type TransferRequest,
@@ -269,6 +272,64 @@ export class EvmAdapter implements ChainAdapter {
       };
       const decimals = await c.readContract({ address, abi: erc20Abi, functionName: "decimals" }).catch(() => null);
       return { isContract: true as const, symbol: await text("symbol"), name: await text("name"), decimals: decimals === null ? null : Number(decimals) };
+    });
+  }
+
+  async latestBlockNumber(network: NetworkRef) {
+    return this.latestBlock(network);
+  }
+
+  /** Canonical block hash at a height. With 2+ providers they must agree (InconsistentRpcError otherwise). */
+  async canonicalBlockHash(network: NetworkRef, height: bigint): Promise<string | null> {
+    if (!this.clientFactory && (this.rpcUrls[network.id]?.length ?? 0) > 0) {
+      const pool = this.pool(network);
+      if (pool.size >= 2) {
+        const read = async (req: RawRequest) => ((await req({ method: "eth_getBlockByNumber", params: [numberToHex(height), false] })) as { hash?: string } | null)?.hash?.toLowerCase() ?? null;
+        return (await pool.quorum(read, (h) => String(h), 2)).value;
+      }
+    }
+    return this.rpc(network, async (c) => {
+      const b = await c.getBlock({ blockNumber: height }).catch((err: unknown) => {
+        if (err instanceof BlockNotFoundError) return null;
+        throw err;
+      });
+      return b?.hash?.toLowerCase() ?? null;
+    });
+  }
+
+  /**
+   * Incoming transfers in [from, to]:
+   *  - token: Transfer(from, to, value) logs from the given contracts, filtered by recipient topic
+   *    (logs exist only for successful calls);
+   *  - native: a scan of each block's transactions (value > 0 to a recipient), with the receipt's status.
+   * Native value moved by contracts (internal transfers) needs trace APIs and is not detected.
+   */
+  async scanBlocks(network: NetworkRef, from: bigint, to: bigint, recipients: Set<string>, tokens: Set<string>, opts: { native: boolean }): Promise<ObservedTransfer[]> {
+    if (!recipients.size || from > to) return [];
+    return this.rpc(network, async (c) => {
+      const out: ObservedTransfer[] = [];
+      const event = erc20Abi.find((x) => x.type === "event" && x.name === "Transfer") as Extract<(typeof erc20Abi)[number], { type: "event"; name: "Transfer" }>;
+      const list = [...recipients];
+      if (tokens.size) {
+        for (let i = 0; i < list.length; i += 100) {
+          const logs = await c.getLogs({ address: [...tokens].map((t) => getAddress(t)), event, args: { to: list.slice(i, i + 100).map((r) => getAddress(r)) }, fromBlock: from, toBlock: to });
+          for (const l of logs) {
+            if (l.removed || l.blockNumber === null || !l.transactionHash || !l.blockHash) continue;
+            out.push({ txHash: l.transactionHash.toLowerCase(), eventIndex: l.logIndex ?? 0, blockNumber: l.blockNumber, blockHash: l.blockHash.toLowerCase(), from: lower(l.args.from), to: lower(l.args.to), contract: l.address.toLowerCase(), amount: l.args.value ?? 0n, success: true });
+          }
+        }
+      }
+      if (opts.native) {
+        for (let n = from; n <= to; n++) {
+          const b = await c.getBlock({ blockNumber: n, includeTransactions: true });
+          for (const tx of b.transactions) {
+            if (!tx.to || tx.value === 0n || !recipients.has(tx.to.toLowerCase())) continue;
+            const r = await c.getTransactionReceipt({ hash: tx.hash });
+            out.push({ txHash: tx.hash.toLowerCase(), eventIndex: -1, blockNumber: n, blockHash: (b.hash ?? "").toLowerCase(), from: tx.from.toLowerCase(), to: tx.to.toLowerCase(), contract: null, amount: tx.value, success: r.status === "success" });
+          }
+        }
+      }
+      return out;
     });
   }
 
