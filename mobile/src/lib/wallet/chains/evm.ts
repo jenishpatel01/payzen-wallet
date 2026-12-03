@@ -1,0 +1,78 @@
+import { privateKeyToAccount } from "viem/accounts";
+import type { Hex } from "viem";
+import { toHex } from "./bytes";
+import { mismatch, type TransferIntent } from "./intent";
+
+const TRANSFER = "a9059cbb";
+const word = (v: bigint) => v.toString(16).padStart(64, "0");
+const lower = (s: unknown) => String(s ?? "").toLowerCase();
+
+/** ERC-20 / BEP-20 `transfer(to, amount)` calldata. */
+export function erc20TransferData(to: string, amount: bigint) {
+  return `0x${TRANSFER}${word(BigInt(to))}${word(amount)}`;
+}
+
+/** Checks the prepared EVM transaction says exactly what was reviewed. */
+export function checkEvmIntent(u: Record<string, unknown>, intent: TransferIntent) {
+  mismatch(lower(u.from) === lower(intent.from), "it's from a different account");
+  if (intent.chainId != null) mismatch(Number(u.chainId) === intent.chainId, "it's for a different network");
+  const type = String(u.type ?? "eip1559");
+  mismatch(type === "eip1559" || type === "legacy", "unsupported transaction type");
+  mismatch(u.accessList === undefined || (Array.isArray(u.accessList) && u.accessList.length === 0), "it carries an access list");
+  mismatch(u.authorizationList === undefined, "it delegates the account (EIP-7702)");
+  const value = BigInt(String(u.value ?? "0"));
+  const data = lower(u.data ?? "0x");
+  if (intent.token) {
+    mismatch(lower(u.to) === lower(intent.token.contract), "it calls a different token contract");
+    mismatch(value === 0n, "it also sends native currency");
+    mismatch(data === erc20TransferData(intent.to, intent.amountBase).toLowerCase(), "the token recipient or amount differs");
+  } else {
+    mismatch(lower(u.to) === lower(intent.to), "the recipient differs");
+    mismatch(value === intent.amountBase, "the amount differs");
+    mismatch(data === "0x" || data === "", "it carries contract data");
+  }
+  if (intent.maxFeeBase != null) {
+    const perGas = BigInt(String(type === "legacy" ? u.gasPrice : u.maxFeePerGas));
+    const worst = BigInt(String(u.gas)) * perGas;
+    // The reviewed maximum may include an L2's L1 data fee, so this only ever catches a larger fee.
+    mismatch(worst <= intent.maxFeeBase + intent.maxFeeBase / 100n, "the network fee is higher than reviewed");
+  }
+}
+
+/** Signs exactly the prepared fields (after checkEvmIntent). Returns the serialized signed transaction. */
+export async function signEvm(privateKey: Uint8Array, u: Record<string, unknown>): Promise<Hex> {
+  const account = privateKeyToAccount(`0x${toHex(privateKey)}`);
+  mismatch(lower(u.from) === account.address.toLowerCase(), "it's from a different account");
+  const base = { chainId: Number(u.chainId), to: u.to as Hex, value: BigInt(String(u.value ?? "0")), data: ((u.data as Hex) || "0x") as Hex, nonce: Number(u.nonce), gas: BigInt(String(u.gas)) };
+  return u.type === "legacy"
+    ? account.signTransaction({ ...base, type: "legacy", gasPrice: BigInt(String(u.gasPrice)) })
+    : account.signTransaction({ ...base, type: "eip1559", maxFeePerGas: BigInt(String(u.maxFeePerGas)), maxPriorityFeePerGas: BigInt(String(u.maxPriorityFeePerGas)) });
+}
+
+/** ERC-20 `approve(spender, amount)` calldata (amount 0 = revoke). */
+export function erc20ApproveData(spender: string, amount: bigint) {
+  return `0x095ea7b3${word(BigInt(spender))}${word(amount)}`;
+}
+
+/** A contract call the user reviewed: exact target, calldata and value. */
+export interface EvmCallIntent {
+  from: string;
+  to: string;
+  data: string;
+  value: bigint;
+  chainId?: number | null;
+}
+
+export function checkEvmCall(u: Record<string, unknown>, intent: EvmCallIntent) {
+  mismatch(lower(u.from) === lower(intent.from), "it's from a different account");
+  if (intent.chainId != null) mismatch(Number(u.chainId) === intent.chainId, "it's for a different network");
+  mismatch(String(u.type ?? "eip1559") === "eip1559" || u.type === "legacy", "unsupported transaction type");
+  mismatch(u.authorizationList === undefined, "it delegates the account (EIP-7702)");
+  mismatch(lower(u.to) === lower(intent.to), "it calls a different contract");
+  mismatch(lower(u.data) === lower(intent.data), "the call differs");
+  mismatch(BigInt(String(u.value ?? "0")) === intent.value, "the amount differs");
+}
+
+export async function signEvmMessage(privateKey: Uint8Array, message: string) {
+  return privateKeyToAccount(`0x${toHex(privateKey)}`).signMessage({ message });
+}
