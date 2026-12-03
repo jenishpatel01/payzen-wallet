@@ -6,6 +6,8 @@ import { X } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptic } from "@/lib/haptics";
 import { parsePaymentQr } from "@/lib/qr";
+import { pair } from "@/lib/walletconnect/client";
+import { isPairingUri } from "@/lib/walletconnect/policy";
 import { useSend } from "@/store/session";
 import { HIT, radius, space, useTheme } from "@/theme";
 import { Button, PressScale, Txt } from "@/components/ui";
@@ -23,6 +25,14 @@ export default function Scan() {
 
   const onScan = ({ data }: { data: string }) => {
     if (handled.current) return;
+    // WalletConnect pairing code: connect (the app's request then opens for approval).
+    if (isPairingUri(data)) {
+      handled.current = true;
+      haptic.success();
+      pair(data).catch(() => undefined);
+      router.replace("/walletconnect");
+      return;
+    }
     const parsed = parsePaymentQr(data);
     if (!parsed) {
       setBad("That QR code doesn't contain a wallet address.");

@@ -56,7 +56,7 @@ export default function Connect() {
       </Card>
 
       {[
-        { I: Cable, t: "WalletConnect", d: "Connect MetaMask, Rainbow and other wallets. Needs a WalletConnect project id and the Reown SDK." },
+        { I: Cable, t: "Use another wallet inside PAYZEN", d: "Signing with MetaMask, Rainbow and others from this app isn't supported. To connect dApps TO your PAYZEN wallet, use WalletConnect in Security → Connected apps." },
         { I: HardDrive, t: "Hardware wallets", d: "Ledger over Bluetooth. Needs a reviewed native integration." },
       ].map(({ I, t, d }) => (
         <Card key={t} style={{ gap: space.sm, marginTop: space.md, opacity: 0.75 }}>

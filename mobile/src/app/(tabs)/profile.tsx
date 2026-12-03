@@ -3,7 +3,7 @@ import { Alert, Linking, Platform, StyleSheet, Switch, View } from "react-native
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, Bell, Eye, Fingerprint, HelpCircle, Info, LogOut, Palette, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Vibrate, Wallet } from "lucide-react-native";
+import { AtSign, Bell, Cable, Eye, Fingerprint, HelpCircle, Info, LogOut, Palette, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Vibrate, Wallet } from "lucide-react-native";
 import { auth } from "@/lib/api/endpoints";
 import { unregisterPush } from "@/lib/push";
 import { biometricLabel, biometricSupport, confirmWithDevice, type BiometricSupport } from "@/lib/wallet/biometrics";
@@ -109,6 +109,8 @@ export default function Profile() {
 
       <Group title="Security & privacy">
         <Row title="Security Center" subtitle="Approvals, devices, apps, backup" left={icon(ShieldCheck)} onPress={() => router.push("/security")} />
+        <Divider inset={48} />
+        <Row title="WalletConnect" subtitle="Connect apps on test networks" left={icon(Cable)} onPress={() => router.push("/walletconnect")} />
         <Divider inset={48} />
         <Row
           title={`${bio ? biometricLabel(bio) : "Biometric"} lock`}

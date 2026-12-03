@@ -25,6 +25,7 @@ import { auth } from "@/lib/api/endpoints";
 import { currentToken, loadSession, nativeSessions, sessionIssuedAt } from "@/lib/api/session-store";
 import * as Notifications from "expo-notifications";
 import { configurePush, registerForPush, routeForNotification } from "@/lib/push";
+import { initWalletConnect } from "@/lib/walletconnect/client";
 import { confirmWithDevice } from "@/lib/wallet/biometrics";
 import { PayzenMark } from "@/components/brand/PayzenLogo";
 import { Button, OfflineBanner, Txt } from "@/components/ui";
@@ -84,6 +85,8 @@ function AppStack() {
         <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
         <Stack.Screen name="send" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
         <Stack.Screen name="receive" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
+        <Stack.Screen name="walletconnect/proposal" options={{ presentation: "modal", animation: "slide_from_bottom", gestureEnabled: false }} />
+        <Stack.Screen name="walletconnect/request" options={{ presentation: "modal", animation: "slide_from_bottom", gestureEnabled: false }} />
       </Stack>
       <OfflineBanner />
       <AppLock />
@@ -129,6 +132,8 @@ function useLiveSession() {
       setSignedIn(s.user.email);
       // Re-registers the push token if the user already allowed notifications (never prompts here).
       void registerForPush({ ask: false });
+      // Reconnects to the WalletConnect relay so connected apps' requests arrive (no-op when not configured).
+      void initWalletConnect().catch(() => undefined);
       // Rotate a day-old token (the absolute expiry stays the same server-side).
       const issued = sessionIssuedAt();
       if (nativeSessions && issued && Date.now() - issued > ROTATE_AFTER_MS) await auth.refresh().catch(() => undefined);

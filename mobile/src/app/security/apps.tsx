@@ -1,4 +1,5 @@
 import { View } from "react-native";
+import { router } from "expo-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AppWindow } from "lucide-react-native";
 import { security } from "@/lib/api/endpoints";
@@ -18,7 +19,8 @@ export default function ConnectedApps() {
   return (
     <Screen title="Connected apps" refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
       <View style={{ marginBottom: space.lg }}>
-        <Notice tone="info">Connecting to apps (WalletConnect) isn't in the mobile app yet. Apps connected elsewhere are listed so you can review and disconnect them.</Notice>
+        <Notice tone="info">Apps connected with WalletConnect from this phone, or recorded elsewhere. Disconnecting here updates your account; to also end a session held on this phone, use WalletConnect.</Notice>
+        <Button label="Open WalletConnect" variant="secondary" size="md" onPress={() => router.push("/walletconnect")} style={{ marginTop: space.sm }} />
       </View>
       {q.error ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
