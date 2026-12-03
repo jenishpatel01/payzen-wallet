@@ -105,6 +105,9 @@ export interface NetworkHealth {
   quorumCapable?: boolean;
 }
 
+/** What a token contract reports about itself. Never taken from user input. */
+export type TokenMetadata = { isContract: false } | { isContract: true; symbol: string | null; name: string | null; decimals: number | null };
+
 export interface ChainAdapter {
   readonly family: ChainFamily;
   /** Canonical form of a valid address, or null. */
@@ -123,6 +126,8 @@ export interface ChainAdapter {
   matchesIntentOnChain(network: NetworkRef, hash: string, prepared: Record<string, unknown>, from: string): Promise<boolean | null>;
   /** True when the address holds contract code (Copilot). Families without the concept omit it. */
   isContract?(network: NetworkRef, address: string): Promise<boolean>;
+  /** Reads a token contract's metadata from the chain. */
+  readTokenMetadata?(network: NetworkRef, contract: string): Promise<TokenMetadata>;
 }
 
 /** Thrown by adapters when every configured RPC endpoint failed. */

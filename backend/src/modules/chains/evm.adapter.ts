@@ -2,9 +2,11 @@ import { Logger } from "@nestjs/common";
 import {
   createPublicClient,
   custom,
+  decodeAbiParameters,
   encodeFunctionData,
   erc20Abi,
   getAddress,
+  hexToString,
   http,
   isAddress,
   keccak256,
@@ -33,6 +35,7 @@ import {
   type NetworkHealth,
   type NetworkRef,
   type PreparedTx,
+  type TokenMetadata,
   type TransferRequest,
   type VerifiedSignedTx,
 } from "./chain.types.js";
@@ -243,6 +246,29 @@ export class EvmAdapter implements ChainAdapter {
     return this.rpc(network, async (c) => {
       const code = await c.getCode({ address: getAddress(address) });
       return !!code && code !== "0x";
+    });
+  }
+
+  /**
+   * ERC-20 / BEP-20 metadata from the contract. Older tokens return bytes32
+   * symbols/names, so both encodings are accepted; unreadable fields are null.
+   */
+  async readTokenMetadata(network: NetworkRef, contract: string): Promise<TokenMetadata> {
+    return this.rpc(network, async (c) => {
+      const address = getAddress(contract);
+      const code = await c.getCode({ address });
+      if (!code || code === "0x") return { isContract: false as const };
+      const text = async (fn: "symbol" | "name") => {
+        const data = (await c.call({ to: address, data: fn === "symbol" ? "0x95d89b41" : "0x06fdde03" }).catch(() => null))?.data;
+        if (!data || data === "0x") return null;
+        try {
+          return decodeAbiParameters([{ type: "string" }], data)[0];
+        } catch {
+          return data.length === 66 ? hexToString(data as Hex, { size: 32 }).replace(/\0+$/, "") : null;
+        }
+      };
+      const decimals = await c.readContract({ address, abi: erc20Abi, functionName: "decimals" }).catch(() => null);
+      return { isContract: true as const, symbol: await text("symbol"), name: await text("name"), decimals: decimals === null ? null : Number(decimals) };
     });
   }
 

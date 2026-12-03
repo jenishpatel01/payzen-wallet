@@ -40,6 +40,7 @@ import {
   type NetworkHealth,
   type NetworkRef,
   type PreparedTx,
+  type TokenMetadata,
   type TransferRequest,
   type VerifiedSignedTx,
 } from "./chain.types.js";
@@ -116,6 +117,20 @@ export class SolanaAdapter implements ChainAdapter {
   /** Runs against the healthiest endpoint, failing over on transport errors. */
   private rpc<T>(network: NetworkRef, fn: (rpc: Rpc, signal: AbortSignal) => Promise<T>, opts: { failoverOnly?: boolean } = {}): Promise<T> {
     return this.pool(network).run(fn, opts);
+  }
+
+  /**
+   * SPL mint metadata: decimals from the mint account (owned by the SPL Token
+   * program). Symbol and name live in the separate Metaplex metadata program,
+   * which PAYZEN doesn't read yet, so they are null.
+   */
+  async readTokenMetadata(network: NetworkRef, mint: string): Promise<TokenMetadata> {
+    return this.rpc(network, async (rpc, abortSignal) => {
+      const res = await rpc.getAccountInfo(address(mint), { encoding: "jsonParsed", commitment: "confirmed" }).send({ abortSignal });
+      const acc = res.value as { owner?: string; data?: { parsed?: { type?: string; info?: { decimals?: number } } } } | null;
+      if (!acc || acc.owner !== TOKEN_PROGRAM_ADDRESS || acc.data?.parsed?.type !== "mint") return { isContract: false as const };
+      return { isContract: true as const, symbol: null, name: null, decimals: acc.data.parsed.info?.decimals ?? null };
+    });
   }
 
   async getBalance(network: NetworkRef, asset: AssetRef, owner: string): Promise<Balance> {
