@@ -132,15 +132,23 @@ export class SessionService {
     return { id: session.user.id, email: session.user.email, role: session.user.role, sessionId: session.id, deviceId: session.deviceId, authMethod };
   }
 
+  /** Signing out on a phone also stops its push notifications. */
+  async forgetPushTokens(deviceId: string | null) {
+    if (deviceId) await this.prisma.pushToken.deleteMany({ where: { deviceId } });
+  }
+
   async revoke(sessionId: string, reason: string) {
     await this.prisma.userSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: reason } });
   }
 
   async revokeAll(userId: string, reason: string, exceptSessionId?: string) {
-    const r = await this.prisma.userSession.updateMany({
-      where: { userId, revokedAt: null, ...(exceptSessionId ? { id: { not: exceptSessionId } } : {}) },
-      data: { revokedAt: new Date(), revokeReason: reason },
-    });
+    const where = { userId, revokedAt: null, ...(exceptSessionId ? { id: { not: exceptSessionId } } : {}) };
+    const signedOut = await this.prisma.userSession.findMany({ where, select: { deviceId: true } });
+    const r = await this.prisma.userSession.updateMany({ where, data: { revokedAt: new Date(), revokeReason: reason } });
+    // Phones that were signed out stop receiving push notifications (the current one keeps them).
+    const keep = exceptSessionId ? (await this.prisma.userSession.findUnique({ where: { id: exceptSessionId }, select: { deviceId: true } }))?.deviceId : null;
+    const devices = [...new Set(signedOut.map((s) => s.deviceId).filter((d): d is string => !!d && d !== keep))];
+    if (devices.length) await this.prisma.pushToken.deleteMany({ where: { userId, deviceId: { in: devices } } });
     return r.count;
   }
 

@@ -237,6 +237,7 @@ export class AuthService {
       await this.securityEvents.record(user.id, "ALL_SESSIONS_REVOKED", { client, metadata: { count } });
     } else {
       await this.sessions.revoke(user.sessionId, "logout");
+      await this.sessions.forgetPushTokens(user.deviceId);
       await this.securityEvents.record(user.id, "LOGOUT", { client });
     }
     this.sessions.clearCookies(res);

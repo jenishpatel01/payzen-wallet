@@ -159,6 +159,8 @@ export class SecurityService {
     await this.prisma.$transaction([
       this.prisma.device.update({ where: { id }, data: { removedAt: new Date(), trustedAt: null } }),
       this.prisma.userSession.updateMany({ where: { deviceId: id, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: "device_removed" } }),
+      // A removed phone stops receiving push notifications.
+      this.prisma.pushToken.deleteMany({ where: { deviceId: id } }),
     ]);
     await this.securityEvents.record(user.id, "DEVICE_REMOVED", { severity: "LOW", client, metadata: { deviceId: id } });
     await this.audit.record({ actorUserId: user.id, action: "device.remove", targetType: "device", targetId: id, client });
