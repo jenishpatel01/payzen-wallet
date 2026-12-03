@@ -79,7 +79,7 @@ export default function Receive() {
       {h ? (
         <View style={{ marginTop: space.lg }}>
           <Notice tone="warning" title={`Only ${h.symbol} on ${h.networkName}`}>
-            {`Send only ${h.symbol} on the ${h.networkName} network to this address. Assets sent on a different network may be lost.`}
+            {`Send only ${h.symbol} on the ${h.networkName} network to this address. Assets sent on a different network may be lost.${familyOf(h.networkId) === "evm" ? " This 0x address is the same on every EVM network, so check the network the sender uses." : familyOf(h.networkId) === "tron" ? " TRON addresses start with T: never send from an exchange's EVM or BNB network to it." : ""}`}
           </Notice>
         </View>
       ) : null}
