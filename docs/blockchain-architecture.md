@@ -35,3 +35,42 @@ Phase 2 adds BNB Smart Chain, Optimism, Avalanche C-Chain and TRON, on **testnet
 - **No mainnet.** New mainnet rows are seeded `PLANNED` and disabled; `ALLOW_MAINNET` stays `false`.
 - **"Supported" needs evidence.** `integrationStatus: implemented` still means "built and covered by mocked tests". The new `verification` block says whether live reads and a live transaction were verified. Clients must label a network as supported only from `verification.liveTransaction`.
 - **TRON accounts use the TRON key path** (`m/44'/195'/0'/0/0`) on the client. The web and mobile apps don't derive TRON accounts yet (design unchanged in this phase); the backend accepts TRON accounts from any non-custodial client.
+
+## 4. Network support matrix (2026-12-03)
+
+"Mock-tested" = covered by automated tests against an in-memory node. "Live read" = `npm run check:live` passed against the public testnet on the date shown (endpoint identity pin, head block, balance read, fee read, verified-token metadata). "Live transaction" = a real transaction prepared, signed, broadcast and confirmed through PAYZEN. **No network has a live transaction yet**, so none is labelled supported (`supportLevel: live_read_verified`).
+
+| Network | Chain id / pin | Native | Token standard | Transfers | Incoming indexer | Mock-tested | Live read | Live transaction |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Ethereum Sepolia | 11155111 | ETH | ERC-20 | native, token, contract call | logs + block scan | ✅ | ✅ 2026-12-03 | ❌ |
+| Base Sepolia | 84532 | ETH | ERC-20 | native, token, contract call | logs + block scan | ✅ | ✅ 2026-12-03 | ❌ |
+| Arbitrum Sepolia | 421614 | ETH | ERC-20 | native, token, contract call | logs + block scan | ✅ | ✅ 2026-12-03 | ❌ |
+| OP Sepolia | 11155420 | ETH | ERC-20 | native, token, contract call | logs + block scan | ✅ | ✅ 2026-12-03 | ❌ |
+| Polygon Amoy | 80002 | POL | ERC-20 | native, token, contract call | logs + block scan | ✅ | ✅ 2026-12-03 (2 providers, quorum) | ❌ |
+| **BNB Smart Chain Testnet** | 97 | BNB | BEP-20 | native, token, contract call | logs + block scan | ✅ | ✅ 2026-12-03 (no verified token: Circle issues no USDC there) | ❌ |
+| **Avalanche Fuji C-Chain** | 43113 | AVAX | ERC-20 | native, token, contract call | logs + block scan | ✅ | ✅ 2026-12-03 (Circle USDC metadata) | ❌ |
+| **TRON Nile** | genesis `0000…6cd8690dc` | TRX | TRC-20 | TRX, TRC-20 | block + tx-info scan | ✅ | ✅ 2026-12-03 (unsigned TRX transfer built against the live node; Nile USDT metadata) | ❌ |
+| Solana Devnet | genesis `EtWTRAB…` | SOL | SPL | SOL, SPL | per-address signatures | ✅ | ✅ 2026-12-03 | ❌ |
+| All mainnets (incl. new Avalanche and TRON rows) | | | | | | | — | disabled, `ALLOW_MAINNET=false` |
+
+## 5. What was built
+
+| Change | Where | Tests |
+| --- | --- | --- |
+| Network registry with capabilities and evidence | `chains/network-registry.ts`, `/networks` (`capabilities`, `verification`, `supportLevel`) | `network-registry.test.ts` |
+| Avalanche Fuji | registry + viem chain map | `evm-networks.test.ts` |
+| Stricter EVM verification | `evm.adapter.ts` `verifySigned`, `compareEvmTx` | `web-signer-contract.test.ts` |
+| Provider pool | `chains/rpc/provider-pool.ts`; EVM via viem `custom` transport, Solana and TRON directly | `provider-pool.test.ts`, `evm-networks.test.ts`, `tron-adapter.test.ts` |
+| TRON adapter | `chains/tron.adapter.ts`, `chains/tron/tron-http.ts` | `tron-adapter.test.ts`, `integration/tron.test.ts` |
+| Token registry | `chains/token-registry.service.ts`, `POST /networks/:id/tokens/inspect`, `POST /wallets/:id/assets/custom` | `integration/tokens.test.ts` |
+| Incoming-transfer indexer | `indexer/indexer.service.ts`, adapters' `scanBlocks` / `scanAddress` | `integration/indexer.test.ts`, `solana-indexer.test.ts` |
+
+## 6. Known limitations
+
+- **No live transaction on any network.** It needs funded testnet wallets (faucets require a human). Until then every network stays at `live_read_verified`.
+- **Clients don't derive TRON, BNB or Avalanche accounts in the UI yet.** The backend accepts them; the web and mobile designs were left unchanged in this phase. EVM accounts already work on BNB testnet and Fuji (same address).
+- **Native transfers made by contracts** (internal transactions) are not indexed on EVM: that needs `debug_trace*`/`trace_*` APIs most public RPCs don't offer. Token transfers via logs are complete.
+- **Indexer history:** the first scan covers `INDEXER_BACKFILL_BLOCKS` behind the head. An address added later is indexed from the cursor onward; older deposits show in its balance but not as history.
+- **Solana symbols:** SPL symbols live in the Metaplex metadata program, which isn't read; custom SPL tokens show "UNKNOWN" until it is.
+- **Quorum needs two providers.** With one `RPC_URLS_<ID>` endpoint, finality is not cross-checked; `/networks/:id/status` reports `quorumCapable: false`.
+- **TRON fees** come from chain parameters and a simulation; dynamic energy penalties are included when the node reports `energy_penalty`. The fee limit adds a 30% margin.

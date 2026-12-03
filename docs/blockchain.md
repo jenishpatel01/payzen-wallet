@@ -14,18 +14,24 @@ Wallet kinds: `SELF_CUSTODY_CREATED`, `SELF_CUSTODY_IMPORTED`, `EXTERNAL`, `HARD
 ## Provider abstraction
 
 ```
-ChainsService ── network registry (DB) + gates (enabled, IMPLEMENTED, RPC configured, ALLOW_MAINNET)
-   ├── EvmAdapter    (viem)          one PublicClient per network, fallback() across RPC_URLS_<NETWORK>
-   └── SolanaAdapter (@solana/kit,   per-endpoint failover
-                      @solana-program/system, @solana-program/token)
+ChainsService ── network registry (code: network-registry.ts → DB rows) + gates (enabled, IMPLEMENTED, RPC configured, ALLOW_MAINNET)
+   ├── EvmAdapter    (viem)                    ┐
+   ├── SolanaAdapter (@solana/kit + programs)  ├── ProviderPool per network: health ordering, timeouts, backoff,
+   └── TronAdapter   (TronWeb 6 + full-node    │   circuit breakers, identity pin, concurrency limit, quorum reads
+                      HTTP)                    ┘
+TokenRegistryService ── verified tokens (seed) + custom tokens (read on-chain) + on-chain validation
+IndexerService       ── incoming transfers: cursors, confirmation depth, reorg handling
 ```
 
-`ChainAdapter` methods: `normaliseAddress`, `getBalance`, `prepareTransfer`, `prepareCall` (EVM), `verifySigned`, `fetchTransaction` (wallet-broadcast mode), `broadcast`, `getStatus`, `health`. Transport failures anywhere in viem's error cause chain become `RpcUnavailableError` → API `503 RPC_UNAVAILABLE` ("Nothing was sent"). RPC URLs and keys come only from env (`RPC_URLS_<ID>`, comma-separated failover); none are hard-coded.
+See [blockchain-architecture.md](blockchain-architecture.md) for the Phase 2 design and the network support matrix.
+
+`ChainAdapter` methods: `normaliseAddress`, `normaliseTxHash`, `getBalance`, `prepareTransfer`, `prepareCall` (EVM), `verifySigned`, `matchesIntentOnChain` (wallet-broadcast mode), `broadcast`, `getStatus`, `health`, and optionally `isContract`, `readTokenMetadata` and the indexer scanners. Transport failures anywhere in viem's error cause chain become `RpcUnavailableError` → API `503 RPC_UNAVAILABLE` ("Nothing was sent"). RPC URLs and keys come only from env (`RPC_URLS_<ID>`, comma-separated failover); none are hard-coded.
 
 ### Library choices
 | Need | Library | Why |
 | --- | --- | --- |
 | EVM | `viem` 2.58 | Maintained, typed, tree-shakeable; the same library wagmi uses on the client |
+| TRON | `tronweb` 6.5 (TRON DAO) | Address codec, protobuf encoding/decoding, transaction ids, signature recovery, TIP-191 messages. Network calls go through our provider pool, not TronWeb's HTTP client |
 | Solana | `@solana/kit` 8.6 + `@solana-program/system` 0.16 + `@solana-program/token` 0.18 | Anza's maintained successor to web3.js 1.x; official program clients |
 | Crypto | Node `crypto`, `argon2`, viem/kit signature verification | No home-made primitives |
 
@@ -33,10 +39,11 @@ ChainsService ── network registry (DB) + gates (enabled, IMPLEMENTED, RPC co
 
 | Network | Status | Evidence |
 | --- | --- | --- |
-| Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Polygon Amoy, BNB Testnet (EVM) | **Implemented (testnet)** | Adapter covered by integration tests against an in-memory JSON-RPC node; **live read-only check passed** on 2026-11-28 (block height, balance read, `eth_feeHistory`, `chainId` match) |
-| Solana Devnet | **Implemented (testnet)** | Unit tests with real ed25519 signing against a fake RPC; live read-only check passed |
-| Broadcasting a real testnet transaction | **Not verified** | Needs a funded testnet wallet; the development machine has none. First task before calling any network "verified" |
-| Ethereum, Base, Arbitrum One, OP Mainnet, Polygon PoS, BNB Chain, Solana mainnet | **Planned**, seeded disabled | Same adapters, but no mainnet testing, no audit; also blocked by `ALLOW_MAINNET=false` |
+| Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Polygon Amoy, BNB Testnet, **Avalanche Fuji** (EVM) | **Implemented (testnet)**, `live_read_verified` | Lifecycle tests against an in-memory JSON-RPC node through the provider pool; **live read-only check passed 2026-12-03** (chain-id pin, head, balance, `eth_feeHistory`, verified-token metadata) |
+| **TRON Nile** | **Implemented (testnet)**, `live_read_verified` | Adapter and API tests against an in-memory full node with real TronWeb signing; encoding matched a live Nile node byte-for-byte; live check passed 2026-12-03 (genesis pin, head, balance, unsigned transfer built from a live reference block, USDT metadata) |
+| Solana Devnet | **Implemented (testnet)**, `live_read_verified` | Unit tests with real ed25519 signing against a fake RPC; live check passed 2026-12-03 (genesis pin) |
+| Broadcasting a real testnet transaction | **Not verified on any network** | Needs funded testnet wallets. No network is labelled supported until this is done |
+| Ethereum, Base, Arbitrum One, OP Mainnet, Polygon PoS, BNB Chain, Avalanche C-Chain, TRON, Solana mainnet | **Planned**, seeded disabled | Same adapters, no mainnet testing, no audit; blocked by `ALLOW_MAINNET=false` |
 | Bitcoin | **Planned**, no adapter | The frontend shows it; the backend returns `UNSUPPORTED_NETWORK` |
 | WalletConnect | **Client-side concern** | The backend records connected apps reported by the client (`/security/apps`); `WALLETCONNECT_PROJECT_ID` belongs in the frontend once wagmi is added |
 
@@ -58,11 +65,25 @@ Run `npm run check:live` in `backend/` to repeat the live read-only check.
 10. **Track**: the monitor reads receipts and signature statuses. `CONFIRMED` only when confirmations ≥ the network's `required_confirmations` (Sepolia 3, Amoy 5, Solana = finalized); reverted → `FAILED` (fee spent, nothing transferred); not seen for 30 min, nonce replaced, or blockhash expired → `DROPPED`.
 11. **Events + history**: every step writes `transaction_events`; notifications at submit, confirm and fail.
 
+### TRON specifics
+
+- **Build:** locally from the latest block (`ref_block_bytes`/`ref_block_hash`), expiration = block time + 10 minutes (the intent lifetime). TRX uses `TransferContract`; TRC-20 uses `TriggerSmartContract` calling `transfer(address,uint256)` with `fee_limit` = simulated energy × energy price × 1.3. The encoded bytes are decoded again and compared with the request before they are returned.
+- **Fees:** bandwidth bytes × `getTransactionFee`, energy (from `triggerconstantcontract`) × `getEnergyFee`, after the account's free and staked resources; sending TRX to a never-used address adds the account-activation fee as an explicit extra. TRON has no fee priority: every speed is the same.
+- **Sign:** the client signs `txID` (sha256 of `raw_data_hex`), e.g. TronLink `signTransaction`. Submit the JSON transaction (`txID`, `raw_data_hex`, `signature[]`).
+- **Verify:** `raw_data_hex` must equal the prepared bytes exactly; the id is recomputed; exactly one 65-byte signature, recovering to the account.
+- **Broadcast:** the exact signed bytes via `/wallet/broadcasthex`. `DUP_TRANSACTION_ERROR` means already accepted.
+- **Track:** `gettransactioninfobyid`; confirmed at 19 blocks (solidified); past its expiration without inclusion it is `DROPPED`.
+- **Ownership proof:** TIP-191 `signMessageV2`. **QR:** the plain base58 address (no ratified TRON payment-URI standard).
+
+### Signed EVM transaction rules (all networks)
+
+Rejected as a mismatch: different chain id, recipient, value, call data or **nonce**; gas limit raised more than 50%; fee cap more than 2× the reviewed one; worst-case fee (gas × cap) more than 2× the reviewed one; any access list; transaction types other than legacy, EIP-2930 and EIP-1559 (**EIP-7702** set-code and EIP-4844 blob transactions are refused on both the signed and the wallet-broadcast path).
+
 ## Receive flow
 
 - Public addresses per account; QR payloads as EIP-681 (EVM) and Solana Pay URIs.
 - **PAYZEN-to-PAYZEN transfers**: when a verified outgoing transfer confirms and the destination belongs to another PAYZEN user, an `IN` transaction and a "Payment received" notification are created for them, from chain-confirmed data.
-- **External incoming transfers are not indexed yet.** Balance refresh shows the funds arriving, but individual incoming transactions from outside PAYZEN need an indexer (provider transfer APIs such as Alchemy/Helius webhooks, or a log scanner with cursors). This is the main gap for a complete activity feed.
+- **External incoming transfers** are found by the indexer (`INDEXER_ENABLED=true`): EVM Transfer logs and block bodies, TRON blocks and transaction-info logs, Solana signatures per address. Only registry assets (verified and custom tokens the user tracks) are recorded. A transfer shows as `pending` until the network's confirmation depth **and** a re-check that its block is still canonical; a replaced block marks it `dropped` (reason `REORGED`) and the range is rescanned. Failed transactions are recorded for audit and never shown as received.
 
 ## Payments
 
