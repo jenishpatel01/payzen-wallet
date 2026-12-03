@@ -1,14 +1,22 @@
 import { Controller, Delete, Get, Module, Param, ParseUUIDPipe, Patch, Post } from "@nestjs/common";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
 import { Client, CurrentUser, type AuthUser, type ClientInfo } from "../../common/http.js";
 import { ApiZBody, ZBody } from "../../common/zod.js";
 import { WalletsService } from "./wallets.service.js";
+import { presentAsset } from "../chains/chains.module.js";
+import { TokenRegistryService } from "../chains/token-registry.service.js";
 
 const Account = z.strictObject({
   family: z.enum(["EVM", "SOLANA", "TRON"]),
   address: z.string().trim().min(26).max(64),
   label: z.string().trim().max(60).optional(),
+});
+const CustomToken = z.strictObject({
+  accountId: z.uuid(),
+  networkId: z.string().trim().min(1).max(40),
+  contractAddress: z.string().trim().min(26).max(64),
 });
 const CreateWallet = z.strictObject({
   name: z.string().trim().min(1).max(60),
@@ -32,7 +40,10 @@ const uuid = new ParseUUIDPipe({ version: "4" });
 @ApiCookieAuth()
 @Controller("wallets")
 class WalletsController {
-  constructor(private readonly wallets: WalletsService) {}
+  constructor(
+    private readonly wallets: WalletsService,
+    private readonly tokens: TokenRegistryService,
+  ) {}
 
   @Get()
   list(@CurrentUser() user: AuthUser) {
@@ -94,6 +105,17 @@ class WalletsController {
   @ApiZBody(TrackAsset)
   track(@CurrentUser() user: AuthUser, @Param("id", uuid) id: string, @ZBody(TrackAsset) body: z.infer<typeof TrackAsset>) {
     return this.wallets.trackAsset(user.id, id, body);
+  }
+
+  @Post(":id/assets/custom")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ summary: "Track a custom token by contract address (metadata read from the chain; never verified)" })
+  @ApiZBody(CustomToken)
+  async trackCustom(@CurrentUser() user: AuthUser, @Param("id", uuid) id: string, @ZBody(CustomToken) body: z.infer<typeof CustomToken>) {
+    await this.wallets.ownedAccountInWallet(user.id, id, body.accountId);
+    const { asset, symbolCollision } = await this.tokens.addCustom(user.id, body.networkId, body.contractAddress);
+    const wallet = await this.wallets.trackAsset(user.id, id, { accountId: body.accountId, assetId: asset.id });
+    return { wallet, asset: presentAsset(asset), symbolCollision };
   }
 
   @Post(":id/balances/refresh")

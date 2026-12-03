@@ -203,6 +203,14 @@ export class WalletsService {
 
   // ── Assets & balances ────────────────────────────────────────────────────
 
+  /** Throws 404 unless the account belongs to this user's wallet. */
+  async ownedAccountInWallet(userId: string, walletId: string, accountId: string) {
+    const w = await this.owned(userId, walletId);
+    const acc = w.accounts.find((a) => a.id === accountId);
+    if (!acc) throw notFound("Wallet account");
+    return acc;
+  }
+
   async trackAsset(userId: string, walletId: string, input: { accountId: string; assetId: string }) {
     const w = await this.owned(userId, walletId);
     const acc = w.accounts.find((a) => a.id === input.accountId);
@@ -267,6 +275,8 @@ export class WalletsService {
           networkId: wa.asset.networkId,
           symbol: wa.asset.symbol,
           decimals: wa.asset.decimals,
+          verified: wa.asset.verified,
+          custom: wa.asset.isCustom,
           balance:
             wa.balanceBase === null
               ? null
