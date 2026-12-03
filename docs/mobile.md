@@ -18,7 +18,9 @@ mobile/src/
     receive.tsx  scan.tsx  tx/[id].tsx  payments.tsx  copilot.tsx  notifications.tsx  wallets.tsx  settings.tsx
     security/              index · approvals · devices · apps · backup
     onboarding/            create → backup → verify → biometrics → done · import · connect
-    account/               sign-in · sign-up · verify (6-digit) · forgot
+    account/               sign-in · sign-up · verify (6-digit) · forgot · reset (new password from the emailed link)
+    walletconnect/         index (connections) · proposal (connect review) · request (sign / send review)
+    wc.tsx                 deep link payzen://wc?uri=… (pairs, then the proposal screen decides)
   components/
     ui/                    design-system primitives
     wallet/                domain components
@@ -26,8 +28,12 @@ mobile/src/
   theme/                   tokens (color, type, space, radius, elevation, motion) + ThemeProvider
   data/                    view models, hooks (React Query), live adapter, preview fixtures
   lib/
-    api/                   client (cookies + CSRF + errors + timeouts), endpoints, types
-    wallet/                keyring (on-device keys), biometrics
+    api/                   client (bearer session + device key + errors + timeouts), session-store (Keychain/Keystore), endpoints, types
+    wallet/                keyring (on-device keys), biometrics, accounts (registers public addresses), review-intent
+    wallet/chains/         derive (EVM/Solana/TRON keys), evm · solana · tron (decode + check against the review + sign), intent
+    walletconnect/         policy (pure rules), client.native (Reown WalletKit), records, account
+    push.ts                Expo push registration and notification routing
+    links.ts               reset-link parsing
     format.ts              exact decimal-string money formatting
     qr.ts  recipient.ts  haptics.ts  storage.ts  polyfills.ts  logos.ts
   store/                   app prefs (persisted), session/onboarding/send drafts (memory only)
@@ -50,12 +56,16 @@ Every preview screen shows a persistent "PREVIEW · SAMPLE DATA · NOTHING CAN B
 
 ## Security model (mobile)
 
+- **Chains:** one phrase gives an EVM account (m/44'/60'/0'/0/0, used on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Smart Chain and Avalanche), a Solana account (m/44'/501'/0'/0', SLIP-0010 ed25519) and a TRON account (m/44'/195'/0'/0/0). All three public addresses are registered when a wallet is created or imported; older EVM-only wallets get an "Add Solana and TRON" action. Bitcoin isn't supported (no backend adapter).
+- **Before signing:** the phone decodes the transaction the server prepared (EVM fields, the TRON protobuf `raw_data_hex`, the Solana message bytes) and checks recipient, amount, token, chain and fee limit against the review and the user's own input. A mismatch refuses to sign, before Face ID is even asked. The backend then verifies the signed payload against the same intent. `backend/test/unit/mobile-signer-contract.test.ts` runs this phone code against the backend's real verification.
 - **Keys:** the 12-word BIP-39 phrase is generated on the device (expo-crypto CSPRNG → viem/@scure), stored only in iOS Keychain / Android Keystore with `WHEN_UNLOCKED_THIS_DEVICE_ONLY` (never in backups), and bound to biometrics in dev/store builds (`requireAuthentication`). Expo Go can't bind keychain items, so there an app-level LocalAuthentication check gates reads.
 - **Signing:** each signature asks the OS to verify the user. The phrase is read, used for one signature, and dropped. The app checks that the unsigned transaction's `from` is the device's account before signing, and the backend verifies the signed payload against the reviewed intent before broadcasting.
 - **Never leaves the device:** recovery phrase, private keys. Only public addresses and signed transactions are sent.
 - **Screens with the phrase:** screenshots blocked (`expo-screen-capture`); the phrase hides when the app goes to the background; it starts blurred and is revealed on tap; the import field clears the clipboard after paste.
 - **App lock:** optional biometric lock on launch and after 60 s in the background.
-- **Session:** the backend's HttpOnly session cookie is held by the OS cookie store; the CSRF token is kept in memory and re-read from `/auth/session`. A 401 `SESSION_EXPIRED` clears caches and routes to sign-in.
+- **Session:** the session token is issued to the app in the response body and kept only in Keychain/Keystore; it's sent as a bearer token with the app's random device key. No cookies. Logout removes it from the phone even offline; a 401 `SESSION_EXPIRED` removes it, clears caches and routes to sign-in; day-old tokens are rotated on launch.
+- **App switcher:** a cover hides the app whenever it's not active (iOS app-switcher snapshot). Android takes its recents snapshot itself; screens with a recovery phrase use FLAG_SECURE.
+- **Vault presence:** a separate non-secret marker says whether a wallet's keys are on the phone, so checking never reads the phrase. "Remove from this phone" deletes both after device confirmation.
 - **No secrets in the bundle:** the only config is the public API origin. Provider keys stay on the server.
 - **No sensitive logging:** ESLint forbids `console.log`; no analytics SDK is included.
 - **No silent transactions:** every send, revoke or scheduled payment goes through review plus device confirmation. Recurring payments only create "awaiting approval" reminders.
@@ -96,37 +106,41 @@ The app uses the existing PAYZEN backend unchanged: no duplicate backend, no sec
 
 | Feature | Endpoints |
 | --- | --- |
-| Auth | `GET /auth/session`, `POST /auth/register`, `/auth/verify-email`, `/auth/verify-email/resend`, `/auth/login`, `/auth/login/verify`, `/auth/forgot-password`, `/auth/logout` |
+| Auth | `GET /auth/session`, `POST /auth/register`, `/auth/verify-email`, `/auth/verify-email/resend`, `/auth/login`, `/auth/login/verify`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/refresh`, `/auth/logout` (all with `X-PAYZEN-Client: mobile`) |
 | Profile / settings | `GET /users/me`, `PATCH /users/me/settings`, `PUT /users/me/username` |
 | Networks / assets | `GET /networks`, `GET /assets` |
-| Wallets | `GET /wallets`, `POST /wallets` (public address only), `PATCH /wallets/:id`, `POST /wallets/:id/balances/refresh` |
+| Wallets | `GET /wallets`, `POST /wallets` (EVM + Solana + TRON public addresses), `POST /wallets/:id/accounts`, `PATCH /wallets/:id`, `POST /wallets/:id/balances/refresh` |
 | Portfolio | `GET /portfolio/summary`, `GET /portfolio/history` |
-| Transactions | `GET /transactions`, `GET /transactions/:id`, `POST /transactions/prepare`, `POST /transactions/submit` (Idempotency-Key) |
+| Transactions | `GET /transactions`, `GET /transactions/:id`, `POST /transactions/prepare`, `POST /transactions/prepare-call` (WalletConnect), `POST /transactions/submit` (Idempotency-Key) |
 | Payments | `GET /payments/resolve/:username`, `GET/POST /payments/requests`, `POST /payments/requests/:id/decline`, `GET /payments/links`, `GET /payments/recipients`, `GET/DELETE /payments/recurring` |
-| Swaps | `POST /swaps/quote` |
+| Swaps | `POST /swaps/quote`, `POST /swaps/execute` |
 | Copilot | `POST /copilot/analyze` |
-| Security | `GET /security/overview`, `/security/approvals`, `POST /security/approvals/:id/revoke`, `GET/DELETE /security/devices`, `GET/DELETE /security/apps` |
-| Notifications | `GET /notifications`, `POST /notifications/read-all` |
+| Security | `GET /security/overview`, `/security/approvals`, `POST /security/approvals/:id/revoke`, `GET/DELETE /security/devices`, `GET/POST/DELETE /security/apps` |
+| Notifications | `GET /notifications`, `POST /notifications/read-all`, `POST/DELETE /notifications/push-tokens` |
 
 Client behaviour: typed responses, one error type (`ApiError` with code/status/requestId), 20 s timeouts, request cancellation (React Query `AbortSignal`), cursor pagination, retries only for non-4xx errors, refetch on app foreground, a central session-expiry handler, and Idempotency-Keys reused across retries of the same submission.
 
-**Not integrated (backend or provider missing):** live price history per asset (no endpoint), financial insights (no service; live mode shows none), push notifications (needs APNs/FCM credentials + backend fan-out), WalletConnect (needs a project id + Reown SDK), Solana signing on mobile (`@solana/kit` needs WebCrypto Ed25519, not available in Hermes yet), swap execution (providers only route on mainnet, which is disabled), fiat on-ramp ("Buy" is intentionally absent).
+Offline: NetInfo drives React Query's online state, so queries pause instead of failing and a banner says the app is offline. Submissions are never retried automatically; a manual retry reuses the same Idempotency-Key, so a transaction can't be sent twice.
+
+**Not integrated:** live price history per asset (no endpoint), financial insights (no service; live mode shows none), token approvals for swaps (no backend endpoint yet; swaps of native assets and already-approved tokens work), fiat on-ramp ("Buy" is intentionally absent). Solana signing now uses `@noble/curves` ed25519 (pure JS), which works on Hermes.
 
 ## Dependencies
 
 Expo modules (installed with `npx expo install`, SDK-matched): expo-router, expo-secure-store, expo-local-authentication, expo-camera, expo-haptics, expo-clipboard, expo-sharing, expo-font, expo-splash-screen, expo-crypto, expo-notifications, expo-linear-gradient, expo-blur, expo-screen-capture, expo-constants, expo-linking, expo-status-bar, expo-system-ui, react-native-reanimated 4 + react-native-worklets, react-native-gesture-handler 3, react-native-safe-area-context, react-native-screens, react-native-svg, react-native-web.
 
-Others: `viem` (EVM keys + signing, also used by the backend), `@scure/bip39` (audited mnemonic validation), `@tanstack/react-query` (fetching/caching/cancellation), `zustand` (state), `react-native-qrcode-svg`, `lucide-react-native` (icons), `@expo-google-fonts/manrope`, `@expo-google-fonts/geist-mono`. Dev: jest-expo, eslint-config-expo, @testing-library/react-native.
+Others: `viem` (EVM keys + signing, also used by the backend), `@scure/bip39` (audited mnemonic validation), `@scure/bip32`, `@noble/curves`, `@noble/hashes`, `@scure/base` (pinned; key derivation, ed25519/secp256k1 signing, base58), `@reown/walletkit` + `@walletconnect/core`/`utils`/`react-native-compat` (WalletConnect), `@react-native-community/netinfo`, `@react-native-async-storage/async-storage` + `react-native-get-random-values` + `expo-application` (WalletConnect requirements), `@tanstack/react-query` (fetching/caching/cancellation), `zustand` (state), `react-native-qrcode-svg`, `lucide-react-native` (icons), `@expo-google-fonts/manrope`, `@expo-google-fonts/geist-mono`. Dev: jest-expo, eslint-config-expo, @testing-library/react-native.
 
-Deliberately not added: `@gorhom/bottom-sheet` (a ~100-line Reanimated + Gesture Handler sheet covers the need), an analytics SDK, WalletConnect (needs credentials and a security review).
+Deliberately not added: `@gorhom/bottom-sheet` (a ~100-line Reanimated + Gesture Handler sheet covers the need), an analytics SDK.
 
 ## Environment
 
 | Variable | Where | Notes |
 | --- | --- | --- |
 | `EXPO_PUBLIC_API_URL` | `mobile/.env` or `eas.json` build profiles | Public backend origin. Empty = preview-only build. Must be https in production. |
+| `EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID` | same | Reown (WalletConnect Cloud) project id: a public client id, 32 hex chars. Empty = WalletConnect shown as unavailable. |
+| `extra.eas.projectId` | `app.json` (set by `eas init`) | Needed for Expo push tokens. Push delivery also needs APNs (iOS) and FCM (Android) credentials uploaded to that Expo project, and `PUSH_PROVIDER=expo` on the backend. |
 
-Backend for device testing: run the API, then set `CORS_ORIGINS` to include the Expo web origin (QA only) and `COOKIE_SECURE=false` only for plain-http LAN testing.
+Backend for device testing: run the API and point `EXPO_PUBLIC_API_URL` at it (`http://10.0.2.2:4000` from the Android emulator, the computer's LAN IP from a phone). The app uses bearer sessions, so `COOKIE_SECURE` and CORS don't matter for it; plain http is for local testing only.
 
 ## Run
 
@@ -167,7 +181,7 @@ Recorded in [mobile-qa.md](mobile-qa.md).
 
 1. **Device testing:** no iOS simulator or Android emulator image was available on the development machine. The app was validated with production native bundle exports, unit tests, and visual QA through Expo's web target at phone sizes. It still needs testing on real iPhones and Android phones (Face ID / fingerprint, keychain binding, camera, haptics, safe areas, keyboard).
 2. **Real testnet send:** needs a funded testnet wallet on a device; the full prepare → sign → submit path is implemented but hasn't been run end to end on a phone.
-3. WalletConnect, hardware wallets, Solana signing, push notifications, per-asset price history, insights service, swap execution (mainnet), fiat on-ramp: see "Not integrated".
+3. Hardware wallets, per-asset price history, insights service, swap token approvals, fiat on-ramp: see "Not integrated". WalletConnect and push need their external credentials (see Environment). Phase 3 status per feature: [mobile-phase3.md](mobile-phase3.md).
 4. Security review of the mobile keyring and signing UX, plus jailbreak/root detection policy, certificate pinning decision, and an app-store privacy manifest.
 5. Accessibility pass with VoiceOver/TalkBack on devices (labels, roles and 44-pt targets are in place; it hasn't been verified with real screen readers).
 6. Localization (strings are English-only, inline).
