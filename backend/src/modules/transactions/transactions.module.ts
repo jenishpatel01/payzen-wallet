@@ -23,6 +23,15 @@ const PrepareBody = z.strictObject({
   paymentRequestId: z.uuid().optional(),
   recurringExecutionId: z.uuid().optional(),
 });
+const PrepareCallBody = z.strictObject({
+  accountId: z.uuid(),
+  networkId: z.string().max(40),
+  to: z.string().trim().min(2).max(64),
+  data: z.string().regex(/^0x([0-9a-fA-F]{2})*$/, "must be 0x-prefixed hex").max(131_074),
+  valueBase: z.string().regex(/^\d{1,78}$/, "must be an integer in base units").default("0"),
+  feeSpeed: z.enum(["slow", "standard", "fast"]).default("standard"),
+  origin: z.string().trim().max(200).optional(),
+});
 const SubmitBody = z.strictObject({
   intentId: z.uuid(),
   signedTransaction: z.string().min(10).max(262_144).optional(),
@@ -67,6 +76,18 @@ class TransactionsController {
     await this.txs.get(user.id, id);
     await this.monitor.checkOne(id);
     return this.txs.get(user.id, id);
+  }
+
+  @Post("prepare-call")
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "Price and analyse a connected app's contract call (EVM); returns an UNSIGNED transaction",
+    description: "Used for WalletConnect eth_sendTransaction. Same intent, verification and broadcast rules as transfers; mainnet stays blocked.",
+  })
+  @ApiZBody(PrepareCallBody)
+  prepareCall(@CurrentUser() user: AuthUser, @ZBody(PrepareCallBody) body: z.infer<typeof PrepareCallBody>, @Client() client: ClientInfo) {
+    return this.txs.prepareCall(user.id, body, client);
   }
 
   @Post("prepare")

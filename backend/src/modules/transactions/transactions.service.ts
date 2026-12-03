@@ -32,6 +32,20 @@ export interface PrepareInput {
   recurringExecutionId?: string;
 }
 
+/** A contract call requested by a connected app (WalletConnect `eth_sendTransaction`). EVM only. */
+export interface PrepareCallInput {
+  accountId: string;
+  networkId: string;
+  to: string;
+  /** 0x-prefixed calldata ("0x" for a plain value transfer) */
+  data: string;
+  /** Native value in base units (wei) */
+  valueBase: string;
+  feeSpeed: FeeSpeed;
+  /** The requesting app's origin, recorded for the audit log and shown in history */
+  origin?: string;
+}
+
 export interface SubmitInput {
   intentId: string;
   /** Signed payload: 0x-hex (EVM) or base64 wire transaction (Solana) */
@@ -200,6 +214,75 @@ export class TransactionsService {
     };
   }
 
+  /**
+   * Prepares a dApp's contract call through the same pipeline as transfers:
+   * priced from live chain data, simulated by gas estimation, analysed by the
+   * Copilot, stored as a short-lived intent, and later verified field-for-field
+   * against what the user signed.
+   */
+  async prepareCall(userId: string, input: PrepareCallInput, client: ClientInfo) {
+    const account = await this.wallets.ownedAccount(userId, input.accountId);
+    if (account.wallet.kind === "WATCH_ONLY") throw unprocessable(ErrorCode.FORBIDDEN, "Watch-only wallets can't send");
+    const network = await this.chains.transactableNetwork(input.networkId);
+    if (network.family !== "EVM" || account.family !== "EVM") throw unprocessable(ErrorCode.UNSUPPORTED_NETWORK, "Contract calls are supported on EVM networks only");
+    const to = this.chains.normaliseAddress(network.family, input.to, "contract address");
+    const value = BigInt(input.valueBase);
+    const native = await this.chains.nativeAsset(network.id);
+    const adapter = this.chains.adapter("EVM");
+    const net = toNetworkRef(network);
+    let prepared: PreparedTx;
+    let nativeBal: bigint;
+    try {
+      nativeBal = (await adapter.getBalance(net, toAssetRef(native), account.address)).value;
+      prepared = await adapter.prepareCall!(net, { from: account.address, to, data: input.data as `0x${string}`, value, speed: input.feeSpeed });
+    } catch (err) {
+      const name = (err as { name?: string }).name ?? "";
+      if (/EstimateGas|ExecutionReverted|ContractFunctionExecution/.test(name))
+        throw unprocessable(ErrorCode.INSUFFICIENT_FEE_BALANCE, "The network couldn't simulate this call: it would fail or you lack the funds for it.");
+      ChainsService.mapError(err);
+    }
+    const need = prepared.chosen.maxFeeBase + value;
+    if (nativeBal < need)
+      throw unprocessable(ErrorCode.INSUFFICIENT_FEE_BALANCE, `Not enough ${native.symbol} to cover the value and the maximum network fee`, {
+        required: fromBaseUnits(need, native.decimals),
+        available: fromBaseUnits(nativeBal, native.decimals),
+      });
+    const analysis = await this.copilot.analyze({ userId, network, from: account.address, to, value, data: input.data, feeBase: prepared.chosen.expectedFeeBase });
+    const expiresAt = new Date(Date.now() + INTENT_TTL_MS.EVM);
+    const intent = await this.prisma.transactionIntent.create({
+      data: {
+        userId,
+        accountId: account.id,
+        networkId: network.id,
+        assetId: native.id,
+        kind: "CONTRACT_CALL",
+        toAddress: to,
+        amountBase: value.toString(),
+        unsignedTx: prepared.unsignedTx as Prisma.InputJsonValue,
+        feeEstimate: { method: prepared.fee.method, chosen: input.feeSpeed, origin: input.origin ?? null } as Prisma.InputJsonValue,
+        analysis: analysis as unknown as Prisma.InputJsonValue,
+        expiresAt,
+      },
+    });
+    await this.audit.record({ actorUserId: userId, action: "tx.prepare_call", targetType: "intent", targetId: intent.id, metadata: { networkId: network.id, origin: input.origin ?? null }, client });
+    const fmt = (b: bigint) => fromBaseUnits(b, native.decimals);
+    return {
+      intentId: intent.id,
+      expiresAt,
+      review: {
+        network: { id: network.id, name: network.name, isTestnet: network.isTestnet },
+        from: displayAddress("EVM", account.address),
+        to: displayAddress("EVM", to),
+        value: { base: value.toString(), formatted: fmt(value), symbol: native.symbol },
+        data: { selector: input.data.length >= 10 ? input.data.slice(0, 10) : null, bytes: Math.max(0, (input.data.length - 2) / 2) },
+        fee: { estimate: true, symbol: native.symbol, method: prepared.fee.method, expected: fmt(prepared.chosen.expectedFeeBase), max: fmt(prepared.chosen.maxFeeBase) },
+        origin: input.origin ?? null,
+      },
+      unsignedTransaction: { family: "evm", ...prepared.unsignedTx },
+      analysis,
+    };
+  }
+
   private async resolveLink(userId: string, input: PrepareInput) {
     if (input.paymentRequestId && input.recurringExecutionId) throw unprocessable(ErrorCode.VALIDATION_FAILED, "Use either a payment request or a recurring payment");
     if (input.paymentRequestId) {
@@ -305,7 +388,7 @@ export class TransactionsService {
           signedPayload: input.signedTransaction ?? null,
           intentVerified,
           note,
-          category: intent.kind === "SWAP" ? "DeFi" : intent.paymentRequestId ? "Payments" : "Transfers",
+          category: intent.kind === "SWAP" ? "DeFi" : intent.kind === "CONTRACT_CALL" ? "Apps" : intent.paymentRequestId ? "Payments" : "Transfers",
           paymentRequestId: intent.paymentRequestId,
           events: { create: { type: "SUBMITTED", data: { mode: input.signedTransaction ? "signed_payload" : "wallet_broadcast", notes } } },
         },
