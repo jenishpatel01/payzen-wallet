@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { ArrowDownUp, ChevronDown, Settings2 } from "lucide-react-native";
-import { ApiError } from "@/lib/api/client";
-import { swaps } from "@/lib/api/endpoints";
-import type { SwapQuoteDto } from "@/lib/api/types";
+import { ApiError, idempotencyKey } from "@/lib/api/client";
+import { chain, swaps, txs } from "@/lib/api/endpoints";
+import type { SwapExecution, SwapQuoteDto } from "@/lib/api/types";
+import { toBaseUnits } from "@/lib/wallet/chains/bytes";
+import { IntentMismatchError, KeyringError, keyringSupported, signEvmSwap } from "@/lib/wallet/keyring";
+import { useSend } from "@/store/session";
+import { mapTx } from "@/data/live";
 import { cmpDecimal, isValidAmountInput, token } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { useApp } from "@/store/app";
 import { fonts, radius, space, useTheme } from "@/theme";
 import { Button, Notice, PressScale, Screen, Segmented, Sheet, Skeleton, Txt } from "@/components/ui";
-import { AssetIcon, AssetSelectorSheet, TransactionSummary } from "@/components/wallet";
-import { useOverview } from "@/data/hooks";
+import { AssetIcon, AssetSelectorSheet, CopilotPanel, TransactionSummary } from "@/components/wallet";
+import { useNetworks, useOverview } from "@/data/hooks";
 import type { Holding } from "@/data/types";
 
 const SLIPPAGE = [
@@ -26,7 +30,17 @@ function quoteProblem(e: unknown) {
   if (e.code === "MAINNET_DISABLED") return "Swap providers only route on mainnet, which is disabled in this build. Testnets have no swap liquidity.";
   if (e.code === "UNSUPPORTED_NETWORK") return e.message;
   if (e.code === "PROVIDER_UNAVAILABLE") return e.message;
+  if (e.code === "QUOTE_EXPIRED") return "This quote expired. Get a new one.";
+  if (e.code === "CONFLICT" && (e.details as { approvalAddress?: string } | undefined)?.approvalAddress)
+    return "This token needs a spending approval for the swap contract first. Approvals for swaps aren't available in the app yet, so nothing was sent.";
   return e.message;
+}
+
+/** Native amount in wei → "0.0123" (display only). */
+function formatUnits(v: bigint, decimals = 18) {
+  const s = v.toString().padStart(decimals + 1, "0");
+  const frac = s.slice(-decimals).replace(/0+$/, "");
+  return `${s.slice(0, -decimals)}${frac ? `.${frac.slice(0, 8)}` : ""}`;
 }
 
 /** Swap: real quotes from the integrated provider only. Rates are never estimated locally. */
@@ -46,6 +60,11 @@ export default function Swap() {
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [exec, setExec] = useState<SwapExecution | null>(null);
+  const [execBusy, setExecBusy] = useState<"prepare" | "sign" | null>(null);
+  const [execError, setExecError] = useState<string | null>(null);
+  const patchSend = useSend((s) => s.patch);
+  const networks = useNetworks();
 
   // Defaults are derived (asset opened from, else the largest holding), until the user picks.
   const from = fromPick ?? holdings.find((h) => h.key === params.from) ?? holdings[0] ?? null;
@@ -82,6 +101,47 @@ export default function Swap() {
       setLoading(false);
     }
   };
+  /** Builds the unsigned swap on the server (Copilot-analysed), for review in the sheet. */
+  const prepareSwap = async () => {
+    if (!quote) return;
+    setExecBusy("prepare");
+    setProblem(null);
+    try {
+      setExec(await swaps.execute(quote.quoteId));
+    } catch (e) {
+      setProblem(quoteProblem(e));
+      haptic.warning();
+    } finally {
+      setExecBusy(null);
+    }
+  };
+
+  /** Checks the transaction against the quote on the phone, asks for Face ID / fingerprint, signs, submits. */
+  const signSwap = async () => {
+    if (!exec || !quote || !from?.assetId) return;
+    setExecBusy("sign");
+    setExecError(null);
+    try {
+      const net = (await chain.networks()).find((n) => n.id === from.networkId);
+      const assets = await chain.assets(from.networkId);
+      const asset = assets.find((a) => a.id === from.assetId);
+      if (!net || !asset) throw new IntentMismatchError("the network or asset details couldn't be loaded");
+      const value = asset.kind === "native" ? toBaseUnits(amount, asset.decimals) : 0n;
+      const signed = await signEvmSwap(from.walletId, exec.unsignedTransaction, { from: String(exec.unsignedTransaction.from), chainId: net.chainId, value, router: quote.approvalAddress ?? null });
+      const tx = await txs.submit({ intentId: exec.intentId, signedTransaction: signed }, idempotencyKey());
+      haptic.success();
+      patchSend({ submitted: mapTx(tx) });
+      setExec(null);
+      setQuote(null);
+      router.push({ pathname: "/send/status", params: { id: tx.id } });
+    } catch (e) {
+      setExecError(e instanceof IntentMismatchError ? e.message : e instanceof KeyringError ? (e.code === "AUTH_CANCELLED" ? "Cancelled. Nothing was signed." : e.message) : e instanceof ApiError ? e.message : "Couldn't complete the swap. Nothing was sent.");
+      haptic.error();
+    } finally {
+      setExecBusy(null);
+    }
+  };
+
   const flip = () => {
     haptic.tap();
     setFrom(to);
@@ -141,13 +201,38 @@ export default function Swap() {
         ) : null}
         <Button
           label={quote && !expired ? "Review swap" : expired ? "Refresh quote" : "Get quote"}
-          onPress={quote && !expired ? () => setProblem("Executing a swap requires mainnet routing, which is disabled in this build. The quote above is real.") : getQuote}
-          disabled={!canQuote}
-          loading={loading}
+          onPress={quote && !expired ? prepareSwap : getQuote}
+          disabled={!canQuote || (!!quote && !expired && !keyringSupported)}
+          loading={loading || execBusy === "prepare"}
         />
       </View>
 
       <AssetSelectorSheet visible={picker !== null} onClose={() => setPicker(null)} holdings={holdings} selectedKey={(picker === "from" ? from : to)?.key} onSelect={(h) => (picker === "from" ? setFrom(h) : setTo(h))} title={picker === "from" ? "Pay with" : "Receive"} />
+      <Sheet visible={!!exec} onClose={() => !execBusy && setExec(null)} locked={!!execBusy} title="Review swap" subtitle="Checked on this phone against the quote before you sign.">
+        {exec && quote ? (
+          <View style={{ gap: space.md }}>
+            <TransactionSummary
+              rows={[
+                { label: "You pay", value: token(quote.from.amount, quote.from.symbol) },
+                { label: "Minimum received", value: token(quote.to.minimumAmount, quote.to.symbol), sub: `Slippage ${quote.slippageBps / 100}%` },
+                { label: "Network", value: from?.networkName ?? quote.from.networkId },
+                { label: "Max network fee", value: `${formatUnits(BigInt(String(exec.unsignedTransaction.gas ?? 0)) * BigInt(String(exec.unsignedTransaction.maxFeePerGas ?? exec.unsignedTransaction.gasPrice ?? 0)))} ${networks.data?.find((n) => n.id === from?.networkId)?.nativeSymbol ?? ""}`.trim(), sub: "Gas limit × max fee per gas" },
+              ]}
+            />
+            <View style={{ gap: 2 }}>
+              <Txt v="caption" c="textSecondary">
+                Swap contract ({quote.provider}{quote.tool ? ` via ${quote.tool}` : ""})
+              </Txt>
+              <Txt v="monoSmall" selectable>
+                {String(exec.unsignedTransaction.to)}
+              </Txt>
+            </View>
+            <CopilotPanel a={exec.analysis} />
+            {execError ? <Notice tone="danger">{execError}</Notice> : null}
+            <Button label="Confirm and sign" onPress={signSwap} loading={execBusy === "sign"} accessibilityHint="Asks for Face ID, fingerprint or passcode, then signs on this phone" />
+          </View>
+        ) : null}
+      </Sheet>
       <Sheet visible={settings} onClose={() => setSettings(false)} title="Slippage tolerance" subtitle="The most the price may move against you before the swap is cancelled.">
         <Segmented options={SLIPPAGE} value={slip} onChange={setSlip} label="Slippage" />
         <Txt v="caption" c="textTertiary" style={{ marginTop: space.md }}>
