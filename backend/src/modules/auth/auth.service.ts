@@ -26,7 +26,7 @@ const invalidCredentials = () =>
 export const normaliseEmail = (email: string) => email.trim().toLowerCase();
 
 export type LoginResult =
-  | { status: "AUTHENTICATED"; user: { id: string; email: string } }
+  | { status: "AUTHENTICATED"; user: { id: string; email: string }; session?: { token: string; expiresAt: Date } }
   | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: Date };
 
 @Injectable()
@@ -112,7 +112,7 @@ export class AuthService {
     // Proving the inbox on this device also counts as the new-device check.
     const { device } = await this.sessions.resolveDevice(user.id, this.sessions.deviceKey(req, res), client);
     await this.prisma.device.update({ where: { id: device.id }, data: { trustedAt: device.trustedAt ?? new Date() } });
-    return this.startSession(user.id, user.email, device.id, res, client);
+    return this.startSession(user.id, user.email, device.id, req, res, client);
   }
 
   // ── Login ────────────────────────────────────────────────────────────────
@@ -169,8 +169,7 @@ export class AuthService {
       return { status: "OTP_REQUIRED", challengeId: challenge.id, expiresAt: challenge.expiresAt };
     }
 
-    await this.startSession(user.id, user.email, device.id, res, client);
-    return { status: "AUTHENTICATED", user: { id: user.id, email: user.email } };
+    return this.startSession(user.id, user.email, device.id, req, res, client);
   }
 
   async verifyLoginOtp(input: { challengeId: string; code: string }, req: Request, res: Response, client: ClientInfo) {
@@ -195,8 +194,7 @@ export class AuthService {
       title: "New sign-in",
       body: `Your account was signed in on ${device.name}. If this wasn't you, change your password and remove the device.`,
     });
-    await this.startSession(pending.userId, pending.user.email, device.id, res, client);
-    return { status: "AUTHENTICATED" as const, user: { id: pending.userId, email: pending.user.email } };
+    return this.startSession(pending.userId, pending.user.email, device.id, req, res, client);
   }
 
   private async recordFailedLogin(userId: string, email: string, count: number, client: ClientInfo) {
@@ -222,13 +220,13 @@ export class AuthService {
     }
   }
 
-  private async startSession(userId: string, email: string, deviceId: string, res: Response, client: ClientInfo) {
+  private async startSession(userId: string, email: string, deviceId: string, req: Request, res: Response, client: ClientInfo) {
     const { token, session } = await this.sessions.create(userId, deviceId, client);
-    this.sessions.writeCookies(res, token, session.id, session.expiresAt);
+    const issued = this.sessions.issue(req, res, token, session.id, session.expiresAt);
     await this.prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
     await this.securityEvents.record(userId, "LOGIN_SUCCESS", { client });
     await this.audit.record({ actorUserId: userId, action: "auth.session.create", targetType: "session", targetId: session.id, client });
-    return { status: "AUTHENTICATED" as const, user: { id: userId, email } };
+    return { status: "AUTHENTICATED" as const, user: { id: userId, email }, ...(issued ? { session: issued } : {}) };
   }
 
   // ── Session lifecycle ────────────────────────────────────────────────────
@@ -246,15 +244,15 @@ export class AuthService {
   }
 
   /** Rotates the session token (call after privilege changes or periodically). */
-  async refresh(user: AuthUser, res: Response, client: ClientInfo) {
+  async refresh(user: AuthUser, req: Request, res: Response, client: ClientInfo) {
     const current = await this.prisma.userSession.findUnique({ where: { id: user.sessionId } });
     if (!current) throw unauthenticated();
     const { token, session } = await this.sessions.create(user.id, current.deviceId, client);
     // The new session keeps the original absolute expiry: rotation can't extend a session forever.
     await this.prisma.userSession.update({ where: { id: session.id }, data: { expiresAt: current.expiresAt } });
     await this.sessions.revoke(current.id, "rotated");
-    this.sessions.writeCookies(res, token, session.id, current.expiresAt);
-    return { rotated: true, expiresAt: current.expiresAt };
+    const issued = this.sessions.issue(req, res, token, session.id, current.expiresAt);
+    return { rotated: true, expiresAt: current.expiresAt, ...(issued ? { session: issued } : {}) };
   }
 
   // ── Passwords ────────────────────────────────────────────────────────────

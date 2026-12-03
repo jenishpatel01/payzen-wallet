@@ -19,6 +19,8 @@ export interface AuthUser {
   role: UserRole;
   sessionId: string;
   deviceId: string | null;
+  /** How the request proved the session: browser cookie, or bearer token from the native app. */
+  authMethod?: "cookie" | "bearer";
 }
 
 export type AppRequest = Request & { user?: AuthUser; id?: string | number };

@@ -95,8 +95,8 @@ export class AuthController {
   @HttpCode(200)
   @ApiCookieAuth()
   @ApiOperation({ summary: "Rotate the session token (absolute expiry is preserved)" })
-  refresh(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response, @Client() client: ClientInfo) {
-    return this.auth.refresh(user, res, client);
+  refresh(@CurrentUser() user: AuthUser, @Req() req: Request, @Res({ passthrough: true }) res: Response, @Client() client: ClientInfo) {
+    return this.auth.refresh(user, req, res, client);
   }
 
   @Public()

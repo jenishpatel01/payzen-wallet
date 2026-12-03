@@ -1,8 +1,8 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { HttpStatus, Inject, Injectable } from "@nestjs/common";
 import type { Request, Response, CookieOptions } from "express";
 import { ENV, type Env } from "../../config/env.js";
 import { hmac, randomToken, sha256 } from "../../common/crypto.js";
-import { ErrorCode, unauthenticated } from "../../common/errors.js";
+import { AppError, ErrorCode, unauthenticated } from "../../common/errors.js";
 import type { AuthUser, ClientInfo } from "../../common/http.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { DevicePlatform } from "../../generated/prisma/enums.js";
@@ -14,6 +14,27 @@ export function cookieNames(env: Env) {
 }
 
 const LAST_SEEN_WRITE_INTERVAL_MS = 60_000;
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const DEVICE_KEY_RE = /^[A-Za-z0-9_-]{32}$/;
+
+/**
+ * The native app opts in with `X-PAYZEN-Client: mobile`. It then receives the
+ * session token in the response body (kept in iOS Keychain / Android Keystore)
+ * and sends it as `Authorization: Bearer`, plus its own random device key in
+ * `X-Device-Key`. No cookies are set for it: OS cookie jars are plain files the
+ * app can't reliably wipe.
+ */
+export function isNativeClient(req: Request) {
+  const v = req.headers["x-payzen-client"];
+  return typeof v === "string" && v.toLowerCase() === "mobile";
+}
+
+function bearerToken(req: Request): string | null {
+  const h = req.headers.authorization;
+  if (typeof h !== "string") return null;
+  const m = /^Bearer\s+(\S+)$/i.exec(h);
+  return m ? m[1]! : "";
+}
 
 /**
  * Opaque, server-side sessions.
@@ -60,6 +81,16 @@ export class SessionService {
     return { token, session };
   }
 
+  /**
+   * Hands a new session to the client: cookies for browsers, the token in the
+   * response body for the native app (returned here, never logged).
+   */
+  issue(req: Request, res: Response, token: string, sessionId: string, expiresAt: Date): { token: string; expiresAt: Date } | null {
+    if (isNativeClient(req)) return { token, expiresAt };
+    this.writeCookies(res, token, sessionId, expiresAt);
+    return null;
+  }
+
   writeCookies(res: Response, token: string, sessionId: string, expiresAt: Date) {
     res.cookie(this.cookies.session, token, { ...this.baseCookie(), httpOnly: true, expires: expiresAt });
     res.cookie(this.cookies.csrf, this.csrfFor(sessionId), { ...this.baseCookie(), httpOnly: false, expires: expiresAt });
@@ -72,9 +103,15 @@ export class SessionService {
 
   /** Resolves the session cookie to an authenticated principal, or null. Throws on expired/revoked. */
   async authenticate(req: Request): Promise<AuthUser | null> {
-    const token = (req.cookies as Record<string, string> | undefined)?.[this.cookies.session];
-    if (!token) return null;
-    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw unauthenticated();
+    // A bearer token wins over any cookie: it can't be sent ambiently, so CSRF doesn't apply to it.
+    const bearer = bearerToken(req);
+    const authMethod = bearer !== null ? ("bearer" as const) : ("cookie" as const);
+    const token = bearer ?? (req.cookies as Record<string, string> | undefined)?.[this.cookies.session];
+    if (!token) {
+      if (bearer === "") throw unauthenticated();
+      return null;
+    }
+    if (!TOKEN_RE.test(token)) throw unauthenticated();
     const session = await this.prisma.userSession.findUnique({
       where: { tokenHash: sha256(token) },
       include: { user: { select: { id: true, email: true, role: true, status: true } } },
@@ -92,7 +129,7 @@ export class SessionService {
       await this.prisma.userSession.update({ where: { id: session.id }, data: { lastSeenAt: now, idleExpiresAt: idle } });
       if (session.deviceId) await this.prisma.device.update({ where: { id: session.deviceId }, data: { lastSeenAt: now } }).catch(() => undefined);
     }
-    return { id: session.user.id, email: session.user.email, role: session.user.role, sessionId: session.id, deviceId: session.deviceId };
+    return { id: session.user.id, email: session.user.email, role: session.user.role, sessionId: session.id, deviceId: session.deviceId, authMethod };
   }
 
   async revoke(sessionId: string, reason: string) {
@@ -109,8 +146,17 @@ export class SessionService {
 
   // ── Devices ──────────────────────────────────────────────────────────────
 
-  /** Reads (or mints) the long-lived random device cookie. Only its hash is stored. */
+  /**
+   * Reads (or mints) the long-lived random device cookie. Only its hash is stored.
+   * The native app generates its own key, keeps it in secure storage and sends it in `X-Device-Key`.
+   */
   deviceKey(req: Request, res: Response): string {
+    if (isNativeClient(req)) {
+      const key = req.headers["x-device-key"];
+      if (typeof key !== "string" || !DEVICE_KEY_RE.test(key))
+        throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.VALIDATION_FAILED, "The app must send a 32-character X-Device-Key");
+      return key;
+    }
     const existing = (req.cookies as Record<string, string> | undefined)?.[this.cookies.device];
     if (existing && /^[A-Za-z0-9_-]{32}$/.test(existing)) return existing;
     const key = randomToken(24);
@@ -157,6 +203,8 @@ export function describeUserAgent(ua: string | null): { name: string; platform: 
             : s
               ? "WEB"
               : "UNKNOWN";
+  // The native app sends "PAYZEN/<version> (<OS> <version>; <model>)".
+  if (/^PAYZEN\//.test(s)) return { name: `PAYZEN app on ${{ IOS: "iOS", ANDROID: "Android" }[platform as "IOS" | "ANDROID"] ?? "mobile"}`, platform };
   const browser = /Edg\//.test(s) ? "Edge" : /Chrome\//.test(s) ? "Chrome" : /Firefox\//.test(s) ? "Firefox" : /Safari\//.test(s) ? "Safari" : "Browser";
   const os = { IOS: "iOS", ANDROID: "Android", MACOS: "macOS", WINDOWS: "Windows", LINUX: "Linux", WEB: "Web", UNKNOWN: "Unknown device" }[platform];
   return { name: platform === "UNKNOWN" ? os : `${browser} on ${os}`, platform };

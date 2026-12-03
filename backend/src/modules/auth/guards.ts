@@ -60,7 +60,8 @@ export class CsrfGuard implements CanActivate {
     // Public routes (login, register, reset...) rely on the Origin check above;
     // authenticated routes additionally need the session-bound token.
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [ctx.getHandler(), ctx.getClass()]);
-    if (req.user && !isPublic) {
+    // Bearer tokens (native app) are never sent ambiently by a browser, so they need no CSRF token.
+    if (req.user && !isPublic && req.user.authMethod !== "bearer") {
       const header = req.headers["x-csrf-token"];
       const expected = this.sessions.csrfFor(req.user.sessionId);
       if (typeof header !== "string" || !safeEqual(header, expected))
