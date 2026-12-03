@@ -51,6 +51,16 @@ const EnvSchema = z
     JOBS_ENABLED: bool(true),
     TX_MONITOR_INTERVAL_MS: z.coerce.number().int().min(1000).default(10_000),
 
+    /** Incoming-transfer indexer. Off by default: it reads every new block of every enabled network. */
+    INDEXER_ENABLED: bool(false),
+    INDEXER_INTERVAL_MS: z.coerce.number().int().min(1000).default(15_000),
+    /** Blocks scanned per network per tick (EVM, TRON) */
+    INDEXER_MAX_BLOCKS: z.coerce.number().int().min(1).max(2_000).default(50),
+    /** How far behind the head the first scan starts (historical sync window) */
+    INDEXER_BACKFILL_BLOCKS: z.coerce.number().int().min(0).max(1_000_000).default(500),
+    /** Scan block bodies for native transfers (one RPC call per block). Token logs are always scanned. */
+    INDEXER_NATIVE_SCAN: bool(true),
+
     MARKET_DATA_PROVIDER: z.enum(["coingecko", "none"]).default("none"),
     MARKET_DATA_API_KEY: z.string().optional(),
     MARKET_DATA_PLAN: z.enum(["demo", "pro"]).default("demo"),

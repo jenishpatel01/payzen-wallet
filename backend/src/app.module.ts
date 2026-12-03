@@ -26,6 +26,7 @@ import { SecurityModule } from "./modules/security/security.module.js";
 import { NotificationsModule } from "./modules/notifications/notifications.module.js";
 import { SwapsModule } from "./modules/swaps/swaps.module.js";
 import { AdminModule } from "./modules/admin/admin.module.js";
+import { IndexerModule } from "./modules/indexer/indexer.module.js";
 
 const env = loadEnv();
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -69,6 +70,7 @@ const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
     SecurityModule,
     NotificationsModule,
     SwapsModule,
+    IndexerModule,
     AdminModule,
   ],
   providers: [
