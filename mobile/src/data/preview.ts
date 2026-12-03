@@ -189,8 +189,8 @@ export const PREVIEW_SECURITY: SecurityData = {
     { id: "apps", title: "Connected apps reviewed", ok: true, basis: "verified", detail: "2 apps connected; none flagged." },
   ],
   approvals: [
-    { id: "pa1", token: "USDC", spender: "Uniswap Permit2", spenderAddress: "0x000000000022D473030F116dDEE9F6B43aC78BA3", networkName: "Ethereum", allowance: "Unlimited", unlimited: true, status: "active", notes: [{ code: "UNLIMITED", basis: "verified", message: "Unlimited allowance: the spender can move all of this token until revoked." }] },
-    { id: "pa2", token: "ARB", spender: "Unknown contract", spenderAddress: "0x9a3C5e71d0B24f8E6a1c7D3b5F2e09A4c8B61F77", networkName: "Arbitrum One", allowance: "500 ARB", unlimited: false, status: "active", notes: [{ code: "UNLABELLED_SPENDER", basis: "heuristic", message: "PAYZEN doesn't recognise this spender." }] },
+    { id: "pa1", token: "USDC", tokenAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", networkId: "ethereum", spender: "Uniswap Permit2", spenderAddress: "0x000000000022D473030F116dDEE9F6B43aC78BA3", networkName: "Ethereum", allowance: "Unlimited", unlimited: true, status: "active", notes: [{ code: "UNLIMITED", basis: "verified", message: "Unlimited allowance: the spender can move all of this token until revoked." }] },
+    { id: "pa2", token: "ARB", tokenAddress: "0x912CE59144191C1204E64559FE8253a0e49E6548", networkId: "arbitrum", spender: "Unknown contract", spenderAddress: "0x9a3C5e71d0B24f8E6a1c7D3b5F2e09A4c8B61F77", networkName: "Arbitrum One", allowance: "500 ARB", unlimited: false, status: "active", notes: [{ code: "UNLABELLED_SPENDER", basis: "heuristic", message: "PAYZEN doesn't recognise this spender." }] },
   ],
   devices: [
     { id: "pd1", name: "iPhone 16 Pro", platform: "ios", current: true, trusted: true, lastActiveAt: ago(1) },

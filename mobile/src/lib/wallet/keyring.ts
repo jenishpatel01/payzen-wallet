@@ -1,36 +1,48 @@
 import "@/lib/polyfills";
-import { validateMnemonic } from "@scure/bip39";
+import { generateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
-import { english, generateMnemonic, mnemonicToAccount } from "viem/accounts";
-import type { Hex } from "viem";
 import { confirmWithDevice } from "./biometrics";
+import { wipe } from "./chains/bytes";
+import { addressesFromPhrase, deriveKey, isValidPhrase as validPhrase, normalisePhrase as normalise, seedFromPhrase, type Family } from "./chains/derive";
+import { checkEvmCall, checkEvmIntent, signEvm, signEvmMessage, type EvmCallIntent } from "./chains/evm";
+import { IntentMismatchError, type TransferIntent } from "./chains/intent";
+import { checkSolanaIntent, signSolana, signSolanaMessage } from "./chains/solana";
+import { checkTronIntent, signTron, signTronMessage } from "./chains/tron";
 
 /**
- * On-device, non-custodial keyring (EVM, BIP-39 / BIP-44 m/44'/60'/0'/0/0).
+ * On-device, non-custodial keyring for EVM, Solana and TRON (one BIP-39 phrase;
+ * derivation paths in chains/derive.ts).
  *
  * - The recovery phrase is generated here with a platform CSPRNG and stored
- *   ONLY in the OS secure enclave-backed store (iOS Keychain / Android
- *   Keystore), with "this device only" accessibility (never in iCloud/Google
- *   backups, never synced).
+ *   ONLY in iOS Keychain / Android Keystore with "this device only"
+ *   accessibility (never in iCloud/Google backups, never synced).
  * - Reading it requires the user to pass a biometric / passcode check. In a
  *   development or store build the Keychain item itself is bound to
  *   biometrics (requireAuthentication); Expo Go can't do that, so there the
  *   app-level LocalAuthentication check is the gate.
- * - It is never sent to the backend, logged, put in analytics, or kept in
- *   React state longer than a single signing operation.
+ * - Before asking for that check, the transaction the server prepared is
+ *   decoded and compared with what the user reviewed (chains/*.ts). A mismatch
+ *   refuses to sign.
+ * - Keys are derived for one signature and wiped. The phrase is never sent to
+ *   the backend, logged, put in analytics, or kept in React state.
  * - Only public addresses and signed transactions leave the device.
  */
 
 const KEY = (walletId: string) => `pz.vault.${walletId}`;
+/** Non-secret marker: "this wallet's vault exists on this phone" (so checking never reads the phrase). */
+const MARKER = (walletId: string) => `pz.vault.${walletId}.present`;
 const SUPPORTED = Platform.OS === "ios" || Platform.OS === "android";
 const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
+export type { Family, TransferIntent };
+export { IntentMismatchError };
+
 export class KeyringError extends Error {
   constructor(
-    readonly code: "UNSUPPORTED_PLATFORM" | "AUTH_CANCELLED" | "NO_SECRET" | "INVALID_PHRASE",
+    readonly code: "UNSUPPORTED_PLATFORM" | "AUTH_CANCELLED" | "NO_SECRET" | "INVALID_PHRASE" | "KEYS_INVALIDATED",
     message: string,
   ) {
     super(message);
@@ -47,24 +59,19 @@ function assertSupported() {
 /** 12-word phrase (128-bit entropy). Returned to the caller for the backup screen only. */
 export function createPhrase(): string[] {
   assertSupported();
-  return generateMnemonic(english, 128).split(" ");
+  return generateMnemonic(wordlist, 128).split(" ");
 }
 
-export function normalisePhrase(input: string) {
-  return input.trim().toLowerCase().replace(/\s+/g, " ");
+export const normalisePhrase = normalise;
+export const isValidPhrase = validPhrase;
+
+/** Public addresses for every family (no storage, no network). */
+export function addressesForPhrase(words: string[] | string): Record<Family, string> {
+  return addressesFromPhrase(Array.isArray(words) ? words.join(" ") : words);
 }
 
-export function isValidPhrase(input: string) {
-  const p = normalisePhrase(input);
-  const n = p.split(" ").length;
-  return (n === 12 || n === 24) && validateMnemonic(p, wordlist);
-}
-
-/** Public EVM address for a phrase (no storage, no network). */
-export function addressForPhrase(words: string[] | string) {
-  const phrase = Array.isArray(words) ? words.join(" ") : normalisePhrase(words);
-  return mnemonicToAccount(phrase).address;
-}
+/** Public EVM address for a phrase. */
+export const addressForPhrase = (words: string[] | string) => addressesForPhrase(words).evm;
 
 export async function storePhrase(walletId: string, words: string[] | string, opts: { biometricBound: boolean }) {
   assertSupported();
@@ -75,62 +82,101 @@ export async function storePhrase(walletId: string, words: string[] | string, op
     requireAuthentication: opts.biometricBound && !inExpoGo,
     authenticationPrompt: "Unlock your PAYZEN wallet",
   });
+  await SecureStore.setItemAsync(MARKER(walletId), "1", { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
 }
 
+/** True when this wallet's keys are on this phone. Never reads the phrase. */
 export async function hasPhrase(walletId: string) {
   if (!SUPPORTED) return false;
-  try {
-    // Existence check without reading the secret where the platform allows it.
-    return (await SecureStore.getItemAsync(KEY(walletId), { requireAuthentication: false })) !== null;
-  } catch {
-    // Biometric-bound items can't be read silently; their presence is implied by the error.
-    return true;
-  }
+  return (await SecureStore.getItemAsync(MARKER(walletId)).catch(() => null)) === "1";
 }
 
 export async function deletePhrase(walletId: string) {
   if (!SUPPORTED) return;
   await SecureStore.deleteItemAsync(KEY(walletId));
+  await SecureStore.deleteItemAsync(MARKER(walletId));
 }
 
-/** Runs `fn` with a signing account after the user confirms on the device. The phrase is dropped afterwards. */
-async function withAccount<R>(walletId: string, reason: string, fn: (account: ReturnType<typeof mnemonicToAccount>) => Promise<R>): Promise<R> {
+/** Confirms on the device, then reads the phrase once. */
+async function readPhrase(walletId: string, reason: string): Promise<string> {
   assertSupported();
   const auth = await confirmWithDevice(reason);
-  if (!auth.ok) throw new KeyringError("AUTH_CANCELLED", auth.error === "user_cancel" ? "Signing cancelled." : "Couldn't confirm it's you, so nothing was signed.");
-  let phrase: string | null = await SecureStore.getItemAsync(KEY(walletId), { authenticationPrompt: reason });
-  if (!phrase) throw new KeyringError("NO_SECRET", "This wallet's keys aren't on this device. Import it with your recovery phrase.");
+  if (!auth.ok) throw new KeyringError("AUTH_CANCELLED", auth.error === "user_cancel" ? "Cancelled. Nothing was signed." : "Couldn't confirm it's you, so nothing was signed.");
+  let phrase: string | null;
   try {
-    return await fn(mnemonicToAccount(phrase));
+    phrase = await SecureStore.getItemAsync(KEY(walletId), { authenticationPrompt: reason });
+  } catch {
+    // Biometric-bound items become unreadable when the phone's enrolled biometrics change (OS behaviour).
+    throw new KeyringError("KEYS_INVALIDATED", "Your phone's Face ID or fingerprint settings changed, so it locked this wallet's keys. Restore the wallet with your recovery phrase.");
+  }
+  if (!phrase) throw new KeyringError("NO_SECRET", "This wallet's keys aren't on this phone. Import it with your recovery phrase.");
+  return phrase;
+}
+
+/** Runs `fn` with one derived key, then wipes the key and seed. */
+async function withKey<R>(walletId: string, family: Family, reason: string, expectedAddress: string, fn: (secret: Uint8Array) => R | Promise<R>): Promise<R> {
+  const seed = seedFromPhrase(await readPhrase(walletId, reason));
+  const key = deriveKey(seed, family);
+  wipe(seed);
+  try {
+    const same = family === "evm" ? key.address.toLowerCase() === expectedAddress.toLowerCase() : key.address === expectedAddress;
+    if (!same) throw new KeyringError("NO_SECRET", "This transaction is for a different account than the one on this phone.");
+    return await fn(key.secret);
   } finally {
-    phrase = null;
+    wipe(key.secret);
   }
 }
 
+/** Public addresses of a stored wallet (after device confirmation), e.g. to add missing chain accounts. */
+export async function storedAddresses(walletId: string, reason: string) {
+  return addressesFromPhrase(await readPhrase(walletId, reason));
+}
+
+/** Removes this wallet's keys from the phone after device confirmation. Funds stay on-chain. */
+export async function removeFromPhone(walletId: string) {
+  assertSupported();
+  const auth = await confirmWithDevice("Remove this wallet's keys from this phone");
+  if (!auth.ok) throw new KeyringError("AUTH_CANCELLED", "Cancelled. Nothing was removed.");
+  await deletePhrase(walletId);
+}
+
 /** Reveal the phrase for an explicit "show recovery phrase" request (after device confirmation). */
-export function revealPhrase(walletId: string) {
-  return withAccount(walletId, "Show your recovery phrase", async () => {
-    const p = await SecureStore.getItemAsync(KEY(walletId));
-    return p ? p.split(" ") : [];
-  });
+export async function revealPhrase(walletId: string) {
+  return (await readPhrase(walletId, "Show your recovery phrase")).split(" ");
+}
+
+/** Checks the prepared transaction against the review. Throws IntentMismatchError; needs no keys. */
+export function checkIntent(unsigned: Record<string, unknown>, intent: TransferIntent) {
+  if (intent.family === "evm") checkEvmIntent(unsigned, intent);
+  else if (intent.family === "solana") checkSolanaIntent(unsigned, intent);
+  else checkTronIntent(unsigned, intent);
 }
 
 /**
- * Signs an EVM transaction exactly as prepared by the backend (which verifies
- * the signed payload against the reviewed intent before broadcasting).
+ * Signs a transaction prepared by the backend, after checking it says exactly
+ * what the user reviewed. The backend verifies the signed payload against the
+ * same intent again before broadcasting.
  */
-export function signEvmTransaction(walletId: string, u: Record<string, unknown>) {
-  return withAccount(walletId, "Confirm this transaction", async (account) => {
-    if (String(u.from ?? "").toLowerCase() !== account.address.toLowerCase())
-      throw new KeyringError("NO_SECRET", "This transaction is for a different account than the one on this device.");
-    const base = { chainId: Number(u.chainId), to: u.to as Hex, value: BigInt(String(u.value ?? "0")), data: (u.data as Hex) ?? "0x", nonce: Number(u.nonce), gas: BigInt(String(u.gas)) };
-    return u.type === "legacy"
-      ? account.signTransaction({ ...base, type: "legacy", gasPrice: BigInt(String(u.gasPrice)) })
-      : account.signTransaction({ ...base, type: "eip1559", maxFeePerGas: BigInt(String(u.maxFeePerGas)), maxPriorityFeePerGas: BigInt(String(u.maxPriorityFeePerGas)) });
+export async function signPrepared(walletId: string, unsigned: Record<string, unknown>, intent: TransferIntent): Promise<string> {
+  checkIntent(unsigned, intent);
+  return withKey(walletId, intent.family, "Confirm this transaction", intent.from, (secret) => {
+    if (intent.family === "evm") return signEvm(secret, unsigned);
+    if (intent.family === "solana") return signSolana(secret, unsigned);
+    return signTron(secret, unsigned);
   });
 }
 
-/** EIP-191 signature over a server challenge (proves address ownership; authorises nothing). */
-export function signMessage(walletId: string, message: string) {
-  return withAccount(walletId, "Prove you own this address", (account) => account.signMessage({ message }));
+/** Signs a reviewed EVM contract call (e.g. revoking an approval) after checking target, calldata and value. */
+export async function signEvmCall(walletId: string, unsigned: Record<string, unknown>, intent: EvmCallIntent): Promise<string> {
+  checkEvmCall(unsigned, intent);
+  return withKey(walletId, "evm", "Confirm this transaction", intent.from, (secret) => signEvm(secret, unsigned));
+}
+
+/** Ownership proof over a server challenge (authorises nothing). Format per family as the backend expects. */
+export function signMessage(walletId: string, family: Family, address: string, message: string) {
+  return withKey(walletId, family, "Prove you own this address", address, (secret) => {
+    if (family === "evm") return signEvmMessage(secret, message);
+    if (family === "solana") return signSolanaMessage(secret, message);
+    return signTronMessage(secret, message);
+  });
 }

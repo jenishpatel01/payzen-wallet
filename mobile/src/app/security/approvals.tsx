@@ -8,7 +8,8 @@ import { security, txs } from "@/lib/api/endpoints";
 import type { CopilotAnalysis } from "@/lib/api/types";
 import { shortAddress, token } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
-import { KeyringError, keyringSupported, signEvmTransaction } from "@/lib/wallet/keyring";
+import { IntentMismatchError, KeyringError, keyringSupported, signEvmCall } from "@/lib/wallet/keyring";
+import { erc20ApproveData } from "@/lib/wallet/chains/evm";
 import { useApp } from "@/store/app";
 import { useSend } from "@/store/session";
 import { space, useTheme } from "@/theme";
@@ -53,7 +54,9 @@ export default function Approvals() {
     setBusy(true);
     setErr(null);
     try {
-      const signed = await signEvmTransaction(activeWalletId, prep.unsignedTransaction);
+      // The phone builds the expected revoke call itself and refuses anything else.
+      const u = prep.unsignedTransaction;
+      const signed = await signEvmCall(activeWalletId, u, { from: String(u.from), to: target!.tokenAddress, data: erc20ApproveData(target!.spenderAddress, 0n), value: 0n });
       const tx = await txs.submit({ intentId: prep.intentId, signedTransaction: signed }, idempotencyKey());
       haptic.success();
       patchSend({ submitted: mapTx(tx) });
@@ -61,7 +64,7 @@ export default function Approvals() {
       void qc.invalidateQueries({ queryKey: ["live", "security"] });
       router.push({ pathname: "/send/status", params: { id: tx.id } });
     } catch (e) {
-      setErr(e instanceof KeyringError ? (e.code === "AUTH_CANCELLED" ? "Cancelled. Nothing was signed." : e.message) : e instanceof ApiError ? e.message : "Couldn't revoke. Nothing was sent.");
+      setErr(e instanceof IntentMismatchError ? e.message : e instanceof KeyringError ? (e.code === "AUTH_CANCELLED" ? "Cancelled. Nothing was signed." : e.message) : e instanceof ApiError ? e.message : "Couldn't revoke. Nothing was sent.");
       haptic.error();
     } finally {
       setBusy(false);

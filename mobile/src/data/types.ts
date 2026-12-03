@@ -150,8 +150,11 @@ export interface CheckItem {
 export interface ApprovalItem {
   id: string;
   token: string;
+  /** Token contract (what a revoke transaction must call). */
+  tokenAddress: string;
   spender: string;
   spenderAddress: string;
+  networkId: string;
   networkName: string;
   allowance: string;
   unlimited: boolean;
