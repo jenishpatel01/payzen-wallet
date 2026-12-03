@@ -22,7 +22,11 @@ const netName = (list: T.Network[], id: string) => list.find((n) => n.id === id)
 
 export const live = {
   async overview(currency: string, signal?: AbortSignal): Promise<Overview> {
-    const [summary, nets] = await Promise.all([E.portfolio.summary(currency, { signal }), networks(signal)]);
+    const [summary, nets, wallets] = await Promise.all([E.portfolio.summary(currency, { signal }), networks(signal), E.wallets.list({ signal })]);
+    // Token decimals per holding (USDC has 6, ETH 18…): amount inputs and signing checks depend on them.
+    const decimals = new Map<string, number>();
+    for (const w of wallets) for (const a of w.accounts) for (const as of a.assets ?? []) decimals.set(`${as.assetId}:${a.id}`, as.decimals);
+    const nativeDecimals = (networkId: string) => nets.find((n) => n.id === networkId)?.nativeDecimals ?? 18;
     const holdings: Holding[] = summary.holdings.map((h) => ({
       key: `${h.assetId}:${h.accountId}`,
       assetId: h.assetId,
@@ -33,7 +37,7 @@ export const live = {
       networkId: h.networkId,
       networkName: netName(nets, h.networkId),
       isTestnet: h.isTestnet,
-      decimals: 18,
+      decimals: decimals.get(`${h.assetId}:${h.accountId}`) ?? nativeDecimals(h.networkId),
       balance: h.balance?.formatted ?? null,
       price: h.price?.value ?? null,
       value: h.value,
@@ -158,6 +162,8 @@ export const live = {
         (a): ApprovalItem => ({
           id: a.id,
           token: a.token.symbol ?? a.token.address,
+          tokenAddress: a.token.address,
+          networkId: a.networkId,
           spender: a.spender.label ?? "Unrecognised spender",
           spenderAddress: a.spender.address,
           networkName: a.networkId,
