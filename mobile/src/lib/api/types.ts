@@ -294,6 +294,22 @@ export interface SwapQuoteDto {
   disclaimer: string;
 }
 
+export interface PreparedCall {
+  intentId: string;
+  expiresAt: string;
+  review: {
+    network: { id: string; name: string; isTestnet: boolean };
+    from: string;
+    to: string;
+    value: { base: string; formatted: string; symbol: string };
+    data: { selector: string | null; bytes: number };
+    fee: { estimate: true; symbol: string; method: string; expected: string; max: string };
+    origin: string | null;
+  };
+  unsignedTransaction: Record<string, unknown> & { family: "evm" };
+  analysis: CopilotAnalysis;
+}
+
 export interface SwapExecution {
   orderId: string;
   intentId: string;

@@ -7,7 +7,7 @@ import { Platform } from "react-native";
 import { confirmWithDevice } from "./biometrics";
 import { wipe } from "./chains/bytes";
 import { addressesFromPhrase, deriveKey, isValidPhrase as validPhrase, normalisePhrase as normalise, seedFromPhrase, type Family } from "./chains/derive";
-import { checkEvmCall, checkEvmIntent, checkEvmSwap, signEvm, signEvmMessage, type EvmCallIntent } from "./chains/evm";
+import { checkEvmCall, checkEvmIntent, checkEvmSwap, signEvm, signEvmMessage, signEvmTypedData, type EvmCallIntent } from "./chains/evm";
 import { IntentMismatchError, type TransferIntent } from "./chains/intent";
 import { checkSolanaIntent, signSolana, signSolanaMessage } from "./chains/solana";
 import { checkTronIntent, signTron, signTronMessage } from "./chains/tron";
@@ -176,6 +176,16 @@ export async function signEvmCall(walletId: string, unsigned: Record<string, unk
 export async function signEvmSwap(walletId: string, unsigned: Record<string, unknown>, intent: Parameters<typeof checkEvmSwap>[1]): Promise<string> {
   checkEvmSwap(unsigned, intent);
   return withKey(walletId, "evm", "Confirm this swap", intent.from, (secret) => signEvm(secret, unsigned));
+}
+
+/** A connected app's personal_sign request (EVM), after the user read the message. */
+export function signAppMessage(walletId: string, address: string, message: string | { raw: `0x${string}` }) {
+  return withKey(walletId, "evm", "Sign this message", address, (secret) => signEvmMessage(secret, message));
+}
+
+/** A connected app's eth_signTypedData_v4 request, after the user reviewed it. */
+export function signAppTypedData(walletId: string, address: string, data: Parameters<typeof signEvmTypedData>[1]) {
+  return withKey(walletId, "evm", "Sign this request", address, (secret) => signEvmTypedData(secret, data));
 }
 
 /** Ownership proof over a server challenge (authorises nothing). Format per family as the backend expects. */

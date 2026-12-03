@@ -77,6 +77,8 @@ export const txs = {
   refresh: (id: string) => api.post<T.TransactionDto>(`/transactions/${id}/refresh`),
   prepare: (body: { accountId: string; networkId?: string; assetId?: string; to?: string; amount?: string; feeSpeed?: "slow" | "standard" | "fast"; paymentRequestId?: string }) =>
     api.post<T.PreparedTransfer>("/transactions/prepare", body),
+  /** A connected app's EVM contract call, priced and analysed by PAYZEN (WalletConnect eth_sendTransaction). */
+  prepareCall: (body: { accountId: string; networkId: string; to: string; data: string; valueBase: string; feeSpeed?: "slow" | "standard" | "fast"; origin?: string }) => api.post<T.PreparedCall>("/transactions/prepare-call", body),
   submit: (body: { intentId: string; signedTransaction?: string; txHash?: string }, idempotencyKey: string) => api.post<T.TransactionDto>("/transactions/submit", body, { idempotencyKey, timeoutMs: 45_000 }),
 };
 
@@ -110,6 +112,8 @@ export const security = {
   devices: (o?: RequestOptions) => api.get<T.DeviceDto[]>("/security/devices", o),
   removeDevice: (id: string) => api.del<{ removed: true }>(`/security/devices/${id}`),
   apps: (o?: RequestOptions) => api.get<T.ConnectedAppDto[]>("/security/apps", o),
+  /** Records a WalletConnect session in the account's connected-apps list (Security Center). */
+  connectApp: (body: { name: string; url: string; networkId?: string; accountId?: string; permissions: string[]; connector: "walletconnect" }) => api.post<T.ConnectedAppDto>("/security/apps", body),
   disconnectApp: (id: string) => api.del<{ disconnected: true }>(`/security/apps/${id}`),
 };
 

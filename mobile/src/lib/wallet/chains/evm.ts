@@ -89,6 +89,17 @@ export function checkEvmSwap(u: Record<string, unknown>, intent: { from: string;
   mismatch(lower(u.data).length > 10, "it isn't a swap call");
 }
 
-export async function signEvmMessage(privateKey: Uint8Array, message: string) {
+/** EIP-191 personal message: text, or raw bytes as hex (WalletConnect personal_sign). */
+export async function signEvmMessage(privateKey: Uint8Array, message: string | { raw: Hex }) {
   return privateKeyToAccount(`0x${toHex(privateKey)}`).signMessage({ message });
+}
+
+/** EIP-712 typed data (WalletConnect eth_signTypedData_v4), after the user reviewed domain and message. */
+export async function signEvmTypedData(privateKey: Uint8Array, data: { domain: Record<string, unknown>; types: Record<string, unknown>; primaryType: string; message: Record<string, unknown> }) {
+  const types = { ...data.types } as Record<string, unknown>;
+  delete types.EIP712Domain; // viem derives the domain type itself
+  const account = privateKeyToAccount(`0x${toHex(privateKey)}`);
+  // Arbitrary (runtime) typed data: viem's generics need a concrete schema, so the parameters are passed untyped.
+  const sign = account.signTypedData as (p: Record<string, unknown>) => Promise<Hex>;
+  return sign({ domain: data.domain, types, primaryType: data.primaryType, message: data.message });
 }
