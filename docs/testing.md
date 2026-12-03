@@ -33,6 +33,20 @@ Each integration test truncates and re-seeds the test DB, and clears the in-memo
 | Database connection failure | `health › database outage` (readiness 503, no driver details leaked) |
 | Tampered signed transaction | `rejects a signed transaction that differs…`, `… signed by a different key`, Solana message mismatch |
 
+## Results (2026-12-03, Phase 2 multi-chain infrastructure)
+
+```
+backend: npm run check            typecheck ✓  lint ✓  build ✓
+ Test Files  16 passed (16)
+      Tests  223 passed (223)      (108 before Phase 2)
+migrations: 6 applied to an empty database; schema diff: none
+npm run check:live (read-only):   9/9 testnets OK, including Avalanche Fuji and TRON Nile
+```
+
+New in Phase 2 (all MOCKED unless stated): `network-registry` (registry, mainnet gating, support levels, token seed), `provider-pool` (failover, timeouts, circuit breaker, identity mismatch, concurrency, quorum), `evm-networks` (full lifecycle on BNB testnet, OP Sepolia, Avalanche Fuji; failover; chain-id pin; receipt disagreement), `web-signer-contract` (nonce, gas, worst-case fee, access list, EIP-7702), `tron-adapter` and `integration/tron` (addresses, fees, verify, broadcast, finality, expiry, rejections, ownership, API), `integration/tokens`, `integration/indexer` (detection, depth, reorg, idempotency, back-off, leases), `solana-indexer`.
+
+The in-memory TRON node (`test/helpers/fake-tron.ts`) decodes and signature-checks broadcasts with TronWeb. Live evidence is separate: TronWeb's local encoding was compared byte-for-byte with a live Nile node, and `check:live` builds (never signs) a TRX transfer against Nile.
+
 ## Results (2026-12-02, Phase 1 web wallet integration)
 
 ```
@@ -64,6 +78,9 @@ PLAYWRIGHT_FROM=<package.json with playwright-core> node e2e/live-wallet.e2e.mjs
 The E2E test creates a fresh account each run. To run it against another origin (e.g. a production build on :6971), add that origin to the backend's `CORS_ORIGINS`; the backend refuses unknown origins by design.
 
 ## Not covered yet
+
+- A live transaction on any network, old or new (needs funded testnet wallets). No network is labelled supported until then.
+- The indexer against live testnets over a sustained period, and a real reorganisation (only simulated).
 
 - A real testnet broadcast (needs a funded wallet; faucets require a human). The full prepare → sign → submit path is unit- and contract-tested and the backend refuses unfunded transfers live, but no transaction has been confirmed on-chain from the web wallet.
 - LI.FI / CoinGecko / Resend against the live services (need keys; LI.FI needs mainnet).
