@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { assertRegistryConsistent, NETWORK_REGISTRY, networkDefinition, rpcEnvVar, type NetworkDefinition } from "../../src/modules/chains/network-registry.js";
 import { supportLevel } from "../../src/modules/chains/chains.service.js";
 import { parseRpcUrls } from "../../src/config/env.js";
+import { assertTokensConsistent, TOKENS } from "../../prisma/seed.js";
+import { cleanTokenText, tokenStandard } from "../../src/modules/chains/token-registry.service.js";
 
 const def = (id: string) => {
   const d = networkDefinition(id);
@@ -61,5 +63,26 @@ describe("network registry", () => {
 
   it("claims no live transaction for any network yet", () => {
     expect(NETWORK_REGISTRY.filter((n) => n.verification.liveTransaction)).toEqual([]);
+  });
+
+  it("keeps verified tokens unique per network and in canonical address form", () => {
+    expect(() => assertTokensConsistent()).not.toThrow();
+    const usdc = TOKENS.find((t) => t.networkId === "ethereum-sepolia" && t.symbol === "USDC")!;
+    expect(() => assertTokensConsistent([usdc, { ...usdc, contractAddress: "0x0000000000000000000000000000000000000001" }])).toThrow(/Duplicate verified token/);
+    expect(() => assertTokensConsistent([{ ...usdc, contractAddress: usdc.contractAddress.toUpperCase() }])).toThrow(/canonical/);
+    expect(TOKENS.every((t) => t.verificationSource.length > 0)).toBe(true);
+  });
+
+  it("names token standards per network", () => {
+    expect(tokenStandard("bsc-testnet", "ERC20")).toBe("BEP-20");
+    expect(tokenStandard("avalanche-fuji", "ERC20")).toBe("ERC-20");
+    expect(tokenStandard("tron-nile", "TRC20")).toBe("TRC-20");
+    expect(tokenStandard("solana-devnet", "SPL")).toBe("SPL");
+  });
+
+  it("cleans on-chain token text", () => {
+    expect(cleanTokenText("U\u202eSDT\u200b", 16)).toBe("USDT");
+    expect(cleanTokenText("\u0000\u0007", 16)).toBeNull();
+    expect(cleanTokenText("A".repeat(40), 16)).toHaveLength(16);
   });
 });

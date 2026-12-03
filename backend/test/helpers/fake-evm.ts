@@ -43,6 +43,7 @@ export class FakeEvm {
   code = new Set<string>();
   txs = new Map<string, StoredTx>();
   approvalLogs: { token: string; owner: string; spender: string; block: bigint }[] = [];
+  tokenMeta = new Map<string, { symbol: string; name: string; decimals: number }>();
   /** When true every call fails like an unreachable provider. */
   down = false;
   /** Next sendRawTransaction rejects with this node error message. */
@@ -60,7 +61,12 @@ export class FakeEvm {
     this.tokens.get(t)!.set(addr.toLowerCase(), amount);
     this.code.add(t);
   }
-  mine(n = 1) {
+  /** A token contract with metadata (no balances). */
+  addToken(token: string, meta: { symbol: string; name: string; decimals: number }) {
+    this.tokenMeta.set(token.toLowerCase(), meta);
+    this.code.add(token.toLowerCase());
+  }
+    mine(n = 1) {
     this.block += BigInt(n);
   }
   /** Includes a broadcast tx in the next block. */
@@ -156,7 +162,12 @@ export class FakeEvm {
           const [owner, spender] = d.args as [string, string];
           return encodeAbiParameters([{ type: "uint256" }], [this.allowances.get(`${token}:${owner.toLowerCase()}:${spender.toLowerCase()}`) ?? 0n]);
         }
-        throw new Error(`eth_call ${d.functionName} not faked`);
+        const meta = this.tokenMeta.get(token);
+        if (meta && d.functionName === "symbol") return encodeAbiParameters([{ type: "string" }], [meta.symbol]);
+        if (meta && d.functionName === "name") return encodeAbiParameters([{ type: "string" }], [meta.name]);
+        if (meta && d.functionName === "decimals") return encodeAbiParameters([{ type: "uint8" }], [meta.decimals]);
+        if (!this.code.has(token)) return "0x";
+        throw Object.assign(new Error("execution reverted"), { code: 3 });
       }
       case "eth_getLogs": {
         const filter = p[0] as { fromBlock: Hex; toBlock: Hex; topics?: (Hex | null)[] };
