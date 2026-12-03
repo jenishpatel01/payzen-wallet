@@ -28,7 +28,10 @@ Public routes are marked 🌐; everything else needs a session.
 
 **Health & reference**
 - 🌐 `GET /health/live` · 🌐 `GET /health/ready`
-- 🌐 `GET /networks?testnets=` (integration status, `readable`, `transactable` per network) · 🌐 `GET /networks/:id/status` (live RPC) · 🌐 `GET /networks/:id/assets`
+- 🌐 `GET /networks?testnets=` (integration status, `readable`, `transactable`, and since Phase 2 `capabilities` {txTypes, tokenStandards, feeModel, feeEstimation}, `verification` {liveRead, liveTransaction}, `supportLevel`, `explorerAddressUrl`) · 🌐 `GET /networks/:id/status` (live RPC, plus per-endpoint `providers` health and `quorumCapable`) · 🌐 `GET /networks/:id/assets` (verified registry only; each asset has `standard` and `custom`)
+- `POST /networks/:id/tokens/inspect {contractAddress}`: what the contract reports on-chain, whether the registry knows it, and `symbolCollision` when a verified token with the same symbol has another contract. Stores nothing. Throttled 20/min.
+- `POST /wallets/:id/assets/custom {accountId, networkId, contractAddress}`: tracks a custom token; metadata is read from the chain (extra fields such as `symbol` are rejected). Returns `{ wallet, asset, symbolCollision }`. Throttled 10/min.
+- Account `family` accepts `TRON` (base58 addresses). TRON ownership proofs use TIP-191 (`signWith` says so). TRON signed transactions are the JSON transaction object.
 - 🌐 `GET /assets?networkId=` · 🌐 `GET /assets/:id/price?currency=` (with source/asOf/stale, or a reason when unavailable)
 
 **Auth** ([authentication.md](authentication.md))
