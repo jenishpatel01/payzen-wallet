@@ -95,6 +95,8 @@ export class CopilotService {
     const permissions: CopilotAnalysis["requestedPermissions"] = [];
     let recipient = to;
     let amountBase = input.amountBase ?? (action === "native_transfer" ? input.value : null);
+    // Solana/TRON token transfers arrive with the real recipient in `to` (no calldata to decode).
+    if (family !== "EVM" && input.asset && input.asset.kind !== "NATIVE") action = "token_transfer";
 
     if (family === "EVM" && input.data && input.data !== "0x") {
       const decoded = tryDecode(input.data as Hex);
@@ -143,9 +145,10 @@ export class CopilotService {
 
     // ── Facts about the destination (verified) ─────────────────────────────
     let isContract: boolean | null = null;
-    if (family === "EVM") {
+    const adapter = this.chains.adapter(family);
+    if (adapter.isContract) {
       try {
-        isContract = await this.chains.adapter("EVM").isContract(net, recipient);
+        isContract = await adapter.isContract(net, recipient);
       } catch (err) {
         if (!(err instanceof RpcUnavailableError)) throw err;
         limitations.push("Couldn't check whether the destination is a contract (RPC unavailable).");
@@ -174,7 +177,7 @@ export class CopilotService {
 
     if (permissions.length && isContract === false)
       indicators.push({ code: "APPROVAL_TO_EOA", severity: "high", basis: "heuristic", message: "The spender is a regular wallet, not a contract. Legitimate apps almost always use contracts." });
-    if (action === "token_transfer" && recipient === to)
+    if (action === "token_transfer" && recipient === canon(input.asset?.contractAddress ?? to))
       indicators.push({ code: "SEND_TO_TOKEN_CONTRACT", severity: "high", basis: "verified", message: "You're sending tokens to the token's own contract. They will most likely be lost." });
     if (input.asset && amountBase !== null && input.balanceBase && input.balanceBase > 0n && amountBase * 100n > input.balanceBase * 80n)
       indicators.push({ code: "LARGE_SHARE_OF_BALANCE", severity: "low", basis: "verified", message: `This moves ${Number((amountBase * 100n) / input.balanceBase)}% of your ${input.asset.symbol} on ${input.network.name}.` });
