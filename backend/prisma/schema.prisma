@@ -10,9 +10,9 @@
 //   Wallet rows hold public addresses and non-sensitive metadata only.
 
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
-  moduleFormat = "esm"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
   importFileExtension = "js"
 }
 
@@ -173,27 +173,28 @@ enum Severity {
 // ───────────────────────────── Identity ─────────────────────────────
 
 model User {
-  id               String     @id @default(uuid()) @db.Uuid
+  id                String     @id @default(uuid()) @db.Uuid
   /// Lower-cased, trimmed email. Unique.
-  email            String     @unique
-  emailVerifiedAt  DateTime?  @map("email_verified_at")
+  email             String     @unique
+  emailVerifiedAt   DateTime?  @map("email_verified_at")
   /// Argon2id PHC string. Never plaintext.
-  passwordHash     String     @map("password_hash")
-  passwordChangedAt DateTime? @map("password_changed_at")
-  status           UserStatus @default(PENDING_VERIFICATION)
-  role             UserRole   @default(USER)
-  failedLoginCount Int        @default(0) @map("failed_login_count")
-  lockedUntil      DateTime?  @map("locked_until")
-  lastLoginAt      DateTime?  @map("last_login_at")
-  createdAt        DateTime   @default(now()) @map("created_at")
-  updatedAt        DateTime   @updatedAt @map("updated_at")
+  passwordHash      String     @map("password_hash")
+  passwordChangedAt DateTime?  @map("password_changed_at")
+  status            UserStatus @default(PENDING_VERIFICATION)
+  role              UserRole   @default(USER)
+  failedLoginCount  Int        @default(0) @map("failed_login_count")
+  lockedUntil       DateTime?  @map("locked_until")
+  lastLoginAt       DateTime?  @map("last_login_at")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
   /// Set when the account is deactivated; personal data is scrubbed by the retention job.
-  deletedAt        DateTime?  @map("deleted_at")
+  deletedAt         DateTime?  @map("deleted_at")
 
   profile            UserProfile?
   settings           UserSettings?
   sessions           UserSession[]
   devices            Device[]
+  pushTokens         PushToken[]
   challenges         AuthChallenge[]
   wallets            Wallet[]
   recipients         PaymentRecipient[]
@@ -251,50 +252,72 @@ model UserSettings {
   notifyProductNews  Boolean  @default(false) @map("notify_product_news")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
-  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   defaultNetwork BlockchainNetwork? @relation(fields: [defaultNetworkId], references: [id])
 
   @@map("user_settings")
 }
 
 model Device {
-  id           String         @id @default(uuid()) @db.Uuid
-  userId       String         @map("user_id") @db.Uuid
+  id            String         @id @default(uuid()) @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
   /// SHA-256 of the random device cookie. The raw value only lives in the browser.
-  deviceKeyHash String        @map("device_key_hash")
-  name         String
-  platform     DevicePlatform @default(UNKNOWN)
-  userAgent    String?        @map("user_agent")
+  deviceKeyHash String         @map("device_key_hash")
+  name          String
+  platform      DevicePlatform @default(UNKNOWN)
+  userAgent     String?        @map("user_agent")
   /// Truncated IP (/24 IPv4, /48 IPv6) — enough for "new location" heuristics, not tracking.
-  lastIpPrefix String?        @map("last_ip_prefix")
-  trustedAt    DateTime?      @map("trusted_at")
-  firstSeenAt  DateTime       @default(now()) @map("first_seen_at")
-  lastSeenAt   DateTime       @default(now()) @map("last_seen_at")
-  removedAt    DateTime?      @map("removed_at")
+  lastIpPrefix  String?        @map("last_ip_prefix")
+  trustedAt     DateTime?      @map("trusted_at")
+  firstSeenAt   DateTime       @default(now()) @map("first_seen_at")
+  lastSeenAt    DateTime       @default(now()) @map("last_seen_at")
+  removedAt     DateTime?      @map("removed_at")
 
-  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sessions UserSession[]
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions   UserSession[]
+  pushTokens PushToken[]
 
   @@unique([userId, deviceKeyHash])
   @@map("connected_devices")
 }
 
+/// Expo push token of a signed-in app install. Removed on logout and device removal.
+model PushToken {
+  id         String         @id @default(uuid()) @db.Uuid
+  userId     String         @map("user_id") @db.Uuid
+  deviceId   String         @map("device_id") @db.Uuid
+  /// "ExponentPushToken[...]": an address for Expo's push service, not a credential.
+  token      String         @unique
+  platform   DevicePlatform
+  createdAt  DateTime       @default(now()) @map("created_at")
+  lastSeenAt DateTime       @default(now()) @map("last_seen_at")
+  /// Set when Expo reports the token as no longer registered.
+  disabledAt DateTime?      @map("disabled_at")
+  lastError  String?        @map("last_error")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, disabledAt])
+  @@map("push_tokens")
+}
+
 model UserSession {
-  id           String    @id @default(uuid()) @db.Uuid
-  userId       String    @map("user_id") @db.Uuid
-  deviceId     String?   @map("device_id") @db.Uuid
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  deviceId      String?   @map("device_id") @db.Uuid
   /// SHA-256 of the opaque session token. The token itself is only in the HttpOnly cookie.
-  tokenHash    String    @unique @map("token_hash")
-  ipPrefix     String?   @map("ip_prefix")
-  userAgent    String?   @map("user_agent")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  lastSeenAt   DateTime  @default(now()) @map("last_seen_at")
+  tokenHash     String    @unique @map("token_hash")
+  ipPrefix      String?   @map("ip_prefix")
+  userAgent     String?   @map("user_agent")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
   /// Absolute expiry (cannot be extended)
-  expiresAt    DateTime  @map("expires_at")
+  expiresAt     DateTime  @map("expires_at")
   /// Sliding idle expiry
-  idleExpiresAt DateTime @map("idle_expires_at")
-  revokedAt    DateTime? @map("revoked_at")
-  revokeReason String?   @map("revoke_reason")
+  idleExpiresAt DateTime  @map("idle_expires_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokeReason  String?   @map("revoke_reason")
 
   user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
@@ -306,18 +329,18 @@ model UserSession {
 
 /// One-time codes/tokens: email verification, password reset, login OTP.
 model AuthChallenge {
-  id          String           @id @default(uuid()) @db.Uuid
-  userId      String           @map("user_id") @db.Uuid
-  purpose     ChallengePurpose
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  purpose       ChallengePurpose
   /// SHA-256 (keyed) of the code or token. Never stored in clear.
-  secretHash  String           @map("secret_hash")
-  attempts    Int              @default(0)
-  maxAttempts Int              @default(5) @map("max_attempts")
+  secretHash    String           @map("secret_hash")
+  attempts      Int              @default(0)
+  maxAttempts   Int              @default(5) @map("max_attempts")
   /// Device that requested a LOGIN_OTP (SHA-256 of the device cookie)
-  deviceKeyHash String?        @map("device_key_hash")
-  expiresAt   DateTime         @map("expires_at")
-  consumedAt  DateTime?        @map("consumed_at")
-  createdAt   DateTime         @default(now()) @map("created_at")
+  deviceKeyHash String?          @map("device_key_hash")
+  expiresAt     DateTime         @map("expires_at")
+  consumedAt    DateTime?        @map("consumed_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -358,40 +381,40 @@ model BlockchainNetwork {
 }
 
 model SupportedAsset {
-  id              String    @id @default(uuid()) @db.Uuid
-  networkId       String    @map("network_id")
-  symbol          String
-  name            String
-  decimals        Int
-  kind            AssetKind
+  id                 String    @id @default(uuid()) @db.Uuid
+  networkId          String    @map("network_id")
+  symbol             String
+  name               String
+  decimals           Int
+  kind               AssetKind
   /// ERC-20 contract / SPL mint. Null for the native asset. EVM addresses stored lower-case.
-  contractAddress String?   @map("contract_address")
+  contractAddress    String?   @map("contract_address")
   /// Market-data provider id (e.g. CoinGecko). Null = no market price (all testnet assets).
-  priceSourceId   String?   @map("price_source_id")
-  logoPath        String?   @map("logo_path")
+  priceSourceId      String?   @map("price_source_id")
+  logoPath           String?   @map("logo_path")
   /// Address verified against the issuer's official documentation
-  verified        Boolean   @default(false)
+  verified           Boolean   @default(false)
   /// Where the address was verified (issuer docs URL or network operator page). Null for custom tokens.
-  verificationSource String? @map("verification_source")
+  verificationSource String?   @map("verification_source")
   /// Added by a user from its contract address; metadata read from the chain, never from user input. Never verified.
-  isCustom        Boolean   @default(false) @map("is_custom")
+  isCustom           Boolean   @default(false) @map("is_custom")
   /// First user who added a custom token (audit only; the row is shared, metadata comes from the chain)
-  addedByUserId   String?   @map("added_by_user_id") @db.Uuid
+  addedByUserId      String?   @map("added_by_user_id") @db.Uuid
   /// Last on-chain metadata check (contract code, decimals, symbol)
-  onchainCheckedAt DateTime? @map("onchain_checked_at")
+  onchainCheckedAt   DateTime? @map("onchain_checked_at")
   /// Set when the chain disagreed with the registry; the token is disabled until reviewed
-  onchainMismatch String?   @map("onchain_mismatch")
-  enabled         Boolean   @default(true)
-  createdAt       DateTime  @default(now()) @map("created_at")
+  onchainMismatch    String?   @map("onchain_mismatch")
+  enabled            Boolean   @default(true)
+  createdAt          DateTime  @default(now()) @map("created_at")
 
   network         BlockchainNetwork @relation(fields: [networkId], references: [id])
   walletAssets    WalletAsset[]
   paymentRequests PaymentRequest[]
 
+  @@unique([networkId, contractAddress])
   /// Symbols are NOT unique: a custom token may reuse "USDC". Identical symbols are never assumed to be the
   /// same asset; the contract address is the identity. Verified symbols are kept unique by the seed's checks.
   @@index([networkId, symbol])
-  @@unique([networkId, contractAddress])
   @@index([isCustom, networkId])
   @@map("supported_assets")
 }
@@ -415,20 +438,20 @@ model AssetPrice {
 // ───────────────────────────── Wallets ─────────────────────────────
 
 model Wallet {
-  id               String       @id @default(uuid()) @db.Uuid
-  userId           String       @map("user_id") @db.Uuid
-  name             String
-  kind             WalletKind
+  id                String       @id @default(uuid()) @db.Uuid
+  userId            String       @map("user_id") @db.Uuid
+  name              String
+  kind              WalletKind
   /// e.g. "payzen-local", "walletconnect", "injected", "ledger"
-  connector        String?
-  tone             String       @default("emerald")
-  status           WalletStatus @default(ACTIVE)
+  connector         String?
+  tone              String       @default("emerald")
+  status            WalletStatus @default(ACTIVE)
   /// User's own attestation that they backed up their phrase (we can't verify it).
-  backupConfirmedAt DateTime?   @map("backup_confirmed_at")
-  createdAt        DateTime     @default(now()) @map("created_at")
-  updatedAt        DateTime     @updatedAt @map("updated_at")
+  backupConfirmedAt DateTime?    @map("backup_confirmed_at")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
   /// Soft delete: transactions keep referencing the wallet for history/audit.
-  deletedAt        DateTime?    @map("deleted_at")
+  deletedAt         DateTime?    @map("deleted_at")
 
   user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   accounts WalletAccount[]
@@ -438,22 +461,22 @@ model Wallet {
 }
 
 model WalletAccount {
-  id          String      @id @default(uuid()) @db.Uuid
-  walletId    String      @map("wallet_id") @db.Uuid
-  family      ChainFamily
+  id                  String      @id @default(uuid()) @db.Uuid
+  walletId            String      @map("wallet_id") @db.Uuid
+  family              ChainFamily
   /// Canonical form: EVM lower-case hex, Solana and TRON base58 as-is.
-  address     String
-  label       String?
+  address             String
+  label               String?
   /// Set only after a valid signature over a server-issued challenge.
-  ownershipVerifiedAt DateTime? @map("ownership_verified_at")
-  createdAt   DateTime    @default(now()) @map("created_at")
+  ownershipVerifiedAt DateTime?   @map("ownership_verified_at")
+  createdAt           DateTime    @default(now()) @map("created_at")
 
-  wallet        Wallet             @relation(fields: [walletId], references: [id], onDelete: Cascade)
-  assets        WalletAsset[]
-  transactions  Transaction[]
-  intents       TransactionIntent[]
-  approvals     TokenApproval[]
-  connectedApps ConnectedApplication[]
+  wallet              Wallet                 @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  assets              WalletAsset[]
+  transactions        Transaction[]
+  intents             TransactionIntent[]
+  approvals           TokenApproval[]
+  connectedApps       ConnectedApplication[]
   ownershipChallenges OwnershipChallenge[]
 
   @@unique([walletId, family, address])
@@ -477,15 +500,15 @@ model OwnershipChallenge {
 
 /// An asset the user tracks on an account, with the last balance read from the chain.
 model WalletAsset {
-  id            String    @id @default(uuid()) @db.Uuid
-  accountId     String    @map("account_id") @db.Uuid
-  assetId       String    @map("asset_id") @db.Uuid
-  balanceBase   Decimal?  @map("balance_base") @db.Decimal(78, 0)
+  id               String    @id @default(uuid()) @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  assetId          String    @map("asset_id") @db.Uuid
+  balanceBase      Decimal?  @map("balance_base") @db.Decimal(78, 0)
   /// Block number (EVM) or slot (Solana) the balance was read at
-  balanceBlock  BigInt?   @map("balance_block")
+  balanceBlock     BigInt?   @map("balance_block")
   balanceFetchedAt DateTime? @map("balance_fetched_at")
-  hidden        Boolean   @default(false)
-  createdAt     DateTime  @default(now()) @map("created_at")
+  hidden           Boolean   @default(false)
+  createdAt        DateTime  @default(now()) @map("created_at")
 
   account WalletAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   asset   SupportedAsset @relation(fields: [assetId], references: [id])
@@ -498,28 +521,28 @@ model WalletAsset {
 
 /// Server-prepared, unsigned transaction. Submission must match it exactly.
 model TransactionIntent {
-  id              String     @id @default(uuid()) @db.Uuid
-  userId          String     @map("user_id") @db.Uuid
-  accountId       String     @map("account_id") @db.Uuid
-  networkId       String     @map("network_id")
-  assetId         String?    @map("asset_id") @db.Uuid
-  kind            IntentKind
-  toAddress       String     @map("to_address")
-  amountBase      Decimal    @map("amount_base") @db.Decimal(78, 0)
+  id                   String     @id @default(uuid()) @db.Uuid
+  userId               String     @map("user_id") @db.Uuid
+  accountId            String     @map("account_id") @db.Uuid
+  networkId            String     @map("network_id")
+  assetId              String?    @map("asset_id") @db.Uuid
+  kind                 IntentKind
+  toAddress            String     @map("to_address")
+  amountBase           Decimal    @map("amount_base") @db.Decimal(78, 0)
   /// Unsigned transaction exactly as returned to the client (chain-specific JSON)
-  unsignedTx      Json       @map("unsigned_tx")
-  feeEstimate     Json       @map("fee_estimate")
-  analysis        Json?
-  paymentRequestId String?   @map("payment_request_id") @db.Uuid
-  recurringExecutionId String? @unique @map("recurring_execution_id") @db.Uuid
-  swapOrderId     String?    @unique @map("swap_order_id") @db.Uuid
-  approvalId      String?    @map("approval_id") @db.Uuid
-  expiresAt       DateTime   @map("expires_at")
-  consumedAt      DateTime?  @map("consumed_at")
-  createdAt       DateTime   @default(now()) @map("created_at")
+  unsignedTx           Json       @map("unsigned_tx")
+  feeEstimate          Json       @map("fee_estimate")
+  analysis             Json?
+  paymentRequestId     String?    @map("payment_request_id") @db.Uuid
+  recurringExecutionId String?    @unique @map("recurring_execution_id") @db.Uuid
+  swapOrderId          String?    @unique @map("swap_order_id") @db.Uuid
+  approvalId           String?    @map("approval_id") @db.Uuid
+  expiresAt            DateTime   @map("expires_at")
+  consumedAt           DateTime?  @map("consumed_at")
+  createdAt            DateTime   @default(now()) @map("created_at")
 
-  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  account WalletAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account     WalletAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
   transaction Transaction?
 
   @@index([userId, createdAt])
@@ -527,43 +550,43 @@ model TransactionIntent {
 }
 
 model Transaction {
-  id              String      @id @default(uuid()) @db.Uuid
-  userId          String      @map("user_id") @db.Uuid
-  accountId       String      @map("account_id") @db.Uuid
-  networkId       String      @map("network_id")
-  assetId         String?     @map("asset_id") @db.Uuid
-  intentId        String?     @unique @map("intent_id") @db.Uuid
-  direction       TxDirection
-  status          TxStatus
+  id               String      @id @default(uuid()) @db.Uuid
+  userId           String      @map("user_id") @db.Uuid
+  accountId        String      @map("account_id") @db.Uuid
+  networkId        String      @map("network_id")
+  assetId          String?     @map("asset_id") @db.Uuid
+  intentId         String?     @unique @map("intent_id") @db.Uuid
+  direction        TxDirection
+  status           TxStatus
   /// EVM tx hash (0x…) or Solana signature (base58)
-  hash            String
-  fromAddress     String      @map("from_address")
-  toAddress       String      @map("to_address")
-  amountBase      Decimal     @map("amount_base") @db.Decimal(78, 0)
+  hash             String
+  fromAddress      String      @map("from_address")
+  toAddress        String      @map("to_address")
+  amountBase       Decimal     @map("amount_base") @db.Decimal(78, 0)
   /// Actual fee paid, from the receipt (base units of the native asset)
-  feeBase         Decimal?    @map("fee_base") @db.Decimal(78, 0)
-  nonce           BigInt?
-  blockNumber     BigInt?     @map("block_number")
-  confirmations   Int         @default(0)
+  feeBase          Decimal?    @map("fee_base") @db.Decimal(78, 0)
+  nonce            BigInt?
+  blockNumber      BigInt?     @map("block_number")
+  confirmations    Int         @default(0)
   /// Signed payload as broadcast. Public once broadcast; kept for rebroadcast + audit.
-  signedPayload   String?     @map("signed_payload")
+  signedPayload    String?     @map("signed_payload")
   /// Whether the on-chain tx matched the prepared intent. Null = not yet checked (wallet-broadcast, not yet visible).
-  intentVerified  Boolean?    @map("intent_verified")
-  failureCode     String?     @map("failure_code")
-  failureReason   String?     @map("failure_reason")
-  note            String?
-  category        String?
-  paymentRequestId String?    @map("payment_request_id") @db.Uuid
-  submittedAt     DateTime    @default(now()) @map("submitted_at")
-  lastCheckedAt   DateTime?   @map("last_checked_at")
-  confirmedAt     DateTime?   @map("confirmed_at")
-  updatedAt       DateTime    @updatedAt @map("updated_at")
+  intentVerified   Boolean?    @map("intent_verified")
+  failureCode      String?     @map("failure_code")
+  failureReason    String?     @map("failure_reason")
+  note             String?
+  category         String?
+  paymentRequestId String?     @map("payment_request_id") @db.Uuid
+  submittedAt      DateTime    @default(now()) @map("submitted_at")
+  lastCheckedAt    DateTime?   @map("last_checked_at")
+  confirmedAt      DateTime?   @map("confirmed_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
 
-  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  account        WalletAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  network        BlockchainNetwork @relation(fields: [networkId], references: [id])
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account        WalletAccount      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  network        BlockchainNetwork  @relation(fields: [networkId], references: [id])
   intent         TransactionIntent? @relation(fields: [intentId], references: [id])
-  paymentRequest PaymentRequest?   @relation(fields: [paymentRequestId], references: [id])
+  paymentRequest PaymentRequest?    @relation(fields: [paymentRequestId], references: [id])
   events         TransactionEvent[]
 
   @@unique([networkId, hash, userId])
@@ -663,21 +686,21 @@ model PaymentLink {
 
 /// Non-custodial schedule: each due run creates an execution the user must approve and sign.
 model RecurringPaymentRule {
-  id            String             @id @default(uuid()) @db.Uuid
-  userId        String             @map("user_id") @db.Uuid
-  label         String
-  accountId     String             @map("account_id") @db.Uuid
-  networkId     String             @map("network_id")
-  assetId       String             @map("asset_id") @db.Uuid
-  recipientAddress String          @map("recipient_address")
-  recipientName String?            @map("recipient_name")
-  amountBase    Decimal            @map("amount_base") @db.Decimal(78, 0)
-  frequency     RecurringFrequency
-  nextRunAt     DateTime           @map("next_run_at")
-  active        Boolean            @default(true)
-  cancelledAt   DateTime?          @map("cancelled_at")
-  createdAt     DateTime           @default(now()) @map("created_at")
-  updatedAt     DateTime           @updatedAt @map("updated_at")
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @map("user_id") @db.Uuid
+  label            String
+  accountId        String             @map("account_id") @db.Uuid
+  networkId        String             @map("network_id")
+  assetId          String             @map("asset_id") @db.Uuid
+  recipientAddress String             @map("recipient_address")
+  recipientName    String?            @map("recipient_name")
+  amountBase       Decimal            @map("amount_base") @db.Decimal(78, 0)
+  frequency        RecurringFrequency
+  nextRunAt        DateTime           @map("next_run_at")
+  active           Boolean            @default(true)
+  cancelledAt      DateTime?          @map("cancelled_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
 
   user       User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
   executions RecurringPaymentExecution[]
@@ -761,22 +784,22 @@ model SwapOrder {
 // ───────────────────────────── Security ─────────────────────────────
 
 model TokenApproval {
-  id              String         @id @default(uuid()) @db.Uuid
-  accountId       String         @map("account_id") @db.Uuid
-  networkId       String         @map("network_id")
-  tokenAddress    String         @map("token_address")
-  spenderAddress  String         @map("spender_address")
-  spenderLabel    String?        @map("spender_label")
+  id               String         @id @default(uuid()) @db.Uuid
+  accountId        String         @map("account_id") @db.Uuid
+  networkId        String         @map("network_id")
+  tokenAddress     String         @map("token_address")
+  spenderAddress   String         @map("spender_address")
+  spenderLabel     String?        @map("spender_label")
   /// Allowance as last read from the chain (base units). Null = never read.
-  allowanceBase   Decimal?       @map("allowance_base") @db.Decimal(78, 0)
-  isUnlimited     Boolean        @default(false) @map("is_unlimited")
-  status          ApprovalStatus @default(ACTIVE)
+  allowanceBase    Decimal?       @map("allowance_base") @db.Decimal(78, 0)
+  isUnlimited      Boolean        @default(false) @map("is_unlimited")
+  status           ApprovalStatus @default(ACTIVE)
   /// How we learned about it: LOG_SCAN | COPILOT | USER
-  source          String
-  lastCheckedAt   DateTime?      @map("last_checked_at")
-  lastCheckedBlock BigInt?       @map("last_checked_block")
-  createdAt       DateTime       @default(now()) @map("created_at")
-  updatedAt       DateTime       @updatedAt @map("updated_at")
+  source           String
+  lastCheckedAt    DateTime?      @map("last_checked_at")
+  lastCheckedBlock BigInt?        @map("last_checked_block")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
 
   account WalletAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
@@ -898,19 +921,19 @@ enum TransferStatus {
 /// Scan position of one indexer stream (per network; per address for Solana).
 /// `lease_until` lets several API instances share the work without scanning a stream twice.
 model IndexerCursor {
-  networkId   String    @map("network_id")
+  networkId  String    @map("network_id")
   /// "blocks" (EVM, TRON) or "address:<address>" (Solana)
-  stream      String
+  stream     String
   /// Next block (EVM, TRON) to scan
-  nextBlock   BigInt?   @map("next_block")
+  nextBlock  BigInt?   @map("next_block")
   /// Newest signature already scanned (Solana)
-  cursorText  String?   @map("cursor_text")
-  leaseUntil  DateTime? @map("lease_until")
-  failures    Int       @default(0)
-  lastError   String?   @map("last_error")
-  retryAfter  DateTime? @map("retry_after")
-  lastRunAt   DateTime? @map("last_run_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
+  cursorText String?   @map("cursor_text")
+  leaseUntil DateTime? @map("lease_until")
+  failures   Int       @default(0)
+  lastError  String?   @map("last_error")
+  retryAfter DateTime? @map("retry_after")
+  lastRunAt  DateTime? @map("last_run_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
 
   @@id([networkId, stream])
   @@map("indexer_cursors")
@@ -918,22 +941,22 @@ model IndexerCursor {
 
 /// An incoming transfer to a tracked address, observed on-chain. Never inferred from balances.
 model ChainTransfer {
-  id            String         @id @default(uuid()) @db.Uuid
-  networkId     String         @map("network_id")
-  txHash        String         @map("tx_hash")
+  id          String         @id @default(uuid()) @db.Uuid
+  networkId   String         @map("network_id")
+  txHash      String         @map("tx_hash")
   /// Log index (token transfers); -1 for the native transfer of a transaction
-  eventIndex    Int            @map("event_index")
-  blockNumber   BigInt         @map("block_number")
+  eventIndex  Int            @map("event_index")
+  blockNumber BigInt         @map("block_number")
   /// Block hash (EVM, TRON) or slot (Solana) it was seen in; compared again before confirming
-  blockHash     String         @map("block_hash")
-  fromAddress   String         @map("from_address")
-  toAddress     String         @map("to_address")
-  assetId       String         @map("asset_id") @db.Uuid
-  amountBase    Decimal        @map("amount_base") @db.Decimal(78, 0)
-  status        TransferStatus
-  firstSeenAt   DateTime       @default(now()) @map("first_seen_at")
-  confirmedAt   DateTime?      @map("confirmed_at")
-  updatedAt     DateTime       @updatedAt @map("updated_at")
+  blockHash   String         @map("block_hash")
+  fromAddress String         @map("from_address")
+  toAddress   String         @map("to_address")
+  assetId     String         @map("asset_id") @db.Uuid
+  amountBase  Decimal        @map("amount_base") @db.Decimal(78, 0)
+  status      TransferStatus
+  firstSeenAt DateTime       @default(now()) @map("first_seen_at")
+  confirmedAt DateTime?      @map("confirmed_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
 
   /// Idempotency: the same event is stored once however often it is scanned
   @@unique([networkId, txHash, eventIndex, toAddress])
