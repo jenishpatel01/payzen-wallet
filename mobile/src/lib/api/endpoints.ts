@@ -94,6 +94,8 @@ export const payments = {
 
 export const swaps = {
   quote: (body: { accountId: string; fromNetworkId: string; toNetworkId: string; fromAssetId: string; toAssetId: string; amount: string; slippageBps: number }) => api.post<T.SwapQuoteDto>("/swaps/quote", body),
+  /** Builds the unsigned swap transaction for a quote (nothing is signed or sent). */
+  execute: (quoteId: string, feeSpeed: "slow" | "standard" | "fast" = "standard") => api.post<T.SwapExecution>("/swaps/execute", { quoteId, feeSpeed }),
 };
 
 export const notifications = {

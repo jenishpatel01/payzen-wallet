@@ -7,7 +7,7 @@ import { Platform } from "react-native";
 import { confirmWithDevice } from "./biometrics";
 import { wipe } from "./chains/bytes";
 import { addressesFromPhrase, deriveKey, isValidPhrase as validPhrase, normalisePhrase as normalise, seedFromPhrase, type Family } from "./chains/derive";
-import { checkEvmCall, checkEvmIntent, signEvm, signEvmMessage, type EvmCallIntent } from "./chains/evm";
+import { checkEvmCall, checkEvmIntent, checkEvmSwap, signEvm, signEvmMessage, type EvmCallIntent } from "./chains/evm";
 import { IntentMismatchError, type TransferIntent } from "./chains/intent";
 import { checkSolanaIntent, signSolana, signSolanaMessage } from "./chains/solana";
 import { checkTronIntent, signTron, signTronMessage } from "./chains/tron";
@@ -170,6 +170,12 @@ export async function signPrepared(walletId: string, unsigned: Record<string, un
 export async function signEvmCall(walletId: string, unsigned: Record<string, unknown>, intent: EvmCallIntent): Promise<string> {
   checkEvmCall(unsigned, intent);
   return withKey(walletId, "evm", "Confirm this transaction", intent.from, (secret) => signEvm(secret, unsigned));
+}
+
+/** Signs a provider-built swap after checking account, chain, contract and value against the quote. */
+export async function signEvmSwap(walletId: string, unsigned: Record<string, unknown>, intent: Parameters<typeof checkEvmSwap>[1]): Promise<string> {
+  checkEvmSwap(unsigned, intent);
+  return withKey(walletId, "evm", "Confirm this swap", intent.from, (secret) => signEvm(secret, unsigned));
 }
 
 /** Ownership proof over a server challenge (authorises nothing). Format per family as the backend expects. */

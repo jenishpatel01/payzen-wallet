@@ -288,6 +288,16 @@ export interface SwapQuoteDto {
   gasCosts: { amountBase: string; token: string; amountUsd: string | null }[];
   estimatedSeconds: number | null;
   approvalRequired: boolean;
+  /** The provider's contract that executes the swap (and that a token approval would be granted to). */
+  approvalAddress?: string | null;
   expiresAt: string;
   disclaimer: string;
+}
+
+export interface SwapExecution {
+  orderId: string;
+  intentId: string;
+  expiresAt: string;
+  unsignedTransaction: Record<string, unknown> & { family: "evm" };
+  analysis: CopilotAnalysis;
 }
