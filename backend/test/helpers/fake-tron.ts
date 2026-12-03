@@ -57,8 +57,10 @@ export class FakeTron {
   setToken(contract: string, addr: string, amount: bigint) {
     this.tokens.get(contract)!.balances.set(addr, amount);
   }
+  /** Replace a height's id to simulate a reorganisation. */
+  blockIdOverride = new Map<number, string>();
   blockId(n: number) {
-    return n.toString(16).padStart(16, "0") + "ab".repeat(24);
+    return this.blockIdOverride.get(n) ?? n.toString(16).padStart(16, "0") + "ab".repeat(24);
   }
   mine(n = 1) {
     this.block += n;

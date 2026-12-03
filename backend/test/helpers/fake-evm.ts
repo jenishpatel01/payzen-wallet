@@ -9,6 +9,7 @@ import {
   keccak256,
   numberToHex,
   parseTransaction,
+  toHex,
   recoverTransactionAddress,
   type Hex,
   type PublicClient,
@@ -44,6 +45,9 @@ export class FakeEvm {
   txs = new Map<string, StoredTx>();
   approvalLogs: { token: string; owner: string; spender: string; block: bigint }[] = [];
   tokenMeta = new Map<string, { symbol: string; name: string; decimals: number }>();
+  /** Per-height block hashes; replace one to simulate a reorganisation. */
+  blockHashes = new Map<bigint, Hex>();
+  transferLogs: { token: string; from: string; to: string; value: bigint; block: bigint; txHash: Hex; logIndex: number }[] = [];
   /** When true every call fails like an unreachable provider. */
   down = false;
   /** Next sendRawTransaction rejects with this node error message. */
@@ -61,6 +65,26 @@ export class FakeEvm {
     this.tokens.get(t)!.set(addr.toLowerCase(), amount);
     this.code.add(t);
   }
+  hashOf(n: bigint): Hex {
+    return this.blockHashes.get(n) ?? (`0x${n.toString(16).padStart(64, "0")}` as Hex);
+  }
+
+  /** A native transfer from outside PAYZEN, mined in the next block. */
+  externalNative(from: string, to: string, value: bigint, ok = true) {
+    const hash = keccak256(toHex(`native:${from}:${to}:${value}:${this.txs.size}`));
+    this.mine();
+    this.txs.set(hash, { hash, from: from.toLowerCase(), to: to.toLowerCase(), value, input: "0x", nonce: 0, chainId: this.chainId, receipt: { blockNumber: this.block, status: ok ? "0x1" : "0x0", gasUsed: 21_000n, effectiveGasPrice: this.baseFee } });
+    return hash;
+  }
+
+  /** A token transfer from outside PAYZEN (Transfer log), mined in the next block. */
+  externalToken(token: string, from: string, to: string, value: bigint) {
+    const txHash = keccak256(toHex(`token:${token}:${from}:${to}:${value}:${this.transferLogs.length}`));
+    this.mine();
+    this.transferLogs.push({ token: token.toLowerCase(), from: from.toLowerCase(), to: to.toLowerCase(), value, block: this.block, txHash, logIndex: 0 });
+    return txHash;
+  }
+
   /** A token contract with metadata (no balances). */
   addToken(token: string, meta: { symbol: string; name: string; decimals: number }) {
     this.tokenMeta.set(token.toLowerCase(), meta);
@@ -148,8 +172,22 @@ export class FakeEvm {
         return numberToHex(this.baseFee + this.tip);
       case "eth_maxPriorityFeePerGas":
         return numberToHex(this.tip);
-      case "eth_getBlockByNumber":
-        return { number: numberToHex(this.block), baseFeePerGas: numberToHex(this.baseFee), timestamp: numberToHex(1_800_000_000), hash: `0x${"44".repeat(32)}`, transactions: [] };
+      case "eth_getBlockByNumber": {
+        const n = p[0] === "latest" || p[0] === undefined ? this.block : BigInt(p[0] as string);
+        if (n > this.block) return null;
+        const full = p[1] === true;
+        const inBlock = [...this.txs.values()].filter((t) => t.receipt?.blockNumber === n);
+        return {
+          number: numberToHex(n),
+          hash: this.hashOf(n),
+          parentHash: this.hashOf(n - 1n),
+          baseFeePerGas: numberToHex(this.baseFee),
+          timestamp: numberToHex(1_800_000_000n + n),
+          gasLimit: numberToHex(30_000_000),
+          gasUsed: "0x0",
+          transactions: full ? inBlock.map((t) => ({ ...this.txJson(t), blockHash: this.hashOf(n), blockNumber: numberToHex(n) })) : inBlock.map((t) => t.hash),
+        };
+      }
       case "eth_call": {
         const call = p[0] as { to: string; data: Hex };
         const token = call.to.toLowerCase();
@@ -170,10 +208,29 @@ export class FakeEvm {
         throw Object.assign(new Error("execution reverted"), { code: 3 });
       }
       case "eth_getLogs": {
-        const filter = p[0] as { fromBlock: Hex; toBlock: Hex; topics?: (Hex | null)[] };
+        const filter = p[0] as { fromBlock: Hex; toBlock: Hex; address?: Hex | Hex[]; topics?: (Hex | Hex[] | null)[] };
         const from = BigInt(filter.fromBlock);
         const to = BigInt(filter.toBlock);
-        const ownerTopic = filter.topics?.[1]?.toLowerCase();
+        const [transferTopic] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
+        if (String(filter.topics?.[0]).toLowerCase() === transferTopic) {
+          const addrs = ([] as Hex[]).concat(filter.address ?? []).map((a) => a.toLowerCase());
+          const toTopics = ([] as Hex[]).concat((filter.topics?.[2] as Hex | Hex[] | null) ?? []).map((t) => t.toLowerCase());
+          return this.transferLogs
+            .filter((l) => l.block >= from && l.block <= to && (!addrs.length || addrs.includes(l.token)))
+            .map((l) => ({
+              address: l.token,
+              topics: encodeEventTopics({ abi: erc20Abi, eventName: "Transfer", args: { from: l.from as Hex, to: l.to as Hex } }),
+              data: encodeAbiParameters([{ type: "uint256" }], [l.value]),
+              blockNumber: numberToHex(l.block),
+              blockHash: this.hashOf(l.block),
+              transactionHash: l.txHash,
+              transactionIndex: "0x0",
+              logIndex: numberToHex(l.logIndex),
+              removed: false,
+            }))
+            .filter((l) => !toTopics.length || toTopics.includes(String(l.topics[2]).toLowerCase()));
+        }
+        const ownerTopic = (filter.topics?.[1] as Hex | null | undefined)?.toLowerCase();
         return this.approvalLogs
           .filter((l) => l.block >= from && l.block <= to)
           .map((l, i) => {
