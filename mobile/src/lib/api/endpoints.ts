@@ -54,8 +54,9 @@ export const chain = {
 
 export const wallets = {
   list: (o?: RequestOptions) => api.get<T.WalletDto[]>("/wallets", o),
-  create: (body: { name: string; kind: "SELF_CUSTODY_CREATED" | "SELF_CUSTODY_IMPORTED" | "WATCH_ONLY"; connector?: string; backupConfirmed?: boolean; accounts: { family: "EVM" | "SOLANA"; address: string; label?: string }[] }) =>
+  create: (body: { name: string; kind: "SELF_CUSTODY_CREATED" | "SELF_CUSTODY_IMPORTED" | "WATCH_ONLY"; connector?: string; backupConfirmed?: boolean; accounts: { family: "EVM" | "SOLANA" | "TRON"; address: string; label?: string }[] }) =>
     api.post<T.WalletDto>("/wallets", body),
+  addAccount: (id: string, body: { family: "EVM" | "SOLANA" | "TRON"; address: string; label?: string }) => api.post<T.WalletDto>(`/wallets/${id}/accounts`, body),
   update: (id: string, patch: { name?: string; backupConfirmed?: boolean }) => api.patch<T.WalletDto>(`/wallets/${id}`, patch),
   refresh: (id: string) => api.post<{ wallet: T.WalletDto; results: { networkId: string; symbol: string; ok: boolean; error?: string }[] }>(`/wallets/${id}/balances/refresh`),
   ownershipChallenge: (walletId: string, accountId: string) => api.post<{ challengeId: string; message: string }>(`/wallets/${walletId}/accounts/${accountId}/ownership-challenge`),

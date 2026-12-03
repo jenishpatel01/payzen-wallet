@@ -4,9 +4,9 @@ import { Redirect, router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fingerprint } from "lucide-react-native";
 import { ApiError, errorMessage } from "@/lib/api/client";
-import { wallets as walletsApi } from "@/lib/api/endpoints";
+import { registerPhoneWallet } from "@/lib/wallet/accounts";
 import { haptic } from "@/lib/haptics";
-import { addressForPhrase, storePhrase } from "@/lib/wallet/keyring";
+import { addressesForPhrase, storePhrase } from "@/lib/wallet/keyring";
 import { biometricLabel, biometricSupport, confirmWithDevice, type BiometricSupport } from "@/lib/wallet/biometrics";
 import { useApp } from "@/store/app";
 import { useOnboarding } from "@/store/session";
@@ -15,8 +15,8 @@ import { Button, Notice, Screen, Txt } from "@/components/ui";
 
 /**
  * Biometric setup, then the finish:
- *  1. derive the PUBLIC address on-device,
- *  2. register only that address with PAYZEN,
+ *  1. derive the PUBLIC addresses on-device (EVM, Solana, TRON),
+ *  2. register only those addresses with PAYZEN,
  *  3. store the phrase in the secure store under the new wallet id,
  *  4. wipe the phrase from memory.
  */
@@ -49,19 +49,7 @@ export default function Biometrics() {
           return;
         }
       }
-      const address = addressForPhrase(words);
-      let walletId: string;
-      try {
-        const w = await walletsApi.create({ name: walletName.trim() || "Main Wallet", kind: imported ? "SELF_CUSTODY_IMPORTED" : "SELF_CUSTODY_CREATED", connector: "payzen-mobile", backupConfirmed: true, accounts: [{ family: "EVM", address }] });
-        walletId = w.id;
-      } catch (e) {
-        // Importing on a new phone: the address is already registered to this account.
-        if (e instanceof ApiError && e.code === "CONFLICT") {
-          const existing = (await walletsApi.list()).find((w) => w.accounts.some((a) => a.address.toLowerCase() === address.toLowerCase()));
-          if (!existing) throw e;
-          walletId = existing.id;
-        } else throw e;
-      }
+      const walletId = await registerPhoneWallet({ name: walletName.trim() || "Main Wallet", imported, addresses: addressesForPhrase(words) });
       await storePhrase(walletId, words, { biometricBound: useBiometrics });
       wipe();
       setApp({ activeWalletId: walletId, biometricLock: useBiometrics });
