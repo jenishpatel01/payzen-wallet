@@ -115,6 +115,8 @@ enum IntentKind {
   TRANSFER
   APPROVAL_REVOKE
   SWAP
+  /// A dApp's contract call (WalletConnect eth_sendTransaction), reviewed and signed in the app.
+  CONTRACT_CALL
 }
 
 enum PaymentRequestStatus {

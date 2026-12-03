@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "IntentKind" ADD VALUE 'CONTRACT_CALL';
