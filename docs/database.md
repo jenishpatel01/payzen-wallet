@@ -60,7 +60,7 @@ erDiagram
   asset_prices }o..o{ supported_assets : "price_source_id"
 ```
 
-## Tables (29)
+## Tables (31)
 
 | Group | Tables |
 | --- | --- |
@@ -72,6 +72,9 @@ erDiagram
 | Swaps | `swap_quotes`, `swap_orders` (one table for same-chain and cross-chain, `cross_chain` flag) |
 | Security | `token_approvals`, `connected_applications`, `security_events`, `audit_logs` |
 | Platform | `notifications`, `idempotency_keys`, `portfolio_snapshots` |
+| Indexer | `indexer_cursors` (per network stream; `lease_until`, failures, back-off), `chain_transfers` (one row per network/tx/event/recipient; `PENDING → CONFIRMED`, `REORGED`, `FAILED`) |
+
+Phase 2 changes: `ChainFamily` gained `TRON`, `AssetKind` gained `TRC20`; `supported_assets` gained `verification_source`, `is_custom`, `added_by_user_id`, `onchain_checked_at`, `onchain_mismatch`, and **symbols are no longer unique per network** (a custom token may reuse "USDC"; the contract is the identity, and verified symbols are kept unique by the seed check).
 
 Key indexes: `transactions(status, last_checked_at)` for the monitor, `transactions(user_id, submitted_at DESC)` for history, `notifications(user_id, read_at, created_at DESC)`, `security_events(user_id, created_at DESC)`, `audit_logs(action, created_at DESC)`, expiry indexes on `user_sessions`, `auth_challenges`, `idempotency_keys`.
 

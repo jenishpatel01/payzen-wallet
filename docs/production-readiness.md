@@ -9,7 +9,7 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | 1 | Independent security review + penetration test (backend and frontend) | ❌ |
 | 2 | Real client signer implemented and reviewed (embedded wallet, hardware, WalletConnect) | 🟡 embedded web wallet implemented (encrypted vault, on-device signing, see [wallet-connection.md](wallet-connection.md)); not yet independently reviewed; WalletConnect and hardware wallets not built |
 | 3 | At least one real testnet transfer per network, prepared → signed → broadcast → confirmed, through PAYZEN | ❌ (needs a funded testnet wallet) |
-| 4 | Multi-provider RPC with quorum checks for confirmations and balances on mainnet | ❌ (failover only) |
+| 4 | Multi-provider RPC with quorum checks for confirmations and balances on mainnet | 🟡 provider pool with failover, circuit breakers, identity pinning and quorum for receipts, TRON tx info and block hashes; needs 2+ configured providers per network; balances are single-provider reads |
 | 5 | Legal and compliance review (licensing, KYC/AML scope, terms, privacy policy replacing placeholders) | ❌ |
 | 6 | `ALLOW_MAINNET` turned on deliberately per environment after 1–5 | ✅ off by default |
 | 7 | Incident response runbook, on-call, bug bounty | ❌ |
@@ -23,7 +23,9 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | Auth | Breached-password check, geo/impossible-travel signals | ❌ |
 | Wallets | Metadata, ownership proof, balances | ✅ |
 | Transactions | Prepare, verify, broadcast, monitor, idempotency, history | ✅ testnet |
-| Transactions | Indexing of external incoming transfers | ❌ |
+| Transactions | Indexing of external incoming transfers | 🟡 implemented (EVM, TRON, Solana) with depth and reorg handling; mock-tested; not yet run against live testnets for a sustained period; no EVM internal (trace) transfers |
+| Networks | BNB testnet, OP Sepolia, Avalanche Fuji, TRON Nile | 🟡 implemented, mock-tested, live reads verified 2026-12-03; no live transaction |
+| Tokens | Verified registry, on-chain validation, custom tokens | ✅ · Solana token symbols (Metaplex) ❌ |
 | Payments | Identity, requests, links, address book, recurring (manual approval) | ✅ |
 | Payments | Fiat | ❌ needs a licensed provider |
 | Swaps | LI.FI quotes/execute/bridge status | 🟡 implemented, not live-verified (no testnet liquidity) |
