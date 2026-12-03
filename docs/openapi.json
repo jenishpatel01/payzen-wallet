@@ -77,6 +77,52 @@
         ]
       }
     },
+    "/api/v1/networks/{id}/tokens/inspect": {
+      "post": {
+        "operationId": "NetworksController_inspect",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "contractAddress": {
+                    "type": "string",
+                    "minLength": 26,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "contractAddress"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Read a token contract's metadata from the chain (nothing is stored)",
+        "tags": [
+          "networks"
+        ]
+      }
+    },
     "/api/v1/assets": {
       "get": {
         "operationId": "AssetsController_list",
@@ -939,7 +985,8 @@
                           "type": "string",
                           "enum": [
                             "EVM",
-                            "SOLANA"
+                            "SOLANA",
+                            "TRON"
                           ]
                         },
                         "address": {
@@ -1122,7 +1169,8 @@
                     "type": "string",
                     "enum": [
                       "EVM",
-                      "SOLANA"
+                      "SOLANA",
+                      "TRON"
                     ]
                   },
                   "address": {
@@ -1321,6 +1369,69 @@
             "cookie": []
           }
         ],
+        "tags": [
+          "wallets"
+        ]
+      }
+    },
+    "/api/v1/wallets/{id}/assets/custom": {
+      "post": {
+        "operationId": "WalletsController_trackCustom",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "accountId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "networkId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "contractAddress": {
+                    "type": "string",
+                    "minLength": 26,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "accountId",
+                  "networkId",
+                  "contractAddress"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Track a custom token by contract address (metadata read from the chain; never verified)",
         "tags": [
           "wallets"
         ]
@@ -2224,7 +2335,8 @@
                     "type": "string",
                     "enum": [
                       "EVM",
-                      "SOLANA"
+                      "SOLANA",
+                      "TRON"
                     ]
                   },
                   "address": {
