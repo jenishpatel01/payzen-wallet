@@ -166,7 +166,9 @@ describe("submit + confirmation", () => {
     expect(await ctx.prisma.transaction.count()).toBe(1);
     expect(ctx.evm[NET]!.calls.filter((c) => c === "eth_sendRawTransaction").length).toBeGreaterThanOrEqual(1);
 
-    const other = await api(alice).post("/transactions/submit", { ...body, signedTransaction: signed.replace(/.$/, "0") }, { "Idempotency-Key": "dup-key-123" });
+    // A genuinely different body: flip the last hex digit (replacing it with a fixed "0" was a no-op 1 time in 16).
+    const changed = `${signed.slice(0, -1)}${signed.endsWith("0") ? "1" : "0"}`;
+    const other = await api(alice).post("/transactions/submit", { ...body, signedTransaction: changed }, { "Idempotency-Key": "dup-key-123" });
     expect(other.status).toBe(422);
     expect(other.body.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
   });
