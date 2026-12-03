@@ -23,11 +23,14 @@ import { useSession } from "@/store/session";
 import { ApiError, apiConfigured, onSessionExpired } from "@/lib/api/client";
 import { auth } from "@/lib/api/endpoints";
 import { currentToken, loadSession, nativeSessions, sessionIssuedAt } from "@/lib/api/session-store";
+import * as Notifications from "expo-notifications";
+import { configurePush, registerForPush, routeForNotification } from "@/lib/push";
 import { confirmWithDevice } from "@/lib/wallet/biometrics";
 import { PayzenMark } from "@/components/brand/PayzenLogo";
 import { Button, OfflineBanner, Txt } from "@/components/ui";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+void configurePush().catch(() => undefined);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -70,6 +73,7 @@ export default function RootLayout() {
 function AppStack() {
   const { c, scheme } = useTheme();
   useLiveSession();
+  useNotificationRouting();
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
@@ -90,6 +94,22 @@ function AppStack() {
 
 const ROTATE_AFTER_MS = 24 * 3_600_000;
 
+/** A tapped notification opens the matching screen (after the app lock, if it's on). */
+function useNotificationRouting() {
+  const mode = useApp((s) => s.mode);
+  useEffect(() => {
+    if (mode !== "live") return;
+    const open = (r: Notifications.NotificationResponse | null) => {
+      if (r) router.push(routeForNotification(r.notification.request.content.data as Record<string, unknown>) as never);
+    };
+    void Notifications.getLastNotificationResponseAsync()
+      .then(open)
+      .catch(() => undefined);
+    const sub = Notifications.addNotificationResponseReceivedListener(open);
+    return () => sub.remove();
+  }, [mode]);
+}
+
 /** Live mode: restore the session from secure storage, rotate old tokens, react to expiry. */
 function useLiveSession() {
   const mode = useApp((s) => s.mode);
@@ -107,6 +127,8 @@ function useLiveSession() {
       const s = await auth.session({ signal: ctrl.signal });
       if (!s.authenticated) return expired();
       setSignedIn(s.user.email);
+      // Re-registers the push token if the user already allowed notifications (never prompts here).
+      void registerForPush({ ask: false });
       // Rotate a day-old token (the absolute expiry stays the same server-side).
       const issued = sessionIssuedAt();
       if (nativeSessions && issued && Date.now() - issued > ROTATE_AFTER_MS) await auth.refresh().catch(() => undefined);

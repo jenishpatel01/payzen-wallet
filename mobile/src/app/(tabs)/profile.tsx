@@ -5,6 +5,7 @@ import Constants from "expo-constants";
 import { useQueryClient } from "@tanstack/react-query";
 import { AtSign, Bell, Eye, Fingerprint, HelpCircle, Info, LogOut, Palette, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Vibrate, Wallet } from "lucide-react-native";
 import { auth } from "@/lib/api/endpoints";
+import { unregisterPush } from "@/lib/push";
 import { biometricLabel, biometricSupport, confirmWithDevice, type BiometricSupport } from "@/lib/wallet/biometrics";
 import { useApp, type Appearance, type Currency } from "@/store/app";
 import { useSession } from "@/store/session";
@@ -52,7 +53,10 @@ export default function Profile() {
   const signOut = () => {
     const preview = app.mode === "preview";
     const go = async () => {
-      if (!preview) await auth.logout().catch(() => undefined);
+      if (!preview) {
+        await unregisterPush();
+        await auth.logout().catch(() => undefined);
+      }
       session.setSignedOut();
       resetLiveCache();
       qc.clear();
