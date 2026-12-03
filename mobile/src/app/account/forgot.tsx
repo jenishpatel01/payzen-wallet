@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { View } from "react-native";
+import { router } from "expo-router";
 import { errorMessage } from "@/lib/api/client";
 import { auth } from "@/lib/api/endpoints";
 import { space } from "@/theme";
@@ -25,9 +26,12 @@ export default function Forgot() {
   return (
     <Screen title="Reset password" footer={sent ? undefined : <Button label="Send reset link" onPress={submit} loading={loading} disabled={!email.includes("@")} />}>
       {sent ? (
-        <Notice tone="info" title="Check your inbox">
-          {`If an account exists for ${email}, we've sent a link to reset your password.`}
-        </Notice>
+        <View style={{ gap: space.md }}>
+          <Notice tone="info" title="Check your inbox">
+            {`If an account exists for ${email}, we've sent a link to reset your password. It expires in 30 minutes.`}
+          </Notice>
+          <Button label="I have the link" variant="secondary" onPress={() => router.push("/account/reset")} />
+        </View>
       ) : (
         <View style={{ gap: space.lg }}>
           <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" error={error} />
