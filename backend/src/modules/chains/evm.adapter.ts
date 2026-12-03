@@ -121,6 +121,17 @@ export class EvmAdapter implements ChainAdapter {
     return isAddress(a, { strict: false }) ? a.toLowerCase() : null;
   }
 
+  normaliseTxHash(hash: string): string | null {
+    const h = hash.trim();
+    return /^0x[0-9a-fA-F]{64}$/.test(h) ? h.toLowerCase() : null;
+  }
+
+  async matchesIntentOnChain(network: NetworkRef, hash: string, prepared: Record<string, unknown>, from: string): Promise<boolean | null> {
+    const onchain = await this.fetchTransaction(network, hash);
+    if (!onchain) return null;
+    return onchain.from === from.toLowerCase() && compareEvmTx(prepared, onchain).length === 0;
+  }
+
   client(network: NetworkRef): PublicClient {
     const cached = this.clients.get(network.id);
     if (cached) return cached;

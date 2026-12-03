@@ -109,6 +109,8 @@ export interface ChainAdapter {
   readonly family: ChainFamily;
   /** Canonical form of a valid address, or null. */
   normaliseAddress(address: string): string | null;
+  /** Canonical form of a transaction hash / signature / id, or null when malformed. */
+  normaliseTxHash(hash: string): string | null;
   getBalance(network: NetworkRef, asset: AssetRef, owner: string): Promise<Balance>;
   prepareTransfer(network: NetworkRef, req: TransferRequest): Promise<PreparedTx>;
   prepareCall?(network: NetworkRef, req: CallRequest): Promise<PreparedTx>;
@@ -117,6 +119,10 @@ export interface ChainAdapter {
   broadcast(network: NetworkRef, signed: string): Promise<string>;
   getStatus(network: NetworkRef, tx: { hash: string; from: string; nonce: bigint | null; submittedAt: Date; prepared?: Record<string, unknown> }): Promise<ChainTxStatus>;
   health(network: NetworkRef): Promise<NetworkHealth>;
+  /** Wallet-broadcast mode: does the on-chain transaction match the prepared intent? null = not visible yet. */
+  matchesIntentOnChain(network: NetworkRef, hash: string, prepared: Record<string, unknown>, from: string): Promise<boolean | null>;
+  /** True when the address holds contract code (Copilot). Families without the concept omit it. */
+  isContract?(network: NetworkRef, address: string): Promise<boolean>;
 }
 
 /** Thrown by adapters when every configured RPC endpoint failed. */

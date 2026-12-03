@@ -77,6 +77,18 @@ export class SolanaAdapter implements ChainAdapter {
     return isAddress(a) ? a : null;
   }
 
+  normaliseTxHash(hash: string): string | null {
+    const h = hash.trim();
+    return /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(h) ? h : null;
+  }
+
+  /** The broadcast message must be byte-identical to the prepared one (it carries the fee payer and every instruction). */
+  async matchesIntentOnChain(network: NetworkRef, hash: string, prepared: Record<string, unknown>): Promise<boolean | null> {
+    const onchain = await this.fetchTransaction(network, hash);
+    if (!onchain) return null;
+    return onchain.messageBase64 === prepared.messageBase64;
+  }
+
   /** Provider pool per cluster. Real endpoints are pinned to the cluster's genesis hash before first use. */
   pool(network: NetworkRef): ProviderPool<Rpc> {
     const cached = this.pools.get(network.id);

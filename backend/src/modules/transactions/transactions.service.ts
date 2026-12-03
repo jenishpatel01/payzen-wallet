@@ -6,11 +6,9 @@ import { afterCursor, decodeCursor, toPage } from "../../common/pagination.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { Prisma, SupportedAsset } from "../../generated/prisma/client.js";
-import type { TxDirection, TxStatus } from "../../generated/prisma/enums.js";
+import type { ChainFamily, TxDirection, TxStatus } from "../../generated/prisma/enums.js";
 import { BroadcastRejectedError, RpcUnavailableError, type FeeSpeed, type PreparedTx } from "../chains/chain.types.js";
 import { ChainsService, toAssetRef, toNetworkRef } from "../chains/chains.service.js";
-import type { EvmAdapter } from "../chains/evm.adapter.js";
-import { compareEvmTx } from "../chains/evm.adapter.js";
 import { CopilotService } from "../copilot/copilot.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { IdentityService } from "../payments/identity.service.js";
@@ -124,7 +122,7 @@ export class TransactionsService {
       prepared = await adapter.prepareTransfer(net, { from: account.address, to, asset: toAssetRef(asset), amount, speed: input.feeSpeed });
     } catch (err) {
       const name = (err as { name?: string }).name ?? "";
-      if (/EstimateGas|ExecutionReverted|ContractFunctionExecution/.test(name))
+      if (/EstimateGas|ExecutionReverted|ContractFunctionExecution|TronSimulation/.test(name))
         throw unprocessable(ErrorCode.INSUFFICIENT_FEE_BALANCE, "The network couldn't simulate this transfer. Check your balances and the recipient.");
       ChainsService.mapError(err);
     }
@@ -139,7 +137,8 @@ export class TransactionsService {
       userId,
       network,
       from: account.address,
-      to: asset.kind === "NATIVE" ? to : asset.contractAddress!,
+      // EVM token transfers are contract calls the Copilot decodes; other families pass the recipient directly.
+      to: asset.kind === "NATIVE" || network.family !== "EVM" ? to : asset.contractAddress!,
       value: asset.kind === "NATIVE" ? amount : 0n,
       data: network.family === "EVM" ? (prepared.unsignedTx.data as string) : null,
       asset,
@@ -147,7 +146,6 @@ export class TransactionsService {
       balanceBase: assetBal,
       feeBase: prepared.chosen.expectedFeeBase,
     });
-    if (network.family === "SOLANA") analysis.destination.address = to;
 
     const expiresAt = new Date(Date.now() + INTENT_TTL_MS[network.family]);
     const feeJson = {
@@ -271,10 +269,9 @@ export class TransactionsService {
         ChainsService.mapError(err);
       }
     } else {
-      const h = input.txHash!.trim();
-      const ok = network.family === "EVM" ? /^0x[0-9a-fA-F]{64}$/.test(h) : /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(h);
-      if (!ok) throw unprocessable(ErrorCode.SIGNED_TX_INVALID, "That isn't a valid transaction hash for this network");
-      hash = network.family === "EVM" ? h.toLowerCase() : h;
+      const h = adapter.normaliseTxHash(input.txHash!);
+      if (!h) throw unprocessable(ErrorCode.SIGNED_TX_INVALID, "That isn't a valid transaction hash for this network");
+      hash = h;
       intentVerified = await this.verifyBroadcastByHash(network.family, net, hash, prepared, intent.account.address).catch((err) => {
         if (err instanceof RpcUnavailableError) return null;
         throw err;
@@ -366,15 +363,8 @@ export class TransactionsService {
   }
 
   /** Wallet-broadcast mode: compare the on-chain transaction with the intent. null = not visible yet. */
-  async verifyBroadcastByHash(family: string, net: ReturnType<typeof toNetworkRef>, hash: string, prepared: Record<string, unknown>, from: string): Promise<boolean | null> {
-    if (family === "EVM") {
-      const onchain = await (this.chains.adapter("EVM") as EvmAdapter).fetchTransaction(net, hash);
-      if (!onchain) return null;
-      return onchain.from === from.toLowerCase() && compareEvmTx(prepared, onchain).length === 0;
-    }
-    const onchain = await this.chains.adapter("SOLANA").fetchTransaction(net, hash);
-    if (!onchain) return null;
-    return onchain.messageBase64 === prepared.messageBase64;
+  verifyBroadcastByHash(family: ChainFamily, net: ReturnType<typeof toNetworkRef>, hash: string, prepared: Record<string, unknown>, from: string): Promise<boolean | null> {
+    return this.chains.adapter(family).matchesIntentOnChain(net, hash, prepared, from);
   }
 
   // ── Read ─────────────────────────────────────────────────────────────────
