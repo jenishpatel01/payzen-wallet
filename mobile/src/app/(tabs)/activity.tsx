@@ -31,7 +31,10 @@ export default function Activity() {
 
   const sections = useMemo(() => {
     const s = search.trim().toLowerCase();
-    const items = (q.data?.pages.flatMap((p) => p.items) ?? []).filter(
+    // One row per transaction even if pages overlap while new activity arrives during pagination.
+    const seen = new Set<string>();
+    const all = (q.data?.pages.flatMap((p) => p.items) ?? []).filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
+    const items = all.filter(
       (t: TxItem) =>
         (cat === "all" || t.direction === cat) &&
         (!network || t.networkId === network || t.networkId.startsWith(`${network}-`) || t.networkName.toLowerCase().startsWith(network)) &&
