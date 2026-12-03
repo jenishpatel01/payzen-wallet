@@ -1,5 +1,23 @@
 # PAYZEN mobile: QA results
 
+## Phase 3 (2026-12-03)
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Type check | `npm run typecheck` | Pass |
+| Lint | `npm run lint` | Pass |
+| Unit tests | `npm test` | Pass, 40/40 (6 suites) |
+| Signer contract (phone code vs backend verification) | `cd backend && npx vitest run test/unit/mobile-signer-contract.test.ts` | Pass, 18/18 |
+| Android production bundle | `npx expo export --platform android` | Pass, 11 MB Hermes bytecode |
+| iOS production bundle | `npx expo export --platform ios` | Pass, 11 MB Hermes bytecode |
+| Android debug APK | `npx expo prebuild` + `gradlew assembleDebug` | Not completed on Windows: native libraries built, the app's codegen step hit the 260-character path limit of the bundled ninja ([details](mobile-phase3.md#android)) |
+
+New automated coverage: secure session storage and bearer headers, restart restore, offline logout, expiry; EVM/Solana/TRON derivation vectors; pre-signing checks for every family (recipient, amount, token, chain, fee, fee payer, TRON checksum and expiry, Solana programs); review-vs-input checks; swap call checks; WalletConnect proposal policy, message decoding (hidden-character detection), permit flags, `eth_sendTransaction` parsing, pairing links; reset-link parsing; notification routing.
+
+**Still not verified (no phone or emulator image on this machine):** every item in [mobile-phase3.md, section 5](mobile-phase3.md#5-device-testing), in addition to the Phase 1 list below.
+
+## Phase 1
+
 Last run: 2026-11-29. Everything here was run on a Windows development machine with no iOS simulator or Android emulator image. Results that need a real phone are listed separately and marked **not verified**.
 
 ## Automated checks
