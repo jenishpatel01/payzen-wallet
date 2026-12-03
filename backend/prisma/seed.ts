@@ -25,8 +25,12 @@ interface TokenSeed {
   contractAddress: string;
   priceSourceId: string | null;
   verified: boolean;
+  /** Where the contract address was verified */
+  verificationSource: string;
   logo: string;
 }
+
+const CIRCLE = "https://developers.circle.com/stablecoins/usdc-contract-addresses";
 
 const usdc = (networkId: string, address: string, mainnet: boolean, kind: AssetKind = "ERC20"): TokenSeed => ({
   networkId,
@@ -37,6 +41,7 @@ const usdc = (networkId: string, address: string, mainnet: boolean, kind: AssetK
   contractAddress: kind === "ERC20" ? address.toLowerCase() : address,
   priceSourceId: mainnet ? "usd-coin" : null,
   verified: true,
+  verificationSource: CIRCLE,
   logo: "/logos/usdc.png",
 });
 
@@ -49,7 +54,7 @@ export const TOKENS: TokenSeed[] = [
   usdc("avalanche-fuji", "0x5425890298aed601595a70AB815c96711a31Bc65", false),
   usdc("solana-devnet", "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", false, "SPL"),
   // Nile's test USDT, as listed by the Nile operators (nileex.io); symbol and decimals confirmed on-chain 2026-12-02.
-  { networkId: "tron-nile", symbol: "USDT", name: "Tether USD (Nile testnet)", decimals: 6, kind: "TRC20", contractAddress: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf", priceSourceId: null, verified: true, logo: "/logos/usdt.png" },
+  { networkId: "tron-nile", symbol: "USDT", name: "Tether USD (Nile testnet)", decimals: 6, kind: "TRC20", contractAddress: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf", priceSourceId: null, verified: true, verificationSource: "https://nileex.io (Nile testnet operators); symbol and decimals read on-chain", logo: "/logos/usdt.png" },
   ...MAINNET_USDC(),
 ];
 
@@ -64,12 +69,27 @@ function MAINNET_USDC(): TokenSeed[] {
     usdc("avalanche", "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", true),
     usdc("solana", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", true, "SPL"),
     // Tether's official TRC-20 USDT contract.
-    { networkId: "tron", symbol: "USDT", name: "Tether USD", decimals: 6, kind: "TRC20", contractAddress: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", priceSourceId: "tether", verified: true, logo: "/logos/usdt.png" },
+    { networkId: "tron", symbol: "USDT", name: "Tether USD", decimals: 6, kind: "TRC20", contractAddress: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", priceSourceId: "tether", verified: true, verificationSource: "https://tether.to/en/supported-protocols", logo: "/logos/usdt.png" },
   ];
+}
+
+/** Verified tokens: one row per (network, symbol) and per (network, contract); contract forms valid for the family. */
+export function assertTokensConsistent(tokens: TokenSeed[] = TOKENS) {
+  const seen = new Set<string>();
+  for (const t of tokens) {
+    for (const key of [`${t.networkId}:sym:${t.symbol}`, `${t.networkId}:addr:${t.contractAddress}`]) {
+      if (seen.has(key)) throw new Error(`Duplicate verified token ${key}`);
+      seen.add(key);
+    }
+    const ok = t.kind === "ERC20" ? /^0x[0-9a-f]{40}$/.test(t.contractAddress) : t.kind === "TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(t.contractAddress) : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(t.contractAddress);
+    if (!ok) throw new Error(`${t.networkId} ${t.symbol}: contract address is not in the canonical ${t.kind} form`);
+    if (!NETWORKS.some((n) => n.id === t.networkId)) throw new Error(`${t.symbol}: unknown network ${t.networkId}`);
+  }
 }
 
 export async function seed(prisma: PrismaClient) {
   assertRegistryConsistent();
+  assertTokensConsistent();
   for (const n of NETWORKS) {
     const data = {
       key: n.key,
@@ -87,12 +107,12 @@ export async function seed(prisma: PrismaClient) {
     };
     await prisma.blockchainNetwork.upsert({ where: { id: n.id }, create: { id: n.id, ...data }, update: data });
     const native = await prisma.supportedAsset.findFirst({ where: { networkId: n.id, kind: "NATIVE" } });
-    const nativeData = { symbol: n.native.symbol, name: n.native.name, decimals: n.native.decimals, priceSourceId: n.native.priceId, logoPath: n.logo, verified: true };
+    const nativeData = { symbol: n.native.symbol, name: n.native.name, decimals: n.native.decimals, priceSourceId: n.native.priceId, logoPath: n.logo, verified: true, verificationSource: "native asset of the network" };
     if (native) await prisma.supportedAsset.update({ where: { id: native.id }, data: nativeData });
     else await prisma.supportedAsset.create({ data: { networkId: n.id, kind: "NATIVE", contractAddress: null, ...nativeData } });
   }
   for (const t of TOKENS) {
-    const data = { symbol: t.symbol, name: t.name, decimals: t.decimals, kind: t.kind, priceSourceId: t.priceSourceId, verified: t.verified, logoPath: t.logo };
+    const data = { symbol: t.symbol, name: t.name, decimals: t.decimals, kind: t.kind, priceSourceId: t.priceSourceId, verified: t.verified, verificationSource: t.verificationSource, isCustom: false, logoPath: t.logo };
     await prisma.supportedAsset.upsert({
       where: { networkId_contractAddress: { networkId: t.networkId, contractAddress: t.contractAddress } },
       create: { networkId: t.networkId, contractAddress: t.contractAddress, ...data },
