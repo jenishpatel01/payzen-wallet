@@ -45,8 +45,10 @@ async function getKit(): Promise<IWalletKit> {
     k.on("session_request", (e) => {
       const session = k.getActiveSessions()[e.topic];
       const peer = session?.peer.metadata ?? { name: "Unknown app", url: "" };
+      // One review screen: later requests queue behind the one being reviewed.
+      const queued = useWalletConnect.getState().requests.length > 0;
       useWalletConnect.getState().pushRequest({ id: e.id, topic: e.topic, chainId: e.params.chainId, method: e.params.request.method, params: e.params.request.params, peer, verify: verifyOf(e.verifyContext) });
-      router.push("/walletconnect/request");
+      if (!queued) router.push("/walletconnect/request");
     });
     kit = k;
     return k;
