@@ -230,11 +230,16 @@ export class FakeTron {
     if (this.txs.has(id)) return { result: false, code: "DUP_TRANSACTION_ERROR", message: Buffer.from("dup").toString("hex") };
     if (sigs.length !== 1) return { result: false, code: "SIGERROR", message: "" };
     const signer = b58(tw.crypto.ecRecover(id, sigs[0]!));
-    let kind: "trx" | "trc20" = "trx";
-    let decoded = tw.deserializeTx.deserializeTransaction("TransferContract", rawHex) as { contract: { parameter: { value: Record<string, string | number> }; type: string }[]; expiration: number };
-    if (decoded.contract[0]?.type !== "TransferContract") {
-      decoded = tw.deserializeTx.deserializeTransaction("TriggerSmartContract", rawHex) as typeof decoded;
-      kind = "trc20";
+    type Decoded = { contract: { parameter: { value: Record<string, string | number> }; type: string }[]; expiration: number };
+    // The contract type sits inside the bytes; TriggerSmartContract payloads carry a contract_address.
+    let kind: "trx" | "trc20" = "trc20";
+    let decoded: Decoded;
+    try {
+      decoded = tw.deserializeTx.deserializeTransaction("TriggerSmartContract", rawHex) as Decoded;
+      if (!decoded.contract[0]?.parameter.value.contract_address) throw new Error("not a contract call");
+    } catch {
+      decoded = tw.deserializeTx.deserializeTransaction("TransferContract", rawHex) as Decoded;
+      kind = "trx";
     }
     if (decoded.expiration <= this.timestamp) return { result: false, code: "TRANSACTION_EXPIRATION_ERROR", message: "" };
     const v = decoded.contract[0]!.parameter.value;
