@@ -184,7 +184,7 @@ export const live = {
   },
 
   async networks(signal?: AbortSignal): Promise<NetworkItem[]> {
-    return (await networks(signal)).map((n) => ({ id: n.id, name: n.name, family: n.family, isTestnet: n.isTestnet, transactable: n.transactable, nativeSymbol: n.nativeSymbol }));
+    return (await networks(signal)).map((n) => ({ id: n.id, name: n.name, family: n.family, isTestnet: n.isTestnet, transactable: n.transactable, nativeSymbol: n.nativeSymbol, supportLevel: n.supportLevel }));
   },
 };
 

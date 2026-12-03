@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useApp } from "@/store/app";
 import { live } from "./live";
 import * as P from "./preview";
-import type { Range } from "./types";
+import type { NetworkItem, Range } from "./types";
 
 /**
  * Screen data hooks. In live mode they call the backend (cancellable via
@@ -94,7 +94,7 @@ export function useProfile() {
 
 export function useNetworks() {
   const mode = useMode();
-  return useQuery({
+  return useQuery<NetworkItem[]>({
     queryKey: [mode, "networks"],
     queryFn:
       mode === "live"

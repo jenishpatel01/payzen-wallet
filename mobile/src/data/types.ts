@@ -200,6 +200,8 @@ export interface NetworkItem {
   isTestnet: boolean;
   transactable: boolean;
   nativeSymbol: string;
+  /** What was verified for this network (live: from the backend; preview: none). */
+  supportLevel?: "planned" | "mock_tested" | "live_read_verified" | "live_transaction_verified";
 }
 
 export interface Insight {
