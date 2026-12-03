@@ -371,6 +371,16 @@ model SupportedAsset {
   logoPath        String?   @map("logo_path")
   /// Address verified against the issuer's official documentation
   verified        Boolean   @default(false)
+  /// Where the address was verified (issuer docs URL or network operator page). Null for custom tokens.
+  verificationSource String? @map("verification_source")
+  /// Added by a user from its contract address; metadata read from the chain, never from user input. Never verified.
+  isCustom        Boolean   @default(false) @map("is_custom")
+  /// First user who added a custom token (audit only; the row is shared, metadata comes from the chain)
+  addedByUserId   String?   @map("added_by_user_id") @db.Uuid
+  /// Last on-chain metadata check (contract code, decimals, symbol)
+  onchainCheckedAt DateTime? @map("onchain_checked_at")
+  /// Set when the chain disagreed with the registry; the token is disabled until reviewed
+  onchainMismatch String?   @map("onchain_mismatch")
   enabled         Boolean   @default(true)
   createdAt       DateTime  @default(now()) @map("created_at")
 
@@ -378,8 +388,11 @@ model SupportedAsset {
   walletAssets    WalletAsset[]
   paymentRequests PaymentRequest[]
 
-  @@unique([networkId, symbol])
+  /// Symbols are NOT unique: a custom token may reuse "USDC". Identical symbols are never assumed to be the
+  /// same asset; the contract address is the identity. Verified symbols are kept unique by the seed's checks.
+  @@index([networkId, symbol])
   @@unique([networkId, contractAddress])
+  @@index([isCustom, networkId])
   @@map("supported_assets")
 }
 
