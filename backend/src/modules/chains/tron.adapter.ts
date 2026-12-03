@@ -13,6 +13,7 @@ import {
   type FeeOption,
   type NetworkHealth,
   type NetworkRef,
+  type ObservedTransfer,
   type PreparedTx,
   type TransferRequest,
   type VerifiedSignedTx,
@@ -55,6 +56,8 @@ const PARAMS_TTL_MS = 10 * 60_000;
 const DROP_AFTER_MS = 30 * 60_000;
 
 const BASE58_ADDRESS = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
+/** keccak256("Transfer(address,address,uint256)") without 0x, as TRON logs carry topics */
+const TRANSFER_TOPIC = "ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 /** Base58 TRON address → 21-byte hex with the 0x41 prefix, lower-case. */
 export const tronHex = (base58: string) => TronWeb.address.toHex(base58).toLowerCase();
@@ -342,6 +345,61 @@ export class TronAdapter implements ChainAdapter {
       ? same(v.owner_address, ownerHex) && same(v.to_address, tronHex(req.to)) && BigInt(v.amount ?? -1) === req.amount
       : same(v.owner_address, ownerHex) && same(v.contract_address, tronHex(req.asset.contractAddress!)) && String(v.data).toLowerCase().startsWith(TRANSFER_SELECTOR);
     if (!ok || decoded.contract.length !== 1) throw new Error("TRON transaction encoding check failed");
+  }
+
+  // ── Incoming-transfer indexing ───────────────────────────────────────────
+
+  async latestBlockNumber(network: NetworkRef) {
+    return BigInt((await this.latestBlock(network)).number);
+  }
+
+  async canonicalBlockHash(network: NetworkRef, height: bigint): Promise<string | null> {
+    const pool = this.pool(network);
+    const read = async (req: TronRequest, signal: AbortSignal) => ((await req("/wallet/getblockbynum", { num: Number(height) }, signal)) as { blockID?: string }).blockID?.toLowerCase() ?? null;
+    if (pool.size >= 2) return (await pool.quorum(read, (h) => String(h), 2)).value;
+    return pool.run(read);
+  }
+
+  /**
+   * Incoming transfers in [from, to] from full-node data only (no indexer service needed):
+   * TRX from each block's TransferContract transactions, TRC-20 from the Transfer logs in
+   * `gettransactioninfobyblocknum`. Node responses use 41-prefixed hex addresses.
+   */
+  async scanBlocks(network: NetworkRef, from: bigint, to: bigint, recipients: Set<string>, tokens: Set<string>, opts: { native: boolean }): Promise<ObservedTransfer[]> {
+    if (!recipients.size || from > to) return [];
+    const word = (b58: string) => tronHex(b58).slice(2);
+    const recipientWords = new Map([...recipients].map((r) => [word(r), r]));
+    const tokenWords = new Map([...tokens].map((t) => [word(t), t]));
+    const out: ObservedTransfer[] = [];
+    for (let n = from; n <= to; n++) {
+      const block = await this.call<{ blockID?: string; transactions?: { txID: string; ret?: { contractRet?: string }[]; raw_data: { contract: { type: string; parameter: { value: Record<string, string | number> } }[] } }[] }>(network, "/wallet/getblockbynum", { num: Number(n) });
+      if (!block.blockID) throw new RpcUnavailableError(network.id, new Error(`block ${n} not available yet`));
+      const blockHash = block.blockID.toLowerCase();
+      if (opts.native) {
+        for (const tx of block.transactions ?? []) {
+          const c = tx.raw_data.contract[0];
+          if (c?.type !== "TransferContract") continue;
+          const toWord = String(c.parameter.value.to_address).toLowerCase().slice(2);
+          const recipient = recipientWords.get(toWord);
+          if (!recipient) continue;
+          out.push({ txHash: tx.txID.toLowerCase(), eventIndex: -1, blockNumber: n, blockHash, from: tronBase58(String(c.parameter.value.owner_address)), to: recipient, contract: null, amount: BigInt(c.parameter.value.amount ?? 0), success: (tx.ret?.[0]?.contractRet ?? "SUCCESS") === "SUCCESS" });
+        }
+      }
+      if (tokenWords.size) {
+        const infos = await this.call<TronTxInfo[] | Record<string, never>>(network, "/wallet/gettransactioninfobyblocknum", { num: Number(n) });
+        for (const info of Array.isArray(infos) ? infos : []) {
+          (info.log ?? []).forEach((log, i) => {
+            if (log.topics?.[0]?.toLowerCase() !== TRANSFER_TOPIC || (log.topics?.length ?? 0) < 3) return;
+            const token = tokenWords.get(log.address.toLowerCase());
+            const recipient = recipientWords.get(log.topics[2]!.toLowerCase().slice(24));
+            if (!token || !recipient) return;
+            const success = info.result !== "FAILED" && (info.receipt?.result ?? "SUCCESS") === "SUCCESS";
+            out.push({ txHash: String(info.id).toLowerCase(), eventIndex: i, blockNumber: n, blockHash, from: tronBase58(`41${log.topics[1]!.toLowerCase().slice(24)}`), to: recipient, contract: token, amount: BigInt(`0x${log.data || "0"}`), success });
+          });
+        }
+      }
+    }
+    return out;
   }
 
   // ── Verify, broadcast, status ────────────────────────────────────────────
