@@ -1,11 +1,16 @@
+import "@/lib/polyfills";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+import { clearSession, currentDeviceKey, currentToken, loadSession, nativeSessions } from "./session-store";
+
 /**
  * PAYZEN API client (same backend as the website: /api/v1).
  *
- * Sessions: the backend issues an opaque HttpOnly session cookie. iOS
- * (NSHTTPCookieStorage) and Android (OkHttp cookie jar) store and send it
- * automatically with `credentials: "include"`, so this layer never touches the
- * session token. Unsafe requests carry the session-bound CSRF token, which the
- * backend returns from GET /auth/session and which is kept in memory only.
+ * Sessions (iOS/Android): the app identifies itself with `X-PAYZEN-Client:
+ * mobile`, receives its session token in the sign-in response, keeps it in
+ * Keychain/Keystore (see session-store.ts) and sends it as a bearer token.
+ * No cookies are used (`credentials: "omit"`), so no CSRF token is needed.
+ * The web build (QA preview only) keeps the browser's cookie + CSRF flow.
  *
  * EXPO_PUBLIC_API_URL is public configuration (no secrets belong in the bundle).
  */
@@ -47,11 +52,32 @@ export interface RequestOptions {
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
+const APP_VERSION = Constants.expoConfig?.version ?? "0";
+/** "PAYZEN/<version> (<OS> <version>; <model>)": lets the account's device list name this phone. */
+export const USER_AGENT = (() => {
+  const c = Platform.constants as unknown as { Model?: string; Release?: string; systemName?: string; osVersion?: string; interfaceIdiom?: string };
+  const os = Platform.OS === "ios" ? `iOS ${String(Platform.Version)}` : Platform.OS === "android" ? `Android ${c.Release ?? String(Platform.Version)}` : Platform.OS;
+  const model = Platform.OS === "android" ? (c.Model ?? "phone") : Platform.OS === "ios" ? (c.interfaceIdiom === "pad" ? "iPad" : "iPhone") : "web";
+  return `PAYZEN/${APP_VERSION} (${os}; ${model.replace(/[^\w .-]/g, "").slice(0, 40)})`;
+})();
+
+/** Headers that identify this install to the backend (native only). */
+async function nativeHeaders(): Promise<Record<string, string>> {
+  if (!nativeSessions) return {};
+  await loadSession();
+  const h: Record<string, string> = { "X-PAYZEN-Client": "mobile", "User-Agent": USER_AGENT };
+  const dk = currentDeviceKey();
+  if (dk) h["X-Device-Key"] = dk;
+  const token = currentToken();
+  if (token) h.Authorization = `Bearer ${token}`;
+  return h;
+}
+
 async function request<T>(method: Method, path: string, body?: unknown, opts: RequestOptions = {}): Promise<{ data: T; nextCursor: string | null }> {
   if (!apiConfigured) throw new ApiError(0, "NOT_CONFIGURED", "This build has no PAYZEN server configured (EXPO_PUBLIC_API_URL).");
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...(await nativeHeaders()) };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (method !== "GET" && csrfToken) headers["X-CSRF-Token"] = csrfToken;
+  if (method !== "GET" && csrfToken && !nativeSessions) headers["X-CSRF-Token"] = csrfToken;
   if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
 
   const timeout = new AbortController();
@@ -65,7 +91,7 @@ async function request<T>(method: Method, path: string, body?: unknown, opts: Re
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: "include",
+      credentials: nativeSessions ? "omit" : "include",
       signal: timeout.signal,
     });
   } catch {
@@ -81,6 +107,7 @@ async function request<T>(method: Method, path: string, body?: unknown, opts: Re
     const e = json?.error;
     const err = new ApiError(res.status, e?.code ?? "HTTP_ERROR", e?.message ?? "Something went wrong. Please try again.", e?.details, e?.requestId);
     if (res.status === 401 && (err.code === "SESSION_EXPIRED" || err.code === "UNAUTHENTICATED") && !path.startsWith("/auth/")) {
+      await clearSession();
       sessionListeners.forEach((fn) => fn());
     }
     throw err;

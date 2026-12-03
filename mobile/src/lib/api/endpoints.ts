@@ -1,7 +1,14 @@
 import { api, setCsrfToken, type RequestOptions } from "./client";
+import { clearSession, saveSession } from "./session-store";
 import type * as T from "./types";
 
 /** Every backend call the app makes, in one place (see docs/mobile.md → API endpoints used). */
+/** Keeps the token the backend issued to this app (Keychain/Keystore only). */
+async function keep(r: T.LoginResult) {
+  if (r.status === "AUTHENTICATED" && r.session) await saveSession(r.session);
+  return r;
+}
+
 export const auth = {
   session: async (opts?: RequestOptions) => {
     const s = await api.get<T.SessionState>("/auth/session", opts);
@@ -9,16 +16,27 @@ export const auth = {
     return s;
   },
   register: (body: { email: string; password: string; displayName: string }) => api.post<{ accepted: true }>("/auth/register", body),
-  verifyEmail: (body: { email: string; code: string }) => api.post<T.LoginResult>("/auth/verify-email", body),
+  verifyEmail: async (body: { email: string; code: string }) => keep(await api.post<T.LoginResult>("/auth/verify-email", body)),
   resendVerification: (email: string) => api.post<{ accepted: true }>("/auth/verify-email/resend", { email }),
-  login: (body: { email: string; password: string }) => api.post<T.LoginResult>("/auth/login", body),
-  verifyLogin: (body: { challengeId: string; code: string }) => api.post<T.LoginResult>("/auth/login/verify", body),
+  login: async (body: { email: string; password: string }) => keep(await api.post<T.LoginResult>("/auth/login", body)),
+  verifyLogin: async (body: { challengeId: string; code: string }) => keep(await api.post<T.LoginResult>("/auth/login/verify", body)),
   forgot: (email: string) => api.post<{ accepted: true }>("/auth/forgot-password", { email }),
-  logout: async () => {
+  /** Sets a new password with the emailed token. Signs out every session, including this one. */
+  resetPassword: (body: { token: string; password: string }) => api.post<{ reset: true }>("/auth/reset-password", body),
+  changePassword: (body: { currentPassword: string; newPassword: string }) => api.post<{ changed: true }>("/auth/change-password", body),
+  /** Rotates the session token (absolute expiry unchanged). */
+  refresh: async () => {
+    const r = await api.post<{ rotated: true; expiresAt: string; session?: T.IssuedSession }>("/auth/refresh");
+    if (r.session) await saveSession(r.session);
+    return r;
+  },
+  /** Revokes the session on the server when reachable, and always removes it from this phone. */
+  logout: async (everywhere = false) => {
     try {
-      await api.post("/auth/logout", { everywhere: false });
+      await api.post("/auth/logout", { everywhere }, { timeoutMs: 8_000 });
     } finally {
       setCsrfToken(null);
+      await clearSession();
     }
   },
 };

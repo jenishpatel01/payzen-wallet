@@ -5,7 +5,9 @@ export interface Amount {
   formatted: string;
 }
 
-export type LoginResult = { status: "AUTHENTICATED"; user: { id: string; email: string } } | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: string };
+/** `session` is returned only to the native app (X-PAYZEN-Client: mobile); browsers get cookies instead. */
+export type IssuedSession = { token: string; expiresAt: string };
+export type LoginResult = { status: "AUTHENTICATED"; user: { id: string; email: string }; session?: IssuedSession } | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: string };
 export type SessionState = { authenticated: false } | { authenticated: true; user: { id: string; email: string; role: string }; csrfToken: string };
 
 export interface UserSettings {
