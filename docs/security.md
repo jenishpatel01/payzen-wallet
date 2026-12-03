@@ -44,6 +44,9 @@
 | Rate-limit counters are per process | Low (single instance) | Open: Redis throttler storage when scaling out |
 | Retention cleanup jobs not implemented | Medium (privacy) | Open: see [database.md](database.md#retention-policy-to-implement-as-scheduled-jobs-before-production) |
 | No real testnet broadcast performed | Process | Open: needs a funded testnet wallet |
+| `npm audit`: `ws` memory exhaustion via unbounded pong responses (GHSA-37g9-w4hg-h9qr), through viem, `@solana/kit` and TronWeb's ethers | High (advisory) | **Not reachable today**: the backend uses HTTP transports only and opens no WebSocket connections. No patched `ws` release exists yet; re-check and update when one ships. Never point an `RPC_URLS_*` entry at an untrusted `wss://` endpoint |
+| `npm audit`: `cross-spawn` command injection on Windows batch files (GHSA-ghv9-86vm-4v8m), through `argon2`'s and Prisma's tooling | Critical (advisory) | **Not reachable at runtime**: only install/CLI tooling spawns processes, never with user input. Fix needs `cross-spawn` 8 upstream; re-check on dependency updates |
+| TronWeb pulls in `ethers` 6 and `axios` | Low (supply chain) | Only TronWeb's codec, protobuf and crypto helpers are used; its HTTP client is not. Pinned to an exact version (6.5.2) |
 
 ## Web wallet (Phase 1)
 
@@ -57,6 +60,43 @@
 | Wrong network | Only backend-transactable testnets offered; chain id pinned in the prepared transaction and verified | Built |
 
 Details: [wallet-connection.md](wallet-connection.md).
+
+## Phase 2: new networks, provider pool, tokens, indexer
+
+### Per-adapter threat model
+
+| Adapter / network | Threat | Control | Residual risk |
+| --- | --- | --- | --- |
+| **EVM (all, incl. BNB testnet, OP Sepolia, Avalanche Fuji)** | Signed tx differs from the reviewed one (recipient, value, data, chain) | Signer recovery plus field comparison | — |
+| | Different nonce replaces another pending transaction | Nonce must equal the prepared one | Wallet-broadcast mode lets the wallet pick the nonce (then only fields are compared) |
+| | Raised gas limit / fee cap drains the fee balance | Gas ≤ 1.5×, cap ≤ 2×, worst-case fee ≤ 2× the reviewed one | — |
+| | **EIP-7702 authorization delegates the account to a contract** (full takeover) | Only legacy, EIP-2930, EIP-1559 accepted; type 4 and blob txs refused on both paths; access lists refused | Wallets that sign 7702 authorizations off-transaction are outside PAYZEN's view |
+| | RPC endpoint for the wrong chain (misconfiguration, DNS hijack) | `eth_chainId` pinned per endpoint before use; mismatch disables it | A compromised endpoint that reports the right chain id |
+| | Lying provider fakes a receipt/confirmation | With 2+ providers, receipts must agree (block hash + status) before final; otherwise held below final | Single-provider deployments; colluding providers |
+| | BNB Smart Chain: validator-set chain with fast finality; reorgs rare but possible | 5 confirmations + canonical hash re-check in the indexer | Testnet only; mainnet depth to be reviewed |
+| | Avalanche: one confirmation is final (Snowman) | `requiredConfirmations: 1` + quorum receipt check | Relies on correct node acceptance |
+| | OP Stack: L1 data fee in the cost | Receipt `l1Fee` added to the recorded fee | Pre-signing estimate shows L2 fee only (L1 fee shown after inclusion) |
+| **TRON (Nile)** | Node builds a different transaction than requested | Transactions built locally from a reference block; decoded and compared before returning | — |
+| | Signed bytes differ from the reviewed ones | `raw_data_hex` must match exactly; id recomputed; one signature recovering to the account | — |
+| | JSON re-encoding by the node changes what is broadcast | Exact signed bytes via `broadcasthex` | — |
+| | Replay (TRON has no nonces) | Expiration = intent lifetime (10 min), TaPoS reference block, network rejects duplicate ids, single-use intents | — |
+| | Wrong-network endpoint (mainnet vs Nile) | Endpoint pinned to the genesis block id | — |
+| | Unbounded energy burn | `fee_limit` = simulated energy × price × 1.3, capped at the chain maximum | Dynamic-energy contracts may cost more than simulated; the tx then fails with the fee limit spent (shown as the max fee) |
+| | EVM address pasted for TRON (or vice versa) | Base58check-only validation per family; hex forms rejected | — |
+| | TronGrid API key leakage | Key sent only to `*.trongrid.io`; URLs logged as host only | — |
+| **Solana** | Wrong-cluster endpoint | Genesis hash pinned per endpoint | — |
+| **Provider pool** | Provider outage or slowness | Per-attempt timeout, exponential backoff with jitter, circuit breaker, failover | All providers down: `503 RPC_UNAVAILABLE`, nothing sent |
+| | Quota exhaustion | Per-network concurrency limit | Shared limits across instances need Redis |
+| | Duplicate broadcast | Broadcasts fail over at most once per endpoint; the hash is stored before broadcasting; "already known" maps to the same hash | — |
+| | API keys in RPC URLs reaching logs/API | Only hosts are logged, exposed in `/networks/:id/status` or stored in indexer errors | — |
+| **Token registry** | Impersonation: custom "USDC" | Custom tokens never `verified`, kept out of `/networks/:id/assets`, `symbolCollision` flag; contract address is the identity | UI must show the custom/collision warning |
+| | Malicious token names (RTL override, zero-width, control chars) | Stripped and length-capped before storage | — |
+| | User-supplied metadata | Schema rejects it; metadata read from the chain | — |
+| | Registry entry wrong or contract changed | `validate()` and `check:live` compare code, decimals and symbol; mismatch disables the token | Proxy contracts can change logic without changing metadata |
+| **Indexer** | Invented or premature deposits | Only chain data; `PENDING` until depth and a canonical-hash re-check; failed txs never shown as received | — |
+| | Reorg after detection | Block-hash mismatch → `REORGED`, user tx `DROPPED` with reason, range rescanned; re-included transfers return to pending | Reorgs deeper than the confirmation depth |
+| | Duplicate processing / multiple instances | Unique (network, tx, event, recipient); leased cursors | — |
+| | Spam tokens in history | Only registry tokens (verified, or custom ones a user added) are recorded | A user-added custom token can still be spam: it's the user's choice and marked custom |
 
 ## Mandatory before real funds or mainnet
 Independent security review of the backend and frontend, a penetration test, a review of the signing UX against wallet phishing, multi-provider RPC verification, legal and compliance review (KYC/AML obligations depend on features and jurisdictions), incident response runbook, bug bounty. See [production-readiness.md](production-readiness.md).
