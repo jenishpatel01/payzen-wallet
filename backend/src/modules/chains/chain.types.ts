@@ -105,6 +105,23 @@ export interface NetworkHealth {
   quorumCapable?: boolean;
 }
 
+/** One incoming transfer observed on-chain (indexer input). Never inferred from balance changes on EVM/TRON. */
+export interface ObservedTransfer {
+  txHash: string;
+  /** Log index for token transfers; -1 for a transaction's native transfer */
+  eventIndex: number;
+  blockNumber: bigint;
+  /** Block hash (EVM, TRON) or slot as text (Solana) */
+  blockHash: string;
+  from: string;
+  to: string;
+  /** Canonical token contract / mint; null for the native asset */
+  contract: string | null;
+  amount: bigint;
+  /** False when the transaction failed on-chain: nothing was received */
+  success: boolean;
+}
+
 /** What a token contract reports about itself. Never taken from user input. */
 export type TokenMetadata = { isContract: false } | { isContract: true; symbol: string | null; name: string | null; decimals: number | null };
 
@@ -128,6 +145,18 @@ export interface ChainAdapter {
   isContract?(network: NetworkRef, address: string): Promise<boolean>;
   /** Reads a token contract's metadata from the chain. */
   readTokenMetadata?(network: NetworkRef, contract: string): Promise<TokenMetadata>;
+
+  // ── Incoming-transfer indexing ──
+  /** Block-range families (EVM, TRON): current head */
+  latestBlockNumber?(network: NetworkRef): Promise<bigint>;
+  /** Block-range families: transfers into `recipients` in [from, to]; tokens limited to `tokens` (canonical contracts). */
+  scanBlocks?(network: NetworkRef, from: bigint, to: bigint, recipients: Set<string>, tokens: Set<string>, opts: { native: boolean }): Promise<ObservedTransfer[]>;
+  /** Block-range families: canonical block hash at a height (cross-checked across providers when possible); null if absent */
+  canonicalBlockHash?(network: NetworkRef, height: bigint): Promise<string | null>;
+  /** Address-scanned families (Solana): transfers into `owner` newer than `until` */
+  scanAddress?(network: NetworkRef, owner: string, until: string | null, tokens: Set<string>, limit: number): Promise<{ transfers: ObservedTransfer[]; newest: string | null; gap: boolean }>;
+  /** Address-scanned families: finality of an observed transfer */
+  transferFinality?(network: NetworkRef, t: { txHash: string; firstSeenAt: Date }): Promise<"final" | "pending" | "orphaned">;
 }
 
 /** Thrown by adapters when every configured RPC endpoint failed. */
