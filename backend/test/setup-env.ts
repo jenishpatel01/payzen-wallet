@@ -24,8 +24,9 @@ Object.assign(process.env, {
   RPC_URLS_ETHEREUM_SEPOLIA: "https://rpc.invalid/sepolia",
   RPC_URLS_BASE_SEPOLIA: "https://rpc.invalid/base-sepolia",
   RPC_URLS_SOLANA_DEVNET: "https://rpc.invalid/solana-devnet",
+  RPC_URLS_TRON_NILE: "https://rpc.invalid/tron-nile",
 });
 // Real public RPCs from the developer's .env must never be used by tests.
 for (const k of Object.keys(process.env)) {
-  if (k.startsWith("RPC_URLS_") && !["RPC_URLS_ETHEREUM_SEPOLIA", "RPC_URLS_BASE_SEPOLIA", "RPC_URLS_SOLANA_DEVNET"].includes(k)) delete process.env[k];
+  if (k.startsWith("RPC_URLS_") && !["RPC_URLS_ETHEREUM_SEPOLIA", "RPC_URLS_BASE_SEPOLIA", "RPC_URLS_SOLANA_DEVNET", "RPC_URLS_TRON_NILE"].includes(k)) delete process.env[k];
 }

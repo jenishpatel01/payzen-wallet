@@ -8,6 +8,7 @@ import { PrismaService } from "../../infra/prisma.service.js";
 import { CHAIN_ADAPTERS, ChainsService, type ChainAdapters, toNetworkRef } from "./chains.service.js";
 import { EvmAdapter } from "./evm.adapter.js";
 import { SolanaAdapter } from "./solana.adapter.js";
+import { TronAdapter } from "./tron.adapter.js";
 
 const ListQuery = z.object({ testnets: z.enum(["true", "false"]).optional() });
 
@@ -82,6 +83,7 @@ export function presentAsset(a: {
       useFactory: (env: Env): ChainAdapters => ({
         EVM: new EvmAdapter(env.rpcUrls, env.RPC_TIMEOUT_MS),
         SOLANA: new SolanaAdapter(env.rpcUrls, env.RPC_TIMEOUT_MS),
+        TRON: new TronAdapter(env.rpcUrls, env.RPC_TIMEOUT_MS, { apiKey: env.TRONGRID_API_KEY }),
       }),
     },
     ChainsService,

@@ -9,10 +9,12 @@ import { PrismaService } from "../../src/infra/prisma.service.js";
 import { CHAIN_ADAPTERS, type ChainAdapters } from "../../src/modules/chains/chains.service.js";
 import { EvmAdapter } from "../../src/modules/chains/evm.adapter.js";
 import { SolanaAdapter } from "../../src/modules/chains/solana.adapter.js";
+import { TronAdapter } from "../../src/modules/chains/tron.adapter.js";
 import type { NetworkRef } from "../../src/modules/chains/chain.types.js";
 import { MailService } from "../../src/modules/mail/mail.service.js";
 import { seed } from "../../prisma/seed.js";
 import { FakeEvm } from "./fake-evm.js";
+import { FakeTron } from "./fake-tron.js";
 
 export interface TestContext {
   app: INestApplication;
@@ -20,12 +22,14 @@ export interface TestContext {
   prisma: PrismaService;
   mail: MailService;
   evm: Record<string, FakeEvm>;
+  tron: FakeTron;
   env: Env;
 }
 
 export async function createTestApp(opts: { envOverrides?: Partial<Env>; overrides?: [symbol | (abstract new (...a: never[]) => unknown), unknown][]; solanaRpc?: (n: NetworkRef) => unknown } = {}): Promise<TestContext> {
   const env = { ...loadEnv(), ...opts.envOverrides } as Env;
   const evm: Record<string, FakeEvm> = { "ethereum-sepolia": new FakeEvm(11155111), "base-sepolia": new FakeEvm(84532) };
+  const tron = new FakeTron();
   const adapters: ChainAdapters = {
     EVM: new EvmAdapter(env.rpcUrls, 1000, (n) => {
       const fake = evm[n.id];
@@ -33,6 +37,7 @@ export async function createTestApp(opts: { envOverrides?: Partial<Env>; overrid
       return fake.client(n);
     }),
     SOLANA: new SolanaAdapter(env.rpcUrls, 1000, opts.solanaRpc as never),
+    TRON: new TronAdapter(env.rpcUrls, 1000, { requestFactory: () => tron.request, pool: { sleep: async () => {} }, now: () => tron.timestamp }),
   };
   let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ENV)
@@ -44,7 +49,7 @@ export async function createTestApp(opts: { envOverrides?: Partial<Env>; overrid
   const app = moduleRef.createNestApplication({ logger: false });
   configureApp(app, env, { swagger: false, logger: false });
   await app.init();
-  return { app, http: request(app.getHttpServer()), prisma: app.get(PrismaService), mail: app.get(MailService), evm, env };
+  return { app, http: request(app.getHttpServer()), prisma: app.get(PrismaService), mail: app.get(MailService), evm, tron, env };
 }
 
 /** Empties every table (keeps migrations) and re-seeds reference data. */

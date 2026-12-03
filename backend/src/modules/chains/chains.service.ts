@@ -7,13 +7,18 @@ import type { ChainFamily } from "../../generated/prisma/enums.js";
 import { BroadcastRejectedError, RpcUnavailableError, SignedTxError, type AssetRef, type ChainAdapter, type NetworkRef } from "./chain.types.js";
 import type { EvmAdapter } from "./evm.adapter.js";
 import type { SolanaAdapter } from "./solana.adapter.js";
+import type { TronAdapter } from "./tron.adapter.js";
 import { networkDefinition, type NetworkDefinition } from "./network-registry.js";
 
 export const CHAIN_ADAPTERS = Symbol("CHAIN_ADAPTERS");
 export interface ChainAdapters {
   EVM: EvmAdapter;
   SOLANA: SolanaAdapter;
+  TRON: TronAdapter;
 }
+
+/** Human name of an address family, for messages. */
+export const FAMILY_LABEL: Record<ChainFamily, string> = { EVM: "EVM", SOLANA: "Solana", TRON: "TRON", BITCOIN: "Bitcoin" };
 
 export const toNetworkRef = (n: BlockchainNetwork): NetworkRef => ({
   id: n.id,
@@ -51,10 +56,12 @@ export class ChainsService {
 
   adapter(family: "EVM"): EvmAdapter;
   adapter(family: "SOLANA"): SolanaAdapter;
+  adapter(family: "TRON"): TronAdapter;
   adapter(family: ChainFamily): ChainAdapter;
   adapter(family: ChainFamily): ChainAdapter {
     if (family === "EVM") return this.adapters.EVM;
     if (family === "SOLANA") return this.adapters.SOLANA;
+    if (family === "TRON") return this.adapters.TRON;
     throw unprocessable(ErrorCode.UNSUPPORTED_NETWORK, "Bitcoin is not supported by this backend yet");
   }
 
@@ -135,7 +142,7 @@ export class ChainsService {
     if (!out) {
       const looksEvm = /^0x[0-9a-fA-F]{40}$/.test(value.trim());
       const hint = looksEvm && family !== "EVM" ? " That looks like an EVM address." : "";
-      throw unprocessable(ErrorCode.INVALID_ADDRESS, `Not a valid ${family === "EVM" ? "EVM" : "Solana"} ${label}.${hint}`);
+      throw unprocessable(ErrorCode.INVALID_ADDRESS, `Not a valid ${FAMILY_LABEL[family]} ${label}.${hint}`);
     }
     return out;
   }
