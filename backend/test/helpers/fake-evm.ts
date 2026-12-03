@@ -115,8 +115,14 @@ export class FakeEvm {
         return numberToHex(this.native.get(String(p[0]).toLowerCase()) ?? 0n);
       case "eth_getCode":
         return this.code.has(String(p[0]).toLowerCase()) ? "0x6080" : "0x";
-      case "eth_getTransactionCount":
-        return numberToHex(this.nonces.get(String(p[0]).toLowerCase()) ?? 0);
+      case "eth_getTransactionCount": {
+        // "pending" counts broadcast-but-unmined transactions, like a real node's mempool view.
+        const addr = String(p[0]).toLowerCase();
+        const mined = this.nonces.get(addr) ?? 0;
+        if (p[1] !== "pending") return numberToHex(mined);
+        const pending = [...this.txs.values()].filter((t) => t.from === addr && !t.receipt).map((t) => t.nonce + 1);
+        return numberToHex(Math.max(mined, ...pending));
+      }
       case "eth_estimateGas": {
         const call = p[0] as { from: string; to: string; value?: Hex; data?: Hex };
         const value = call.value ? BigInt(call.value) : 0n;

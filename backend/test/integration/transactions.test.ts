@@ -265,7 +265,9 @@ describe("submit + confirmation", () => {
   it("paginates history with a stable cursor", async () => {
     for (let i = 0; i < 3; i++) {
       const { intentId, unsigned } = await prepared();
-      await api(alice).post("/transactions/submit", { intentId, signedTransaction: await signUnsigned(signer, { ...unsigned, nonce: i }) });
+      // Each prepare sees the previous broadcast as pending and picks the next nonce.
+      expect(unsigned.nonce).toBe(i);
+      await api(alice).post("/transactions/submit", { intentId, signedTransaction: await signUnsigned(signer, unsigned) });
     }
     const p1 = await api(alice).get("/transactions?limit=2");
     expect(p1.body.data).toHaveLength(2);
