@@ -115,6 +115,19 @@ class AdminController {
       database: database ? "ok" : "down",
       networks: networks.map((n) => ({ id: n.id, integrationStatus: n.integrationStatus, enabled: n.enabled, rpcConfigured: n.rpcConfigured, transactable: n.transactable, health: health.find((h) => h.networkId === n.id) ?? null })),
       queues: { pendingTransactions: pending, awaitingBroadcast: submitted },
+      indexer: {
+        enabled: this.env.INDEXER_ENABLED && this.env.JOBS_ENABLED,
+        cursors: (await this.prisma.indexerCursor.findMany({ orderBy: [{ networkId: "asc" }, { stream: "asc" }] })).map((c) => ({
+          networkId: c.networkId,
+          stream: c.stream.startsWith("address:") ? "address" : c.stream,
+          nextBlock: c.nextBlock?.toString() ?? null,
+          failures: c.failures,
+          lastError: c.lastError,
+          retryAfter: c.retryAfter,
+          lastRunAt: c.lastRunAt,
+        })),
+        pendingTransfers: await this.prisma.chainTransfer.count({ where: { status: "PENDING" } }),
+      },
       providers: {
         marketData: this.env.MARKET_DATA_PROVIDER,
         swaps: this.env.SWAP_PROVIDER,
