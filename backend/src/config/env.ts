@@ -48,6 +48,11 @@ const EnvSchema = z
     /** Optional TronGrid key; sent only to *.trongrid.io endpoints. */
     TRONGRID_API_KEY: z.string().optional(),
 
+    /** Push delivery for the mobile app: "expo" sends through Expo's push service (APNs/FCM), "none" keeps notifications in-app only. */
+    PUSH_PROVIDER: z.enum(["none", "expo"]).default("none"),
+    /** Optional: required only when "enhanced push security" is turned on for the Expo project. */
+    EXPO_ACCESS_TOKEN: z.string().optional(),
+
     JOBS_ENABLED: bool(true),
     TX_MONITOR_INTERVAL_MS: z.coerce.number().int().min(1000).default(10_000),
 

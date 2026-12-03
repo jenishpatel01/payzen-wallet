@@ -3,6 +3,7 @@ import { ChallengeService } from "./auth/challenge.service.js";
 import { PasswordService } from "./auth/password.service.js";
 import { SessionService } from "./auth/session.service.js";
 import { NotificationsService } from "./notifications/notifications.service.js";
+import { PUSH_TRANSPORT, PushService } from "./notifications/push.service.js";
 import { SecurityEventsService } from "./security/security-events.service.js";
 
 /**
@@ -12,7 +13,8 @@ import { SecurityEventsService } from "./security/security-events.service.js";
  */
 @Global()
 @Module({
-  providers: [SessionService, PasswordService, ChallengeService, NotificationsService, SecurityEventsService],
-  exports: [SessionService, PasswordService, ChallengeService, NotificationsService, SecurityEventsService],
+  // PUSH_TRANSPORT null = Expo's HTTP API (tests replace it with an in-memory transport).
+  providers: [SessionService, PasswordService, ChallengeService, NotificationsService, PushService, SecurityEventsService, { provide: PUSH_TRANSPORT, useValue: null }],
+  exports: [SessionService, PasswordService, ChallengeService, NotificationsService, PushService, SecurityEventsService],
 })
 export class CoreModule {}
