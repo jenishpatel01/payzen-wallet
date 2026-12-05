@@ -27,6 +27,7 @@ import { NotificationsModule } from "./modules/notifications/notifications.modul
 import { SwapsModule } from "./modules/swaps/swaps.module.js";
 import { AdminModule } from "./modules/admin/admin.module.js";
 import { IndexerModule } from "./modules/indexer/indexer.module.js";
+import { ObservabilityModule } from "./modules/observability/observability.module.js";
 
 const env = loadEnv();
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -36,6 +37,10 @@ const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
     LoggerModule.forRoot({
       pinoHttp: {
         level: env.LOG_LEVEL,
+        // Every line says which deployment and release wrote it.
+        base: { service: "payzen-api", env: env.APP_ENV, ...(env.RELEASE ? { release: env.RELEASE } : {}) },
+        // 5xx at error level so log-based alerting can key on it; 4xx stay info (expected client errors).
+        customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? "error" : "info"),
         redact: { paths: LOG_REDACT_PATHS, censor: "[REDACTED]" },
         genReqId: (req, res) => {
           const incoming = req.headers["x-request-id"];
@@ -49,7 +54,7 @@ const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
           res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
         },
         autoLogging: { ignore: (req) => (req.url ?? "").startsWith("/api/v1/health") },
-        transport: env.NODE_ENV === "development" ? { target: "pino-pretty", options: { singleLine: true } } : undefined,
+        transport: env.LOG_FORMAT === "pretty" ? { target: "pino-pretty", options: { singleLine: true } } : undefined,
       },
     }),
     ThrottlerModule.forRoot({ throttlers: [{ name: "default", ttl: 60_000, limit: 300 }] }),
@@ -72,6 +77,7 @@ const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
     SwapsModule,
     IndexerModule,
     AdminModule,
+    ObservabilityModule,
   ],
   providers: [
     // Order matters: throttle → authenticate → CSRF → roles.
