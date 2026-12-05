@@ -13,7 +13,7 @@ Keeping the API behind the Next proxy (same origin) is the simplest secure setup
 
 ## Configuration
 
-All variables are documented in [`backend/.env.example`](../backend/.env.example) and validated at boot. Production rules enforced by the validator: `COOKIE_SECURE=true`, a real `EMAIL_PROVIDER`, non-empty `CORS_ORIGINS`. Store secrets in the platform's secret manager (AWS Secrets Manager, GCP Secret Manager, Doppler…), never in images or the repo.
+All variables are documented in [`backend/.env.example`](../backend/.env.example) and, per environment with secret classification, in [environment.md](environment.md). They are validated at boot. Production rules enforced by the validator: `COOKIE_SECURE=true`, a real `EMAIL_PROVIDER`, non-empty `CORS_ORIGINS`. Store secrets in the platform's secret manager (AWS Secrets Manager, GCP Secret Manager, Doppler…), never in images or the repo.
 
 Blockchain (Phase 2):
 
@@ -32,19 +32,31 @@ Frontend: `NEXT_PUBLIC_PAYZEN_BACKEND=1`, `PAYZEN_API_ORIGIN=<internal API URL>`
 
 ## Release steps
 
+Releases go through GitHub Actions ([infrastructure.md](infrastructure.md#cicd)):
+
+1. **PR → main:** `CI` must pass (tests, migration safety gate, schema-drift check, image build + scan, Compose smoke test) and the PR must be reviewed.
+2. **Release** (automatic after CI on main): publishes `payzen-api:<sha>` and `payzen-migrate:<sha>` to GHCR and, when configured, migrates and deploys **staging**, then verifies that exactly `<sha>` is serving.
+3. **Deploy production** (manual, full SHA, approval required): verifies the SHA (on main, CI green, images exist), applies forward-only migrations with the `migrate` image, triggers the deploy hook, waits for `payzen_build_info{release="<sha>"}` and readiness, runs smoke checks.
+4. **Rollback:** run **Deploy production** with the previous SHA (recorded in the run summary) and `run_migrations=false`.
+
+The same steps by hand (e.g. before the pipeline is connected):
+
 ```bash
 cd backend
 npm ci
-npm run check                     # typecheck, lint, tests (CI uses its own TEST_DATABASE_URL), build
-npx prisma migrate deploy         # forward-only, run once per release before new instances take traffic
-npm run db:seed                   # idempotent reference data (networks, assets)
-npm run check:live                # read-only: endpoint pins, heads, fees, verified-token metadata per testnet
-node --enable-source-maps dist/main.js
+npm run check                     # typecheck, lint, tests (needs TEST_DATABASE_URL), build
+npm run db:check-migrations       # blocks unreviewed destructive SQL
+docker build -t payzen-api --build-arg RELEASE=$(git rev-parse HEAD) .
+docker build -t payzen-migrate --target migrate .
+docker run --rm -e DATABASE_URL="$DIRECT_DATABASE_URL" payzen-migrate   # migrate deploy + idempotent seed
+# deploy payzen-api on the platform; it reports ready only once its migrations are applied
+curl -fsS https://api.example.com/api/v1/health/ready
+npm run check:live                # read-only RPC check of every configured testnet
 ```
 
-Container: `backend/Dockerfile` (multi-stage, non-root user, healthcheck on `/health/live`). It hasn't been built yet (Docker wasn't available on the development machine), so build and scan it in CI before relying on it.
+Container: `backend/Dockerfile` (`runtime` and `migrate` targets) and `frontend/Dockerfile`, described in [infrastructure.md](infrastructure.md#containers). The images are built, scanned and smoke-tested by CI; they have not been built on the development machine (no Docker there).
 
-Probes: liveness `GET /api/v1/health/live`, readiness `GET /api/v1/health/ready` (fails when Postgres is unreachable). Swagger is disabled in production.
+Probes: liveness `GET /api/v1/health/live`, readiness `GET /api/v1/health/ready` (fails when Postgres is unreachable, when a migration bundled with the build is pending or failed, and while draining on shutdown). Swagger is disabled in production.
 
 ## Scaling notes
 
@@ -55,8 +67,9 @@ Probes: liveness `GET /api/v1/health/live`, readiness `GET /api/v1/health/ready`
 
 ## Operations
 
-- Logs are JSON (pino) with request ids; ship them to your log platform. They contain no bodies, cookies or auth headers.
-- Error monitoring: add Sentry (or similar) with `beforeSend` scrubbing; not wired yet.
-- Metrics to add: request rate/latency by route, `transactions` by status, monitor lag (`now - min(last_checked_at)` for PENDING), RPC error rate per network, email failures.
-- Backups and retention: [database.md](database.md#backups).
+Monitoring, alerting, backups, restore, disaster recovery and the deployment checklist are in [operations.md](operations.md).
+
+- Logs are JSON (pino) with request ids, `env` and `release`; they contain no bodies, cookies or auth headers.
+- Metrics: `GET /api/v1/metrics` (Prometheus, `METRICS_TOKEN`): request latency by route, 5xx, jobs, monitor lag, transactions in flight, indexer, RPC endpoint health.
+- Error tracking: structured error logs + `payzen_http_server_errors_total`; a dedicated tracker (Sentry) is not wired yet.
 - Rotating `SESSION_SECRET` invalidates CSRF tokens and live one-time codes; sessions themselves survive (they're hashed with SHA-256, not the secret). Rotate during low traffic or add dual-key support first.
