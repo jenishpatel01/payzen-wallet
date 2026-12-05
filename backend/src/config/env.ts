@@ -22,8 +22,17 @@ const csv = z
 const EnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    /**
+     * Deployment environment, for logs, metrics and safety checks. Staging and production both
+     * run with NODE_ENV=production; APP_ENV tells them apart. Default: derived from NODE_ENV.
+     */
+    APP_ENV: z.enum(["development", "test", "staging", "production"]).optional(),
+    /** Release identifier (e.g. the git commit SHA), reported in logs and metrics. */
+    RELEASE: z.string().max(64).optional(),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+    /** json (one object per line, for log platforms) | pretty (needs the pino-pretty dev dependency). Default: pretty in development. */
+    LOG_FORMAT: z.enum(["json", "pretty"]).optional(),
     /** Public URL of the web app, used in emails and payment links */
     APP_BASE_URL: z.url().default("http://localhost:6969"),
     /** Exact origins allowed for CORS + Origin checks */
@@ -33,6 +42,20 @@ const EnvSchema = z
 
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL"),
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
+    /** CLI only (prisma.config.ts): direct, non-pooled URL for migrations. Validated here so a typo fails early. */
+    DIRECT_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL").optional(),
+
+    /** Bearer token for GET /api/v1/metrics (Prometheus). Unset = the endpoint does not exist. */
+    METRICS_TOKEN: z.string().min(32, "must be at least 32 characters").optional(),
+
+    /** On SIGTERM, readiness reports 503 for this long before the server stops accepting connections, so load balancers drain it. Default: 5000 in production, 0 otherwise. */
+    SHUTDOWN_DRAIN_MS: z.coerce.number().int().min(0).max(60_000).optional(),
+    /** Hard limit for a graceful shutdown; the process exits with code 1 after it. */
+    SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(25_000),
+    /** Max time to receive a full request (headers + body). Slow-client protection. */
+    HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(30_000),
+    /** Idle keep-alive timeout. Must exceed the load balancer's idle timeout (often 60 s) to avoid 502s. */
+    HTTP_KEEPALIVE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(65_000),
 
     /** HMAC key for CSRF tokens and challenge hashing. 32+ random bytes. */
     SESSION_SECRET: z.string().min(43, "SESSION_SECRET must be at least 32 random bytes (base64url)"),
@@ -81,6 +104,10 @@ const EnvSchema = z
     EMAIL_FROM: z.string().default("PAYZEN <no-reply@payzen.local>"),
   })
   .superRefine((env, ctx) => {
+    if ((env.APP_ENV === "staging" || env.APP_ENV === "production") && env.NODE_ENV !== "production")
+      ctx.addIssue({ code: "custom", path: ["NODE_ENV"], message: `must be "production" when APP_ENV=${env.APP_ENV}` });
+    if (env.NODE_ENV === "production" && env.LOG_FORMAT === "pretty")
+      ctx.addIssue({ code: "custom", path: ["LOG_FORMAT"], message: "pretty logs need a dev dependency; use json in production" });
     if (env.NODE_ENV === "production") {
       if (!env.COOKIE_SECURE) ctx.addIssue({ code: "custom", path: ["COOKIE_SECURE"], message: "must be true in production" });
       if (env.EMAIL_PROVIDER === "log")
@@ -91,7 +118,13 @@ const EnvSchema = z
       ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER_KEY"], message: "required for the selected EMAIL_PROVIDER" });
     if (env.MARKET_DATA_PROVIDER === "coingecko" && !env.MARKET_DATA_API_KEY)
       ctx.addIssue({ code: "custom", path: ["MARKET_DATA_API_KEY"], message: "required when MARKET_DATA_PROVIDER=coingecko" });
-  });
+  })
+  .transform((env) => ({
+    ...env,
+    APP_ENV: env.APP_ENV ?? env.NODE_ENV,
+    LOG_FORMAT: env.LOG_FORMAT ?? (env.NODE_ENV === "development" ? "pretty" : "json"),
+    SHUTDOWN_DRAIN_MS: env.SHUTDOWN_DRAIN_MS ?? (env.NODE_ENV === "production" ? 5_000 : 0),
+  }));
 
 export type Env = z.infer<typeof EnvSchema> & {
   /** networkId → ordered RPC URLs */
@@ -114,7 +147,10 @@ export function parseRpcUrls(source: NodeJS.ProcessEnv): Record<string, string[]
 }
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  const parsed = EnvSchema.safeParse(source);
+  // An empty value means "not set" (`METRICS_TOKEN=` copied from .env.example, or a blank
+  // field in a hosting dashboard), so optional settings fall back to their defaults.
+  const set = Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined && v !== ""));
+  const parsed = EnvSchema.safeParse(set);
   if (!parsed.success) {
     // Print names and messages only, never values.
     const lines = parsed.error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`);
