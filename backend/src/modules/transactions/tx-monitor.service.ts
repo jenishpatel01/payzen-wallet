@@ -3,6 +3,7 @@ import { SchedulerRegistry } from "@nestjs/schedule";
 import { ENV, type Env } from "../../config/env.js";
 import { fromBaseUnits } from "../../common/amounts.js";
 import { PrismaService } from "../../infra/prisma.service.js";
+import { JobsService } from "../../infra/jobs.service.js";
 import type { BlockchainNetwork, Transaction } from "../../generated/prisma/client.js";
 import { RpcUnavailableError } from "../chains/chain.types.js";
 import { ChainsService, toNetworkRef } from "../chains/chains.service.js";
@@ -37,12 +38,14 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
     private readonly notifications: NotificationsService,
     private readonly securityEvents: SecurityEventsService,
     private readonly scheduler: SchedulerRegistry,
+    private readonly jobs: JobsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
   onModuleInit() {
     if (!this.env.JOBS_ENABLED) return;
-    const handle = setInterval(() => void this.tick(), this.env.TX_MONITOR_INTERVAL_MS);
+    this.jobs.register("tx-monitor");
+    const handle = setInterval(() => void this.jobs.run("tx-monitor", () => this.tick()), this.env.TX_MONITOR_INTERVAL_MS);
     this.scheduler.addInterval("tx-monitor", handle);
   }
 
@@ -66,9 +69,9 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
           FOR UPDATE SKIP LOCKED
         )
         RETURNING id`;
+      // One transaction failing to check never blocks the rest of the batch; a failed
+      // claim (database unavailable) propagates to the job runner, which records it.
       for (const { id } of claimed) await this.checkOne(id).catch((err) => this.log.warn({ err, id }, "Status check failed"));
-    } catch (err) {
-      this.log.error({ err }, "Monitor tick failed");
     } finally {
       this.running = false;
     }
