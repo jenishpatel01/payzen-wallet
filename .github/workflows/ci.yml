@@ -1,0 +1,248 @@
+# Continuous integration: every pull request and every push to main.
+# Nothing here deploys or holds deployment credentials.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "24"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  backend:
+    name: Backend (typecheck, lint, migrations, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-bookworm
+        env:
+          POSTGRES_USER: payzen
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: payzen_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U payzen -d payzen_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Throwaway CI database in the job's service container. Not a secret.
+      DATABASE_URL: postgresql://payzen:ci-only-password@127.0.0.1:5432/payzen_test
+      TEST_DATABASE_URL: postgresql://payzen:ci-only-password@127.0.0.1:5432/payzen_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the migration gate diffs against the base branch
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      # test/unit/mobile-signer-contract.test.ts checks the mobile signer against the backend's
+      # verifier, so the mobile app's packages must resolve too. No install scripts needed.
+      - name: Install mobile packages (signer contract test)
+        run: npm ci --ignore-scripts
+        working-directory: mobile
+      - run: npm run typecheck
+      - run: npm run lint
+
+      - name: Migration safety gate
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/check-migrations.mjs --base "origin/${{ github.base_ref }}"
+          else
+            node scripts/check-migrations.mjs
+          fi
+      - name: Apply all migrations to an empty database
+        run: npx prisma migrate deploy
+      - name: Schema matches migrations (no drift)
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Seed is idempotent
+        run: npm run db:seed && npm run db:seed
+
+      - run: npm test
+      - run: npm run build
+
+      - name: Production dependency audit
+        # Gate on critical; the accepted high advisory (effect via the Prisma CLI) is
+        # documented in docs/security.md. New highs are caught by dependency-review on PRs.
+        run: |
+          npm audit --omit=dev || true
+          npm audit --omit=dev --audit-level=critical
+
+  web:
+    name: Web (typecheck, lint, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Build (backend mode, as deployed)
+        run: npm run build
+        env:
+          NEXT_PUBLIC_PAYZEN_BACKEND: "1"
+          PAYZEN_API_ORIGIN: http://127.0.0.1:4000
+      - name: Production dependency audit
+        run: |
+          npm audit --omit=dev || true
+          npm audit --omit=dev --audit-level=critical
+
+  mobile:
+    name: Mobile (typecheck, lint, tests, config)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --ci
+      - name: Expo config resolves
+        run: npx expo config --type public > /dev/null
+      - name: No secrets in public build config
+        # EXPO_PUBLIC_* values ship inside the app bundle. Only the allow-listed public
+        # settings may appear in eas.json; provider keys stay on the PAYZEN server.
+        run: |
+          node -e '
+            const eas = require("./eas.json");
+            const allowed = new Set(["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID"]);
+            const bad = Object.entries(eas.build ?? {}).flatMap(([profile, p]) =>
+              Object.keys(p.env ?? {}).filter((k) => !allowed.has(k)).map((k) => profile + ": " + k));
+            if (bad.length) { console.error("Unexpected build env (secrets do not belong in the app):\n" + bad.join("\n")); process.exit(1); }
+            for (const [profile, p] of Object.entries(eas.build ?? {})) {
+              const url = p.env?.EXPO_PUBLIC_API_URL ?? "";
+              if (profile !== "development" && url && !url.startsWith("https://")) { console.error(profile + ": EXPO_PUBLIC_API_URL must be https"); process.exit(1); }
+            }'
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  containers:
+    name: Container images and Compose smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [backend, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build API image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          target: runtime
+          load: true
+          tags: payzen-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Build migration image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          target: migrate
+          load: true
+          tags: payzen-migrate:ci
+          cache-from: type=gha,scope=api
+      - name: Build web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          load: true
+          tags: payzen-web:ci
+          build-args: |
+            NEXT_PUBLIC_PAYZEN_BACKEND=1
+            PAYZEN_API_ORIGIN=http://api:4000
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Images run as non-root
+        run: |
+          for img in payzen-api:ci payzen-migrate:ci payzen-web:ci; do
+            user=$(docker image inspect -f '{{.Config.User}}' "$img")
+            echo "$img user=$user"
+            [ -n "$user" ] && [ "$user" != "root" ] && [ "$user" != "0" ] || { echo "$img runs as root"; exit 1; }
+          done
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep payzen
+      - name: Scan API image (fail on fixable critical)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: payzen-api:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan web image (fail on fixable critical)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: payzen-web:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Compose smoke test
+        run: |
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "SESSION_SECRET=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')"
+            echo "METRICS_TOKEN=$(openssl rand -hex 24)"
+          } > .env
+          docker compose up -d --build --wait --wait-timeout 300
+          curl -fsS http://127.0.0.1:4000/api/v1/health/ready
+          curl -fsS http://127.0.0.1:3000/api/v1/health/ready  # through the web proxy
+          curl -fsS -o /dev/null -w "web %{http_code}\n" http://127.0.0.1:3000/
+          . ./.env && curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:4000/api/v1/metrics | grep -E '^payzen_(db_up|db_migrations_pending)[{ ]'
+          # Restart resilience: the API comes back ready after Postgres restarts.
+          docker compose restart postgres
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/api/v1/health/ready && break; sleep 2; done
+          curl -fsS http://127.0.0.1:4000/api/v1/health/ready
+          # Graceful shutdown: SIGTERM drains and exits by itself (Nest re-raises the signal: 143),
+          # not via the hard-timeout backstop (exit 1) or Docker's SIGKILL (137).
+          docker compose stop api
+          docker compose logs api | grep -q "SIGTERM received" || { echo "no graceful shutdown log"; exit 1; }
+          code=$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq api)")
+          echo "api exit code: $code"
+          [ "$code" = "143" ] || [ "$code" = "0" ]
+      - name: Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
