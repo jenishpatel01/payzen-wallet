@@ -11,7 +11,10 @@
 | [security.md](security.md) | Threat model, controls, known findings |
 | [frontend-integration.md](frontend-integration.md) | Frontend ↔ backend contract, screen by screen |
 | [testing.md](testing.md) | Test strategy and latest results |
-| [deployment.md](deployment.md) | Deploying, configuration, migrations, backups, scaling |
+| [infrastructure.md](infrastructure.md) | Deployment architecture, Docker, local development, CI/CD, hosting, DNS/TLS, Redis decision, costs |
+| [environment.md](environment.md) | Every variable per app and environment, secrets, database roles, rotation |
+| [operations.md](operations.md) | Health, logging, metrics and alerts, backups and restore, disaster recovery, incident response, deployment checklist, security hardening |
+| [deployment.md](deployment.md) | Release procedure, configuration, migrations, scaling |
 | [production-readiness.md](production-readiness.md) | What must be true before real funds or mainnet |
 | [phase-reports.md](phase-reports.md) | Per-phase implementation reports |
 | [wallet-connection.md](wallet-connection.md) | Web wallet: embedded non-custodial keys, vault encryption, signing workflow, what was verified |
