@@ -1,0 +1,130 @@
+# Production deploy. Manual only, and only for a commit that is on main and passed CI,
+# whose images Release already published. The `production` environment must be configured
+# with required reviewers (Settings → Environments → production → Required reviewers), so
+# every run waits for explicit approval before any secret is available.
+#
+# Rollback: run this workflow again with the previous release SHA and run_migrations=false.
+# Migrations are forward-only and additive (enforced by scripts/check-migrations.mjs), so
+# the previous release keeps working on the newer schema.
+#
+# Environment `production` (secrets/vars, same names as staging):
+#   secret DIRECT_DATABASE_URL, secret DEPLOY_HOOK_URL, secret METRICS_TOKEN, var API_BASE_URL
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Full 40-character commit SHA on main (CI green, images published by Release)
+        required: true
+        type: string
+      run_migrations:
+        description: Apply pending migrations before deploying (false for rollbacks)
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    outputs:
+      api: ${{ steps.names.outputs.api }}
+      migrate: ${{ steps.names.outputs.migrate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Commit is a full SHA on main
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          [[ "$RELEASE" =~ ^[0-9a-f]{40}$ ]] || { echo "release must be a full 40-character SHA"; exit 1; }
+          git merge-base --is-ancestor "$RELEASE" origin/main || { echo "$RELEASE is not on main"; exit 1; }
+      - name: CI passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          ok=$(gh run list --workflow ci.yml --commit "$RELEASE" --event push --status success --json databaseId --jq 'length')
+          [ "$ok" -ge 1 ] || { echo "No successful CI run on main for $RELEASE"; exit 1; }
+      - id: names
+        run: |
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "api=ghcr.io/$owner/payzen-api:${{ inputs.release }}" >> "$GITHUB_OUTPUT"
+          echo "migrate=ghcr.io/$owner/payzen-migrate:${{ inputs.release }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Images exist
+        run: |
+          docker manifest inspect "${{ steps.names.outputs.api }}" > /dev/null
+          docker manifest inspect "${{ steps.names.outputs.migrate }}" > /dev/null
+      - name: Migrations in this release (for the approver)
+        run: |
+          {
+            echo "### Release \`${{ inputs.release }}\`"
+            echo "Migrations bundled (forward-only; already passed the safety gate in CI):"
+            echo '```'
+            ls backend/prisma/migrations | grep -v migration_lock | tail -n 10
+            echo '```'
+            echo "run_migrations: ${{ inputs.run_migrations }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          node backend/scripts/check-migrations.mjs
+
+  deploy:
+    name: Deploy (requires approval)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      RELEASE: ${{ inputs.release }}
+      API_IMAGE: ${{ needs.verify.outputs.api }}
+      MIGRATE_IMAGE: ${{ needs.verify.outputs.migrate }}
+      DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+      DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+      METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release }}
+      - name: Production configured?
+        run: |
+          missing=""
+          for v in DEPLOY_HOOK_URL API_BASE_URL METRICS_TOKEN; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ "${{ inputs.run_migrations }}" = "true" ] && [ -z "$DIRECT_DATABASE_URL" ]; then missing="$missing DIRECT_DATABASE_URL"; fi
+          [ -z "$missing" ] || { echo "production environment is missing:$missing"; exit 1; }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Record the release currently serving (rollback target)
+        run: |
+          prev=$(curl -fsS --max-time 10 -H "Authorization: Bearer $METRICS_TOKEN" "${API_BASE_URL%/}/api/v1/metrics" \
+            | sed -n 's/^payzen_build_info{release="\([^"]*\)".*/\1/p' | head -1 || true)
+          echo "Previous release (rollback target): \`${prev:-unknown}\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Apply migrations (forward-only)
+        if: inputs.run_migrations
+        run: docker run --rm -e DATABASE_URL="$DIRECT_DATABASE_URL" "$MIGRATE_IMAGE"
+      - name: Deploy and verify
+        run: ./.github/scripts/deploy.sh

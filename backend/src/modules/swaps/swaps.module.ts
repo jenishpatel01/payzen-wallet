@@ -1,10 +1,11 @@
-import { Controller, Get, HttpCode, Inject, Injectable, Logger, Module, Param, ParseUUIDPipe, Post, type OnModuleInit } from "@nestjs/common";
+import { Controller, Get, HttpCode, Inject, Injectable, Module, Param, ParseUUIDPipe, Post, type OnModuleInit } from "@nestjs/common";
 import { SchedulerRegistry } from "@nestjs/schedule";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { getAddress, type Hex } from "viem";
 import { z } from "zod";
 import { ENV, type Env } from "../../config/env.js";
+import { JobsService } from "../../infra/jobs.service.js";
 import { fromBaseUnits, toBaseUnits } from "../../common/amounts.js";
 import { conflict, ErrorCode, notFound, unavailable, unprocessable } from "../../common/errors.js";
 import { Client, CurrentUser, type AuthUser, type ClientInfo } from "../../common/http.js";
@@ -276,15 +277,16 @@ export class SwapsService {
 
 @Injectable()
 class SwapsJobs implements OnModuleInit {
-  private readonly log = new Logger("SwapsJobs");
   constructor(
     private readonly swaps: SwapsService,
     private readonly scheduler: SchedulerRegistry,
+    private readonly jobs: JobsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
   onModuleInit() {
     if (!this.env.JOBS_ENABLED || this.env.SWAP_PROVIDER === "none") return;
-    this.scheduler.addInterval("swap-bridges", setInterval(() => void this.swaps.pollBridges().catch((err) => this.log.error({ err }, "Bridge poll failed")), 30_000));
+    this.jobs.register("swap-bridges");
+    this.scheduler.addInterval("swap-bridges", setInterval(() => void this.jobs.run("swap-bridges", () => this.swaps.pollBridges()), 30_000));
   }
 }
 

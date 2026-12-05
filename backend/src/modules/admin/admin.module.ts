@@ -8,6 +8,7 @@ import { afterCursor, decodeCursor, toPage, zPageQuery } from "../../common/pagi
 import { ApiZBody, ApiZQuery, ZBody, ZQuery } from "../../common/zod.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
+import { JobsService } from "../../infra/jobs.service.js";
 import { SessionService } from "../auth/session.service.js";
 import { ChainsService, toNetworkRef } from "../chains/chains.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -31,6 +32,7 @@ class AdminController {
     private readonly audit: AuditService,
     private readonly securityEvents: SecurityEventsService,
     private readonly notifications: NotificationsService,
+    private readonly jobs: JobsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -95,9 +97,10 @@ class AdminController {
 
   @Get("system")
   @Roles("ADMIN", "SUPPORT")
-  @ApiOperation({ summary: "Database, network RPC health and provider configuration (no secrets)" })
+  @ApiOperation({ summary: "Database, migrations, background jobs, network RPC health and provider configuration (no secrets)" })
   async system() {
     const database = await this.prisma.isHealthy();
+    const migrations = database ? await this.prisma.migrationStatus().catch(() => null) : null;
     const networks = await this.chains.listNetworks();
     const health = await Promise.all(
       networks
@@ -113,6 +116,9 @@ class AdminController {
     ]);
     return {
       database: database ? "ok" : "down",
+      migrations,
+      // Per-process: each API instance reports the job runs it performed.
+      jobs: this.jobs.snapshot(),
       networks: networks.map((n) => ({ id: n.id, integrationStatus: n.integrationStatus, enabled: n.enabled, rpcConfigured: n.rpcConfigured, transactable: n.transactable, health: health.find((h) => h.networkId === n.id) ?? null })),
       queues: { pendingTransactions: pending, awaitingBroadcast: submitted },
       indexer: {

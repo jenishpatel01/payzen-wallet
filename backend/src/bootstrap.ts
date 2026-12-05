@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { Logger } from "nestjs-pino";
 import { AppError, ErrorCode } from "./common/errors.js";
 import type { Env } from "./config/env.js";
+import { MetricsService } from "./infra/metrics.service.js";
 
 export const API_PREFIX = "api/v1";
 
@@ -15,6 +16,9 @@ export function configureApp(app: INestApplication, env: Env, opts: { swagger?: 
   if (opts.logger !== false) app.useLogger(app.get(Logger));
   express.set("trust proxy", env.TRUST_PROXY);
   express.disable("x-powered-by");
+  // First middleware, so request timing covers everything after it (including rejected requests).
+  const metrics = app.get(MetricsService);
+  if (metrics.enabled) app.use(metrics.httpMiddleware());
 
   app.use(
     helmet({

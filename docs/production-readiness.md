@@ -36,15 +36,17 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | Admin | Roles, suspension, audit log, system view | ✅ · four-eyes approval ❌ · admin MFA ❌ |
 | Data | Migrations, constraints, exact money types | ✅ |
 | Data | Retention cleanup jobs | ❌ |
-| Data | Backups with PITR + restore drills | ❌ (platform task) |
+| Data | Backups with PITR + restore drills | 🟡 tooling done (encrypted, verified dumps; guarded restore; local drill passed 2026-12-05). Hosted PITR, scheduled dumps and a drill from a hosted backup ❌ ([operations.md](operations.md#backups)) |
 | Security | Helmet, CORS, rate limits, validation, redaction, audit log | ✅ |
 | Security | Frontend CSP | 🟡 production CSP (no third-party scripts, `connect-src 'self'`); `script-src` still needs `'unsafe-inline'` for static pages |
 | Security | Shared rate limiting across instances (Redis) | ❌ |
-| Security | Dependency audit | 🟡 one accepted dev-tooling advisory ([security.md](security.md#known-findings)) |
-| Ops | Health/readiness, graceful shutdown, structured logs | ✅ |
-| Ops | Error monitoring, metrics, alerting | ❌ |
-| Ops | Container image built and scanned in CI; CI pipeline | ❌ |
-| Quality | 100 automated tests, typecheck, lint, build | ✅ |
+| Security | Dependency audit | 🟡 backend: one accepted CLI-only advisory; web: 0; mobile: 2 high / 20 moderate to review with the next Expo SDK ([security.md](security.md#known-findings)); CI audits and reviews new dependencies |
+| Ops | Health/readiness, graceful shutdown, structured logs | ✅ readiness also gates on applied migrations and drains on shutdown; shutdown order fixed (Phase 4) |
+| Ops | Error monitoring, metrics, alerting | 🟡 Prometheus metrics (HTTP, jobs, DB, transactions, indexer, RPC) and structured error logs implemented and tested; scraping, alert rules, uptime monitors and an error tracker not set up ([operations.md](operations.md)) |
+| Ops | Background-job supervision | ✅ no job can crash the process; failures counted and surfaced (Phase 4) |
+| Ops | Container image built and scanned in CI; CI pipeline | 🟡 Dockerfiles, Compose, CI (tests, migration gate, drift check, image scan, Compose smoke test), release and approval-gated production deploy implemented; not yet run on GitHub (no remote) and images never built locally (no Docker) |
+| Ops | Hosting, DNS, TLS, secrets in a secret manager | ❌ recommended design and costs in [infrastructure.md](infrastructure.md#hosting); needs accounts and a domain |
+| Quality | Automated tests, typecheck, lint, build | ✅ backend 281, web 19, mobile 40 (2026-12-05) |
 | Quality | Load tests, coverage thresholds | ❌ |
 | Frontend | Auth connected to the backend | ✅ (behind the flag) |
 | Frontend | Wallet screens connected | ✅ testnets, EVM (dashboard, portfolio, activity, send, receive, swap, payments, security, settings, notifications) · Solana signing ❌ |

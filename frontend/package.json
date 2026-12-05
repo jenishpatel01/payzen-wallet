@@ -7,9 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "trailer:capture": "node scripts/trailer/capture-site.mjs",
+    "trailer:audio": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/trailer/build-audio.mjs",
+    "trailer:render": "node scripts/trailer/render.mjs"
   },
   "dependencies": {
     "@scure/bip39": "^2.4.0",

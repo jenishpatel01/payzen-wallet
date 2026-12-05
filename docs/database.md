@@ -96,7 +96,10 @@ The cleanup jobs are not written yet. They are listed in [production-readiness.m
 
 ## Backups
 
-- Managed Postgres with point-in-time recovery (WAL archiving), 35-day window, encrypted at rest.
-- Daily logical dump (`pg_dump -Fc`) to a separate account/region, 90-day retention.
+- Managed Postgres with point-in-time recovery (WAL archiving), encrypted at rest. Window per plan: at least 7 days, 35 when the budget allows.
+- Daily encrypted logical dump (`pg_dump -Fc`) to a separate account/region: dailies kept 35 days, one per month kept 12 months.
 - Quarterly restore drill into a scratch database, verified by running the migration status check and the integration test suite against it.
 - `prisma migrate deploy` runs only forward migrations; destructive changes go through expand → migrate data → contract across releases.
+- Tooling (Phase 4): `npm run db:backup` (verified, checksummed, AES-256-GCM-encrypted `pg_dump -Fc`), `npm run db:restore` (only into an empty database, single transaction, row-count comparison), `npm run db:check-migrations` (blocks unreviewed destructive SQL and edits to committed migrations). Procedures, retention and the drill log: [operations.md](operations.md#backups).
+- Foreign keys used by cascade deletes and per-user lists are indexed (migration `20261205133126_foreign_key_indexes`). Remaining unindexed foreign keys point at reference data that is never deleted (networks, assets, quotes).
+- Migrations may use a direct URL (`DIRECT_DATABASE_URL`) while the app uses a pooled one; transaction-mode poolers break migration locks.

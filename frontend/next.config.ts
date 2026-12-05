@@ -42,6 +42,9 @@ if (process.env.NODE_ENV === "production") securityHeaders.push({ key: "Content-
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Container builds (Dockerfile) set NEXT_OUTPUT=standalone for a self-contained server.js.
+  // Unset everywhere else, so `next start`, `next dev` and Vercel builds are unchanged.
+  ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
   images: {
     // Coin logos for the Markets catalogue come from the market-data provider's image CDN.
     remotePatterns: [

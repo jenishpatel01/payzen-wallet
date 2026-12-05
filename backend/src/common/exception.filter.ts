@@ -1,4 +1,5 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, HttpStatus, Logger } from "@nestjs/common";
+import { MetricsService } from "../infra/metrics.service.js";
 import { ThrottlerException } from "@nestjs/throttler";
 import type { Response } from "express";
 import { AppError, ErrorCode } from "./errors.js";
@@ -13,12 +14,17 @@ import type { AppRequest } from "./http.js";
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly log = new Logger("Errors");
 
+  constructor(private readonly metrics: MetricsService) {}
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
     const req = ctx.getRequest<AppRequest>();
     const { status, code, message, details } = this.map(exception);
-    if (status >= 500) this.log.error({ err: exception, requestId: req.id }, "Unhandled error");
+    if (status >= 500) {
+      this.log.error({ err: exception, requestId: req.id }, "Unhandled error");
+      this.metrics.serverErrors.inc({ code });
+    }
     res.status(status).json({ error: { code, message, ...(details !== undefined ? { details } : {}), requestId: req.id ?? null } });
   }
 

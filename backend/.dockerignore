@@ -1,0 +1,15 @@
+# Keep the build context small and free of secrets and local state.
+node_modules
+dist
+coverage
+src/generated
+.pgdata
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+test
+Dockerfile
+.dockerignore
+.git

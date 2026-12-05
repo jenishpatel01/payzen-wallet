@@ -52,3 +52,41 @@ All work dated 2026-11-28. Nothing is committed to git yet.
 - **Results:** 100/100 backend tests, typecheck/lint/build clean, live read-only checks OK, `npm audit` reviewed (one accepted dev-tooling advisory).
 - **Fixed during review:** `prisma/seed.ts` loaded `.env` on import, which put developer RPC URLs back into the test process; it now loads env only when run as a CLI. The CSRF token check was moved to authenticated routes only (public auth routes rely on the Origin check), so signing in again with a live session works.
 - **Outstanding:** see [production-readiness.md](production-readiness.md).
+
+## Infrastructure, DevOps and deployment (2026-12-05)
+
+Requested as "Phase 4" of the product plan; unrelated to "Phase 4: Wallet infrastructure" above.
+
+| Area | Status | Where |
+| --- | --- | --- |
+| Infrastructure audit | ✅ done | findings below |
+| Docker (API runtime + migrate images, web image, Compose) | ✅ built and smoke-tested locally with Docker Desktop (2026-12-05): migrations + seed, readiness direct and via the web proxy, metrics auth, Postgres restart, SIGTERM drain (exit 0), non-root images. Repeated in GitHub CI, where Trivy found 0 fixable critical vulnerabilities in the API and web images | [infrastructure.md](infrastructure.md#containers) |
+| Database reliability (FK indexes, direct URL for migrations, pool error logging, migration-aware readiness, safety gate, drift check) | ✅ implemented and tested locally | [database.md](database.md#backups) |
+| Redis / BullMQ | ⏸ intentionally not added (no current need); triggers documented | [infrastructure.md](infrastructure.md#redis) |
+| Background-job supervision | ✅ implemented and tested | [architecture.md](architecture.md#background-jobs) |
+| CI/CD (PR + main checks, image release, staging, approval-gated production, rollback, nightly ops checks) | 🟡 PR checks ✅ green on GitHub (PR #1, 2026-12-05: backend 281 tests, web, mobile, dependency review, container build + scan + Compose smoke test). Release, staging and production workflows not run yet (they need a merge to `main` and hosting accounts) | [infrastructure.md](infrastructure.md#cicd) |
+| Hosting recommendation and cost estimate | ✅ documented; nothing purchased or deployed | [infrastructure.md](infrastructure.md#hosting) |
+| Secrets / environment management | ✅ validation and documentation; secret stores not set up (no accounts) | [environment.md](environment.md) |
+| Monitoring (metrics endpoint, structured logs, alert rules, uptime) | 🟡 endpoint and logs tested; scraping, alerts, uptime monitors not set up | [operations.md](operations.md#metrics) |
+| API reliability (timeouts, graceful shutdown, readiness/liveness, draining) | ✅ implemented and tested | [architecture.md](architecture.md#graceful-shutdown) |
+| Blockchain infrastructure | ✅ validated existing failover/quorum/reorg handling (tests pass); added passive RPC health metrics; signing and custody untouched; mainnet off | [operations.md](operations.md#metrics) |
+| Backup and disaster recovery | 🟡 tooling + local drill; hosted backups not operational | [operations.md](operations.md#backups) |
+| Security hardening | ✅ container, CI and dependency hardening; review table | [operations.md](operations.md#security-hardening-review-phase-4) |
+
+**Audit findings that were fixed**
+
+- `npm ci` failed on any machine without `backend/.env` (`prisma.config.ts` required `DATABASE_URL` for `prisma generate`).
+- The indexer's interval callback had no outer catch: a database error mid-tick was an unhandled rejection, which terminates Node.
+- Shutdown disconnected Prisma (in `onModuleDestroy`) before the HTTP server drained and before job intervals stopped.
+- Readiness did not notice an unmigrated database.
+- Nine foreign keys on cascade-delete paths had no index (user/account deletion scanned `transactions` and `transaction_intents`).
+- The runtime image had no way to run migrations (Prisma CLI is a dev dependency, pruned).
+- No CI, no image scanning, no migration safety checks, no restore tooling, no metrics.
+- `ws` and `cross-spawn` advisories had patched releases available (backend and web updated; mobile left for the next Expo SDK upgrade).
+- Web `.env.example` lacked variables the code reads; `PAYZEN_API_ORIGIN` being build-time was undocumented.
+
+**Remaining blockers (need accounts, money or decisions):** GitHub remote and environment
+protection rules; hosting and database accounts; domain and DNS; secret-store setup; storage bucket
+for dumps; uptime monitor and metrics scraper; first hosted restore drill; `TRUST_PROXY`
+verification on staging; `actionlint` run.
+

@@ -12,6 +12,7 @@ import {
   type FeeEstimate,
   type FeeOption,
   type NetworkHealth,
+  type PoolReport,
   type NetworkRef,
   type ObservedTransfer,
   type PreparedTx,
@@ -535,6 +536,11 @@ export class TronAdapter implements ChainAdapter {
     } catch (err) {
       return { ok: false, latestBlock: null, latencyMs: null, error: err instanceof RpcUnavailableError ? "RPC unavailable" : "RPC error", ...this.providerReport(network) };
     }
+  }
+
+  /** Passive per-network provider statistics of the pools created so far (no RPC calls). */
+  poolStats(): PoolReport[] {
+    return [...this.pools].map(([networkId, pool]) => ({ networkId, providers: pool.stats(), quorumCapable: pool.size >= 2 }));
   }
 
   private providerReport(network: NetworkRef) {

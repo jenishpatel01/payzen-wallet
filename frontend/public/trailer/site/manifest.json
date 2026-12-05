@@ -1,0 +1,180 @@
+{
+  "capturedFrom": "http://localhost:6969",
+  "capturedAt": "2026-12-03T17:12:48.497Z",
+  "light": {
+    "theme": "light",
+    "viewport": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1.5
+    },
+    "shots": [
+      {
+        "file": "light-00-section-0.jpg",
+        "id": "section-0",
+        "top": 0,
+        "height": 2340
+      },
+      {
+        "file": "light-01-about.jpg",
+        "id": "about",
+        "top": 2340,
+        "height": 1348
+      },
+      {
+        "file": "light-02-why.jpg",
+        "id": "why",
+        "top": 3688,
+        "height": 1043
+      },
+      {
+        "file": "light-03-capabilities.jpg",
+        "id": "capabilities",
+        "top": 4731,
+        "height": 1335
+      },
+      {
+        "file": "light-04-assets.jpg",
+        "id": "assets",
+        "top": 6065,
+        "height": 925
+      },
+      {
+        "file": "light-05-process.jpg",
+        "id": "process",
+        "top": 6990,
+        "height": 1199
+      },
+      {
+        "file": "light-06-ecosystem.jpg",
+        "id": "ecosystem",
+        "top": 8189,
+        "height": 1036
+      },
+      {
+        "file": "light-07-networks.jpg",
+        "id": "networks",
+        "top": 9226,
+        "height": 823
+      },
+      {
+        "file": "light-08-scenarios.jpg",
+        "id": "scenarios",
+        "top": 10048,
+        "height": 1261
+      },
+      {
+        "file": "light-09-protection.jpg",
+        "id": "protection",
+        "top": 11309,
+        "height": 1407
+      },
+      {
+        "file": "light-10-app.jpg",
+        "id": "app",
+        "top": 12716,
+        "height": 967
+      },
+      {
+        "file": "light-11-faq.jpg",
+        "id": "faq",
+        "top": 13683,
+        "height": 980
+      },
+      {
+        "file": "light-12-footer-12.jpg",
+        "id": "footer-12",
+        "top": 14663,
+        "height": 1272
+      }
+    ]
+  },
+  "dark": {
+    "theme": "dark",
+    "viewport": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1.5
+    },
+    "shots": [
+      {
+        "file": "dark-00-section-0.jpg",
+        "id": "section-0",
+        "top": 0,
+        "height": 2340
+      },
+      {
+        "file": "dark-01-about.jpg",
+        "id": "about",
+        "top": 2340,
+        "height": 1348
+      },
+      {
+        "file": "dark-02-why.jpg",
+        "id": "why",
+        "top": 3688,
+        "height": 1043
+      },
+      {
+        "file": "dark-03-capabilities.jpg",
+        "id": "capabilities",
+        "top": 4731,
+        "height": 1335
+      },
+      {
+        "file": "dark-04-assets.jpg",
+        "id": "assets",
+        "top": 6065,
+        "height": 925
+      },
+      {
+        "file": "dark-05-process.jpg",
+        "id": "process",
+        "top": 6990,
+        "height": 1199
+      },
+      {
+        "file": "dark-06-ecosystem.jpg",
+        "id": "ecosystem",
+        "top": 8189,
+        "height": 1036
+      },
+      {
+        "file": "dark-07-networks.jpg",
+        "id": "networks",
+        "top": 9226,
+        "height": 823
+      },
+      {
+        "file": "dark-08-scenarios.jpg",
+        "id": "scenarios",
+        "top": 10048,
+        "height": 1261
+      },
+      {
+        "file": "dark-09-protection.jpg",
+        "id": "protection",
+        "top": 11309,
+        "height": 1407
+      },
+      {
+        "file": "dark-10-app.jpg",
+        "id": "app",
+        "top": 12716,
+        "height": 967
+      },
+      {
+        "file": "dark-11-faq.jpg",
+        "id": "faq",
+        "top": 13683,
+        "height": 980
+      },
+      {
+        "file": "dark-12-footer-12.jpg",
+        "id": "footer-12",
+        "top": 14663,
+        "height": 1272
+      }
+    ]
+  }
+}

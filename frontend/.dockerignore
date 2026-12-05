@@ -1,0 +1,18 @@
+# Keep the build context small and free of secrets, renders and local state.
+node_modules
+.next
+out
+build
+coverage
+exports
+e2e
+scripts
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+.vercel
+Dockerfile
+.dockerignore
+.git

@@ -100,8 +100,18 @@ In-process schedulers (Nest `SchedulerRegistry`), all off when `JOBS_ENABLED=fal
 | Portfolio snapshots | hourly | One row per user per UTC day (`unique`) |
 | Bridge status | 30 s | Only when a swap provider is configured |
 
+Every job runs through `JobsService` ([`src/infra/jobs.service.ts`](../backend/src/infra/jobs.service.ts)): a run never throws (failures are logged with the job name and counted), overlapping runs of the same job are skipped, and per-job status (runs, failures, failure streak, last success, last error class) is exposed in `GET /admin/system` and as Prometheus metrics ([operations.md](operations.md#metrics)). Before Phase 4 the indexer ran as `setInterval(() => void tick())` without an outer catch, so a database error mid-tick was an unhandled rejection that terminated the process.
+
 **Why no Redis/BullMQ yet:** every job is idempotent and coordinated through Postgres row locks or unique constraints, so a second dependency adds operations cost without adding safety at current scale. Add Redis when (a) rate limiting must be shared across instances (`@nestjs/throttler` Redis storage), or (b) job volume needs retries with backoff and dead-letter queues (BullMQ). The job functions are already isolated service methods, so moving them onto BullMQ workers is mechanical.
 
 ## Graceful shutdown
 
-`enableShutdownHooks()`: intervals are removed, Prisma disconnects, HTTP stops accepting. Jobs are short and idempotent, so a kill mid-batch is safe (claimed rows are simply re-checked after `RECHECK_SECONDS`).
+On SIGTERM/SIGINT (`enableShutdownHooks()`), in this order:
+
+1. Readiness answers 503 `draining` for `SHUTDOWN_DRAIN_MS` (5 s in production) so load balancers stop routing; liveness stays 200.
+2. `JobsService` refuses new runs and waits (bounded) for in-flight ones.
+3. The HTTP server stops accepting and finishes in-flight requests.
+4. Prisma disconnects (`onApplicationShutdown`). Nest runs `onModuleDestroy` *before* closing the server, which is why the disconnect no longer lives there.
+5. A `SHUTDOWN_TIMEOUT_MS` (25 s) backstop exits with code 1 if anything hangs.
+
+Jobs are short and idempotent, so even a hard kill mid-batch is safe (claimed rows are re-checked after `RECHECK_SECONDS`; indexer leases expire).

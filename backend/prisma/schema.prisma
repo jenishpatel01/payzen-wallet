@@ -301,6 +301,7 @@ model PushToken {
   device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([userId, disabledAt])
+  @@index([deviceId])
   @@map("push_tokens")
 }
 
@@ -326,6 +327,7 @@ model UserSession {
 
   @@index([userId, revokedAt])
   @@index([expiresAt])
+  @@index([deviceId])
   @@map("user_sessions")
 }
 
@@ -497,6 +499,7 @@ model OwnershipChallenge {
 
   account WalletAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
+  @@index([accountId])
   @@map("wallet_ownership_challenges")
 }
 
@@ -548,6 +551,7 @@ model TransactionIntent {
   transaction Transaction?
 
   @@index([userId, createdAt])
+  @@index([accountId])
   @@map("transaction_intents")
 }
 
@@ -594,6 +598,8 @@ model Transaction {
   @@unique([networkId, hash, userId])
   @@index([userId, submittedAt(sort: Desc)])
   @@index([status, lastCheckedAt])
+  @@index([accountId])
+  @@index([paymentRequestId])
   @@map("transactions")
 }
 
@@ -708,6 +714,7 @@ model RecurringPaymentRule {
   executions RecurringPaymentExecution[]
 
   @@index([active, nextRunAt])
+  @@index([userId])
   @@map("recurring_payment_rules")
 }
 
@@ -780,6 +787,7 @@ model SwapOrder {
   quote SwapQuote @relation(fields: [quoteId], references: [id])
 
   @@index([status, lastCheckedAt])
+  @@index([userId])
   @@map("swap_orders")
 }
 
@@ -827,6 +835,7 @@ model ConnectedApplication {
   account WalletAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
 
   @@index([userId, disconnectedAt])
+  @@index([accountId])
   @@map("connected_applications")
 }
 

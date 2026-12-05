@@ -55,7 +55,7 @@ npm run build && npm start  # production build
 
 ```bash
 # backend/.env: CORS_ORIGINS=http://localhost:6969, COOKIE_SECURE=false (plain-http localhost), TRUST_PROXY=1
-# frontend (.env.local in the repo root):
+# frontend (.env.local in ../frontend):
 NEXT_PUBLIC_PAYZEN_BACKEND=1
 PAYZEN_API_ORIGIN=http://127.0.0.1:4000
 ```
@@ -65,13 +65,18 @@ Next proxies `/api/v1/*` to the API, so the session cookie is first-party and Ht
 ## Test
 
 ```bash
-npm test                # 100 tests: unit + integration (needs TEST_DATABASE_URL, migrated)
+npm test                # 281 tests: unit + integration (needs TEST_DATABASE_URL, migrated)
 npm run test:unit
 npm run test:int
 npm run check           # typecheck + lint + test + build
 npm run check:live      # read-only RPC smoke check of every testnet (network access)
 npm run audit:deps
+npm run db:check-migrations   # migration safety gate (destructive SQL needs a reviewed marker)
+npm run db:status             # applied vs pending migrations
+npm run db:backup / db:restore   # see ../docs/operations.md#backups
 ```
+
+Docker (API + migrate images) and Docker Compose for the whole stack: [docs/infrastructure.md](../docs/infrastructure.md).
 
 Integration tests run the real Nest app against Postgres. Blockchain RPC is replaced by an in-memory JSON-RPC node behind viem's transport, so the production adapter code (encoding, signature recovery, fee maths, receipts) is what gets tested. Test wallets sign with throwaway keys that exist only inside the test process.
 
