@@ -55,7 +55,7 @@ npm run build && npm start  # production build
 
 ```bash
 # backend/.env: CORS_ORIGINS=http://localhost:6969, COOKIE_SECURE=false (plain-http localhost), TRUST_PROXY=1
-# frontend (.env.local in the repo root):
+# frontend (.env.local in ../frontend):
 NEXT_PUBLIC_PAYZEN_BACKEND=1
 PAYZEN_API_ORIGIN=http://127.0.0.1:4000
 ```

@@ -18,6 +18,6 @@
 | [mobile.md](mobile.md) | Native mobile app (Expo/React Native): architecture, screens, security model, integration, run/build |
 | [mobile-qa.md](mobile-qa.md) | Mobile app QA results and what still needs device testing |
 
-Backend code: [`../backend`](../backend/README.md). Web frontend: repository root (`src/`). Mobile app: [`../mobile`](../mobile/README.md).
+Backend code: [`../backend`](../backend/README.md). Web frontend: [`../frontend`](../frontend/README.md); web paths in these documents (`src/`, `e2e/`, `scripts/trailer/`, `exports/`, `public/`, `next.config.ts`) are relative to that folder, and web commands run from it. Mobile app: [`../mobile`](../mobile/README.md).
 
 **One rule above all:** the PAYZEN backend is non-custodial. It never receives or stores private keys, seed phrases or signing secrets, and it never reports a transaction as successful without chain confirmation data.

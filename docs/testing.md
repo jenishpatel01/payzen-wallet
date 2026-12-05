@@ -69,6 +69,7 @@ Files: `unit/core.test.ts` (amounts, config, redaction, password, helpers), `uni
 ### Running the web tests
 
 ```bash
+cd frontend
 npm test                                  # web unit tests
 # live E2E: backend running (npm run dev in backend/, EMAIL_PROVIDER=log) and the web app in backend mode
 NEXT_PUBLIC_PAYZEN_BACKEND=1 PAYZEN_API_ORIGIN=http://127.0.0.1:4000 npx next dev -p 6969
