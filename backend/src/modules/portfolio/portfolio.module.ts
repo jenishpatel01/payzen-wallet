@@ -1,8 +1,9 @@
-import { Controller, Get, Inject, Injectable, Logger, Module, type OnModuleInit } from "@nestjs/common";
+import { Controller, Get, Inject, Injectable, Module, type OnModuleInit } from "@nestjs/common";
 import { SchedulerRegistry } from "@nestjs/schedule";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { ENV, type Env } from "../../config/env.js";
+import { JobsService } from "../../infra/jobs.service.js";
 import { Decimal, fiatValue, fromBaseUnits, money } from "../../common/amounts.js";
 import { CurrentUser, type AuthUser } from "../../common/http.js";
 import { ApiZQuery, ZQuery } from "../../common/zod.js";
@@ -127,24 +128,21 @@ export class PortfolioService {
 
 @Injectable()
 class PortfolioJobs implements OnModuleInit {
-  private readonly log = new Logger("PortfolioJobs");
   constructor(
     private readonly prisma: PrismaService,
     private readonly portfolio: PortfolioService,
     private readonly scheduler: SchedulerRegistry,
+    private readonly jobs: JobsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
   onModuleInit() {
     if (!this.env.JOBS_ENABLED) return;
+    this.jobs.register("portfolio-snapshots");
     const run = async () => {
-      try {
-        const users = await this.prisma.user.findMany({ where: { status: "ACTIVE", wallets: { some: { deletedAt: null } } }, select: { id: true, settings: { select: { currency: true } } } });
-        for (const u of users) await this.portfolio.snapshot(u.id, (u.settings?.currency as Currency) ?? "USD");
-      } catch (err) {
-        this.log.error({ err }, "Portfolio snapshot job failed");
-      }
+      const users = await this.prisma.user.findMany({ where: { status: "ACTIVE", wallets: { some: { deletedAt: null } } }, select: { id: true, settings: { select: { currency: true } } } });
+      for (const u of users) await this.portfolio.snapshot(u.id, (u.settings?.currency as Currency) ?? "USD");
     };
-    this.scheduler.addInterval("portfolio-snapshots", setInterval(() => void run(), 60 * 60_000));
+    this.scheduler.addInterval("portfolio-snapshots", setInterval(() => void this.jobs.run("portfolio-snapshots", run), 60 * 60_000));
   }
 }
 

@@ -1,9 +1,10 @@
-import { Controller, Delete, Get, Inject, Injectable, Logger, Module, Param, ParseUUIDPipe, Patch, Post, type OnModuleInit } from "@nestjs/common";
+import { Controller, Delete, Get, Inject, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, type OnModuleInit } from "@nestjs/common";
 import { SchedulerRegistry } from "@nestjs/schedule";
 import { ApiCookieAuth, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
 import { ENV, type Env } from "../../config/env.js";
+import { JobsService } from "../../infra/jobs.service.js";
 import { Client, CurrentUser, IdempotencyHeader, Public, type AuthUser, type ClientInfo } from "../../common/http.js";
 import { zPageQuery } from "../../common/pagination.js";
 import { ApiZBody, ApiZQuery, idempotencyKey, zDecimalString, ZBody, ZQuery } from "../../common/zod.js";
@@ -193,23 +194,20 @@ class PublicPayController {
 /** Minute-level jobs: expire requests, open due recurring executions. */
 @Injectable()
 class PaymentsJobs implements OnModuleInit {
-  private readonly log = new Logger("PaymentsJobs");
   constructor(
     private readonly payments: PaymentsService,
     private readonly scheduler: SchedulerRegistry,
+    private readonly jobs: JobsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
   onModuleInit() {
     if (!this.env.JOBS_ENABLED) return;
+    this.jobs.register("payments");
     const run = async () => {
-      try {
-        await this.payments.expireRequests();
-        await this.payments.createDueExecutions();
-      } catch (err) {
-        this.log.error({ err }, "Payments job failed");
-      }
+      await this.payments.expireRequests();
+      await this.payments.createDueExecutions();
     };
-    this.scheduler.addInterval("payments-jobs", setInterval(() => void run(), 60_000));
+    this.scheduler.addInterval("payments-jobs", setInterval(() => void this.jobs.run("payments", run), 60_000));
   }
 }
 
