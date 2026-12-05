@@ -3,6 +3,7 @@ import { SchedulerRegistry } from "@nestjs/schedule";
 import { ENV, type Env } from "../../config/env.js";
 import { fromBaseUnits } from "../../common/amounts.js";
 import { PrismaService } from "../../infra/prisma.service.js";
+import { JobsService } from "../../infra/jobs.service.js";
 import type { BlockchainNetwork, ChainTransfer } from "../../generated/prisma/client.js";
 import { InconsistentRpcError } from "../chains/rpc/provider-pool.js";
 import type { ChainAdapter, NetworkRef, ObservedTransfer } from "../chains/chain.types.js";
@@ -49,12 +50,15 @@ export class IndexerService implements OnModuleInit, OnApplicationShutdown {
     private readonly chains: ChainsService,
     private readonly notifications: NotificationsService,
     private readonly scheduler: SchedulerRegistry,
+    private readonly jobs: JobsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
   onModuleInit() {
     if (!this.env.JOBS_ENABLED || !this.env.INDEXER_ENABLED) return;
-    const handle = setInterval(() => void this.tick(), this.env.INDEXER_INTERVAL_MS);
+    this.jobs.register("indexer");
+    // The runner catches rejections (e.g. database unavailable mid-tick); a bare `void this.tick()` would crash the process.
+    const handle = setInterval(() => void this.jobs.run("indexer", () => this.tick()), this.env.INDEXER_INTERVAL_MS);
     this.scheduler.addInterval("indexer", handle);
   }
 
