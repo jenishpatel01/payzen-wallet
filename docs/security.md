@@ -40,12 +40,14 @@
 | Finding | Severity | Status |
 | --- | --- | --- |
 | `npm audit`: `effect` ReDoS (GHSA-7589-6fvf-x4pw) via `prisma` CLI → `@prisma/config` | High (advisory) | **Not reachable at runtime**: only the Prisma CLI's config loader uses it, on our own config file. The runtime client doesn't include it. The suggested fix downgrades to Prisma 6, so it's accepted until Prisma ships a patched `@prisma/config`. Re-check on every Prisma upgrade. |
-| Frontend has no Content-Security-Policy header | Medium | Open: add a CSP to `next.config.ts` before production |
-| Rate-limit counters are per process | Low (single instance) | Open: Redis throttler storage when scaling out |
+| Frontend CSP keeps `script-src 'unsafe-inline'` | Medium | Partly resolved: a production CSP exists in `next.config.ts` (no third-party scripts, `connect-src 'self'`, `frame-ancestors 'none'`; verified on the standalone build 2026-12-05). Nonces would remove `'unsafe-inline'` but force dynamic rendering |
+| Rate-limit counters are per process | Low (single instance) | Open: Redis throttler storage when scaling out ([infrastructure.md](infrastructure.md#redis)). Correct `TRUST_PROXY` is required, or users behind a proxy share one bucket |
+| `src/lib/market/coingecko.server.ts` (web) has no `server-only` guard | Low | The key is read only by route handlers and was absent from every client bundle (checked 2026-12-05). Add `import "server-only"` so a future client import fails the build |
 | Retention cleanup jobs not implemented | Medium (privacy) | Open: see [database.md](database.md#retention-policy-to-implement-as-scheduled-jobs-before-production) |
 | No real testnet broadcast performed | Process | Open: needs a funded testnet wallet |
-| `npm audit`: `ws` memory exhaustion via unbounded pong responses (GHSA-37g9-w4hg-h9qr), through viem, `@solana/kit` and TronWeb's ethers | High (advisory) | **Not reachable today**: the backend uses HTTP transports only and opens no WebSocket connections. No patched `ws` release exists yet; re-check and update when one ships. Never point an `RPC_URLS_*` entry at an untrusted `wss://` endpoint |
-| `npm audit`: `cross-spawn` command injection on Windows batch files (GHSA-ghv9-86vm-4v8m), through `argon2`'s and Prisma's tooling | Critical (advisory) | **Not reachable at runtime**: only install/CLI tooling spawns processes, never with user input. Fix needs `cross-spawn` 8 upstream; re-check on dependency updates |
+| `npm audit`: `ws` memory exhaustion via unbounded pong responses (GHSA-37g9-w4hg-h9qr), through viem, `@solana/kit` and TronWeb's ethers | High (advisory) | **Fixed 2026-12-05**: `ws` 8.23.1 everywhere (backend: viem updated in range and a scoped npm `overrides` for TronWeb's ethers; web: viem updated in range, 0 production advisories left). It was not reachable anyway: the backend adapters use HTTP transports only and the browser uses its native WebSocket |
+| `npm audit`: `cross-spawn` command injection on Windows (GHSA-ghv9-86vm-4v8m and related) | Critical (advisory) | **Fixed 2026-12-05**: `cross-spawn` 7.1.2 via `npm audit fix` (was install/CLI tooling only) |
+| Mobile `npm audit --omit=dev`: 20 moderate, 2 high (`ws` via viem; `glob`/`minimatch` via Expo tooling) | Review | Not changed in Phase 4: lockfile changes can't be device-tested here. React Native uses its native WebSocket, and glob/minimatch run at build time. Upgrade with the next Expo SDK update and re-audit before the first store release |
 | TronWeb pulls in `ethers` 6 and `axios` | Low (supply chain) | Only TronWeb's codec, protobuf and crypto helpers are used; its HTTP client is not. Pinned to an exact version (6.5.2) |
 
 ## Web wallet (Phase 1)
