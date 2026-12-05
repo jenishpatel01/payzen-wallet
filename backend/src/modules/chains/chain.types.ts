@@ -125,6 +125,13 @@ export interface ObservedTransfer {
 /** What a token contract reports about itself. Never taken from user input. */
 export type TokenMetadata = { isContract: false } | { isContract: true; symbol: string | null; name: string | null; decimals: number | null };
 
+/** Provider pool statistics for one network (endpoint hosts only, never full URLs). */
+export interface PoolReport {
+  networkId: string;
+  providers: NonNullable<NetworkHealth["providers"]>;
+  quorumCapable: boolean;
+}
+
 export interface ChainAdapter {
   readonly family: ChainFamily;
   /** Canonical form of a valid address, or null. */
@@ -139,6 +146,8 @@ export interface ChainAdapter {
   broadcast(network: NetworkRef, signed: string): Promise<string>;
   getStatus(network: NetworkRef, tx: { hash: string; from: string; nonce: bigint | null; submittedAt: Date; prepared?: Record<string, unknown> }): Promise<ChainTxStatus>;
   health(network: NetworkRef): Promise<NetworkHealth>;
+  /** Passive provider statistics for metrics (no RPC calls). */
+  poolStats?(): PoolReport[];
   /** Wallet-broadcast mode: does the on-chain transaction match the prepared intent? null = not visible yet. */
   matchesIntentOnChain(network: NetworkRef, hash: string, prepared: Record<string, unknown>, from: string): Promise<boolean | null>;
   /** True when the address holds contract code (Copilot). Families without the concept omit it. */
