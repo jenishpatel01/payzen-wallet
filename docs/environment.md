@@ -1,0 +1,143 @@
+# Environment and secrets
+
+Every configuration value PAYZEN reads, which of them are secrets, and how they differ between
+development, staging and production. Templates with safe placeholders: [`backend/.env.example`](../backend/.env.example),
+[`frontend/.env.example`](../frontend/.env.example), [`mobile/.env.example`](../mobile/.env.example),
+[`.env.example`](../.env.example) (Docker Compose).
+
+## Rules
+
+1. **Three separate environments, nothing shared:** separate databases, database roles, session
+   secrets, metrics tokens and provider keys for development, staging and production. A staging
+   credential must never open production.
+2. **Secrets live in the hosting provider's secret store** (Render/Railway environment groups,
+   Vercel encrypted env vars, GitHub environment secrets for the pipeline). Never in the
+   repository, Docker images, `eas.json`, chat or tickets. `.env` files are gitignored; only
+   `.env.example` with placeholders is committed.
+3. **Browser and app bundles hold no secrets.** Anything named `NEXT_PUBLIC_*` (web) or `EXPO_PUBLIC_*`
+   (mobile) is compiled into code anyone can read. Provider keys stay on the PAYZEN server. CI
+   enforces an allow-list for `eas.json`.
+4. **Fail closed at startup.** The API validates every variable at boot ([`src/config/env.ts`](../backend/src/config/env.ts))
+   and refuses to start on a missing or malformed value, printing variable names and reasons,
+   never values. An empty value counts as unset.
+5. **No private keys or recovery phrases anywhere in configuration.** PAYZEN is non-custodial; there is
+   no signing key to configure.
+
+## API (backend)
+
+Secret = must be stored in the secret manager. **Req** = required (process won't start without it).
+
+| Variable | Secret | Default | Development | Staging | Production |
+| --- | --- | --- | --- | --- | --- |
+| `NODE_ENV` | | `development` | `development` | `production` | `production` |
+| `APP_ENV` | | from `NODE_ENV` | — | `staging` | `production` |
+| `RELEASE` | | — | — | baked into image (git SHA) | baked into image |
+| `PORT` | | `4000` | | platform | platform |
+| `LOG_LEVEL` / `LOG_FORMAT` | | `info` / pretty in dev, json otherwise | | `info`/`json` | `info`/`json` (pretty refused) |
+| `APP_BASE_URL` | | `http://localhost:6969` | local web URL | `https://app.staging…` | `https://app…` |
+| `CORS_ORIGINS` | | — | local web URL | staging web origin | web origin (**req** in production) |
+| `TRUST_PROXY` | | `0` | `1` behind `next dev` | count of proxies, verify | count of proxies, verify |
+| `DATABASE_URL` | ✅ **req** | — | local cluster | staging DB (pooled OK) | production DB (pooled OK) |
+| `DIRECT_DATABASE_URL` | ✅ | — | — | CLI/migrations only | CLI/migrations only |
+| `DATABASE_POOL_MAX` | | `10` | | ≤ DB limit ÷ instances | ≤ DB limit ÷ instances |
+| `SESSION_SECRET` | ✅ **req** | — | random | random (unique) | random (unique) |
+| `SESSION_TTL_HOURS`, `SESSION_IDLE_MINUTES` | | 168, 720 | | | |
+| `COOKIE_SECURE` | | `true` | `false` (plain http) | `true` | `true` (**enforced**) |
+| `LOGIN_OTP_NEW_DEVICE` | | `true` | | `true` | `true` |
+| `ALLOW_MAINNET` | | `false` | `false` | `false` | **`false`** until audit |
+| `RPC_URLS_<NETWORK>` | ✅ if URL has a key | — | public testnet URLs | own provider keys, 2+ per network | own provider keys, 2+ per network |
+| `RPC_TIMEOUT_MS` | | `10000` | | | |
+| `TRONGRID_API_KEY` | ✅ | — | | optional | optional |
+| `JOBS_ENABLED` | | `true` | | `true` | `true` (or only on a worker) |
+| `TX_MONITOR_INTERVAL_MS` | | `10000` | | | |
+| `INDEXER_ENABLED` + `INDEXER_*` | | `false` | | `true` once RPC plans are sized | as staging |
+| `MARKET_DATA_PROVIDER` / `MARKET_DATA_API_KEY` / `MARKET_DATA_PLAN` | key ✅ | `none` | | `coingecko` + key | `coingecko` + key |
+| `PRICE_STALE_SECONDS` | | `300` | | | |
+| `SWAP_PROVIDER` / `LIFI_API_KEY` / `LIFI_INTEGRATOR` | key ✅ | `none` | | | |
+| `EMAIL_PROVIDER` / `EMAIL_PROVIDER_KEY` / `EMAIL_FROM` | key ✅ | `log` | `log` | `resend` + key | `resend` + key (`log` **refused**) |
+| `PUSH_PROVIDER` / `EXPO_ACCESS_TOKEN` | token ✅ | `none` | | `expo` | `expo` |
+| `METRICS_TOKEN` | ✅ | — (endpoint off) | optional | 32+ chars | 32+ chars |
+| `SHUTDOWN_DRAIN_MS` | | 5000 prod, 0 otherwise | | | ≈ load-balancer health interval |
+| `SHUTDOWN_TIMEOUT_MS` | | `25000` | | below platform kill timeout | below platform kill timeout |
+| `HTTP_REQUEST_TIMEOUT_MS` / `HTTP_KEEPALIVE_TIMEOUT_MS` | | 30000 / 65000 | | | keep-alive > LB idle timeout |
+
+Production rules enforced at boot: `COOKIE_SECURE=true`, real `EMAIL_PROVIDER`, non-empty
+`CORS_ORIGINS`, JSON logs; `APP_ENV=staging|production` requires `NODE_ENV=production`.
+
+Operations-only (scripts, not the API): `BACKUP_DATABASE_URL` ✅ (read-only role, direct URL),
+`BACKUP_PASSPHRASE` ✅ (encrypts backup archives; store it apart from the backups), `PG_BIN`.
+
+## Web (frontend)
+
+| Variable | Secret | When read | Notes |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_PAYZEN_BACKEND` | public | build | `1` = live backend mode |
+| `NEXT_PUBLIC_ONRAMP_PROVIDER` | public | build | defaults to `simulated` |
+| `PAYZEN_API_ORIGIN` | not secret, server-only | **build** | compiled into the routing manifest; rebuild to change. Per environment: staging and production builds differ |
+| `COINGECKO_API_KEY` | ✅ server-only | run time | used only by `/api/market/*` route handlers; verified absent from client bundles |
+| `COINGECKO_API_PLAN` | | run time | `demo` / `pro` |
+
+On Vercel, set the variables per environment (Preview = staging values, Production = production).
+For the web container they are build arguments (public ones) and runtime env (`COINGECKO_API_KEY`).
+
+## Mobile
+
+| Variable | Secret | Notes |
+| --- | --- | --- |
+| `EXPO_PUBLIC_API_URL` | public | per EAS profile in `eas.json`; https outside `development` (CI-enforced) |
+| `EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID` | public (client id) | from Reown Cloud |
+
+APNs/FCM credentials live in the Expo project (EAS credentials), not in the repository. The server
+side of push uses `PUSH_PROVIDER`/`EXPO_ACCESS_TOKEN` on the API.
+
+## CI/CD (GitHub)
+
+| Name | Kind | Scope | Purpose |
+| --- | --- | --- | --- |
+| `DIRECT_DATABASE_URL` | secret | environments `staging`, `production` | migration role, direct URL |
+| `DEPLOY_HOOK_URL` | secret | environments | provider deploy hook (treat as a credential) |
+| `METRICS_TOKEN` | secret | environments | release verification after deploy |
+| `API_BASE_URL` | variable | environments | `https://api…` |
+| `STAGING_API_BASE_URL`, `PRODUCTION_API_BASE_URL` | variable | repository | nightly readiness check |
+| `RPC_URLS_JSON` | secret | repository | optional own RPC URLs for the nightly check |
+
+Environment secrets are released to a job only after the environment's protection rules pass
+(required reviewers for `production`).
+
+## Database roles (least privilege)
+
+| Role | Used by | Privileges |
+| --- | --- | --- |
+| `payzen_migrator` | migrate container (`DIRECT_DATABASE_URL`) | owns the schema: DDL + DML |
+| `payzen_app` | API (`DATABASE_URL`) | `SELECT, INSERT, UPDATE, DELETE` on tables, `USAGE` on sequences; no DDL |
+| `payzen_backup` | backup job (`BACKUP_DATABASE_URL`) | read-only (`pg_read_all_data`) |
+
+```sql
+-- run once per environment as the database owner; replace the passwords from your secret manager
+CREATE ROLE payzen_app LOGIN PASSWORD '...';
+GRANT CONNECT ON DATABASE payzen TO payzen_app;
+GRANT USAGE ON SCHEMA public TO payzen_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE payzen_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO payzen_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE payzen_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO payzen_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO payzen_app;
+CREATE ROLE payzen_backup LOGIN PASSWORD '...';
+GRANT pg_read_all_data TO payzen_backup;
+```
+
+Some managed providers create one owner role per database and limit custom roles on free tiers;
+there, use the owner for migrations and at least keep it out of the API if the plan allows a
+second role.
+
+## Rotation
+
+| Secret | How | Effect |
+| --- | --- | --- |
+| `SESSION_SECRET` | set new value, redeploy | CSRF tokens and live one-time codes become invalid (users retry); sessions survive (stored as SHA-256 hashes). Rotate in low traffic. |
+| Database passwords | create the new password on the role, update `DATABASE_URL` / `DIRECT_DATABASE_URL`, redeploy, then revoke the old one | zero downtime when the provider allows two passwords or a new role swap |
+| `METRICS_TOKEN` | update API and the scraper together | scrapes fail between the two changes |
+| Provider keys (Resend, CoinGecko, RPC, TronGrid, LI.FI, Expo) | issue a new key at the provider, update, redeploy, revoke old | none if done in that order |
+| `DEPLOY_HOOK_URL` | regenerate in the provider, update the GitHub environment secret | old hook stops working |
+| `BACKUP_PASSPHRASE` | new value for new backups; **keep old passphrases** as long as backups made with them are retained | none |
+
+Rotate immediately after any suspected exposure (a secret in a log, commit, screenshot or chat), when
+someone with access leaves, and at least yearly. Record rotations in the incident or change log.
