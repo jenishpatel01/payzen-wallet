@@ -33,6 +33,21 @@ Each integration test truncates and re-seeds the test DB, and clears the in-memo
 | Database connection failure | `health › database outage` (readiness 503, no driver details leaked) |
 | Tampered signed transaction | `rejects a signed transaction that differs…`, `… signed by a different key`, Solana message mismatch |
 
+## Results (2026-12-05, infrastructure and deployment)
+
+All on the development machine (Windows 11, Node 24.22, PostgreSQL 18.3).
+
+| Suite | Result |
+| --- | --- |
+| Backend typecheck, lint | ✅ |
+| Backend tests (unit + integration on Postgres) | ✅ 281 passed (22 files): 267 existing + 14 new |
+| Web typecheck, lint, tests, production build, standalone build | ✅ 19 tests; lint 0 errors, 1 existing warning |
+| Mobile typecheck, lint, tests | ✅ 40 tests |
+
+New tests: `test/unit/infra.test.ts` (deployment config rules; empty env values are unset; job runner never throws, records failures without messages, skips overlaps, drains on shutdown, exports metrics) and `test/integration/observability.test.ts` (metrics require the token and don't exist without one; route-pattern labels; no secrets in output; readiness fails on a failed migration and while draining; `app.close()` waits for an in-flight job before the pool closes).
+
+Infrastructure checks run by hand: clean-context install/build/prune and a production-mode run of the pruned API; the standalone web server proxying to it; migration gate and drift-check positive and negative cases; encrypted backup → restore drill with tamper, wrong-passphrase and non-empty-target refusals. Details: [infrastructure.md](infrastructure.md#what-was-verified). Not run here: Docker builds, Compose and the GitHub workflows (CI runs them).
+
 ## Results (2026-12-03, Phase 2 multi-chain infrastructure)
 
 ```
