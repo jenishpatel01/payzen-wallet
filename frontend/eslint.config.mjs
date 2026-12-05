@@ -12,10 +12,6 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // The backend has its own TypeScript + ESLint setup.
-    "backend/**",
-    // The mobile app (Expo) has its own TypeScript + ESLint setup.
-    "mobile/**",
   ]),
 ]);
 
