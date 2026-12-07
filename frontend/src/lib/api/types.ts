@@ -12,7 +12,17 @@
 
 export type LoginResult =
   | { status: "AUTHENTICATED"; user: { id: string; email: string } }
-  | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: string };
+  | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: string }
+  /** Two-step verification is on: an authenticator or backup code completes the sign-in. */
+  | { status: "MFA_REQUIRED"; challengeId: string; expiresAt: string; methods: ("totp" | "backup_code")[] };
+
+export interface MfaStatus {
+  /** False when the server has no MFA_ENCRYPTION_KEY configured */
+  available: boolean;
+  enabled: boolean;
+  enabledAt: string | null;
+  backupCodesRemaining: number;
+}
 
 export type SessionState =
   | { authenticated: false }
