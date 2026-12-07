@@ -36,10 +36,11 @@ Public routes are marked 🌐; everything else needs a session.
 
 **Auth** ([authentication.md](authentication.md))
 - 🌐 `POST /auth/register` (always 202) · 🌐 `POST /auth/verify-email` · 🌐 `POST /auth/verify-email/resend`
-- 🌐 `POST /auth/login` → `AUTHENTICATED` | `OTP_REQUIRED {challengeId}` · 🌐 `POST /auth/login/verify`
+- 🌐 `POST /auth/login` → `AUTHENTICATED` | `OTP_REQUIRED {challengeId}` | `MFA_REQUIRED {challengeId, methods}` · 🌐 `POST /auth/login/verify` · 🌐 `POST /auth/login/mfa {challengeId, code}`
+- `POST /auth/reauthenticate {password, code?}` → `{validUntil}` · `GET /auth/mfa` · `POST /auth/mfa/totp/setup` · `POST /auth/mfa/totp/enable {code}` · `POST /auth/mfa/disable {code}` · `POST /auth/mfa/backup-codes {code}` (changes need a recent sign-in: `403 REAUTHENTICATION_REQUIRED`)
 - `POST /auth/logout {everywhere?}` · `POST /auth/refresh` · 🌐 `GET /auth/session`
 - Native app (`X-PAYZEN-Client: mobile` + `X-Device-Key`): sign-in responses include `session {token, expiresAt}` and no cookies; send `Authorization: Bearer`. See [authentication.md](authentication.md#native-app-sessions-phase-3).
-- 🌐 `POST /auth/forgot-password` (always 202) · 🌐 `POST /auth/reset-password` · `POST /auth/change-password`
+- 🌐 `POST /auth/forgot-password` (always 202) · 🌐 `POST /auth/reset-password {token, password, code?}` · `POST /auth/change-password`
 
 **Users**
 - `GET /users/me` · `PATCH /users/me` · `DELETE /users/me` (password + `confirm: "DEACTIVATE"`)
@@ -73,8 +74,8 @@ Public routes are marked 🌐; everything else needs a session.
 
 **Security**
 - `GET /security/overview` · `GET /security/events` · `POST /security/events/:id/resolve`
-- `GET /security/sessions` · `DELETE /security/sessions/:id` · `POST /security/sessions/revoke-others`
-- `GET /security/devices` · `POST /security/devices/:id/trust` · `DELETE /security/devices/:id`
+- `GET /security/sessions` · `DELETE /security/sessions/:id` · `POST /security/sessions/revoke-others` (recent sign-in)
+- `GET /security/devices` · `POST /security/devices/:id/trust` (recent sign-in) · `DELETE /security/devices/:id`
 - `GET /security/approvals` · `POST /security/approvals/scan` · `POST /security/approvals/:id/refresh` · `POST /security/approvals/:id/revoke` (prepares a tx)
 - `GET|POST /security/apps` · `DELETE /security/apps/:id`
 
