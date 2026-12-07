@@ -7,6 +7,7 @@ import { Card, CardHeader, EmptyState, Pill, RiskBadge, Switch } from "@/compone
 import { Sheet } from "@/components/ui/sheet";
 import { TokenBadge } from "@/components/ui/token-badge";
 import { CopilotReview, ErrorNote, SignAndSubmit, TxProgress } from "@/components/app/live-tx";
+import { TwoStepCard } from "@/components/app/security/two-step-card";
 import { errorMessage } from "@/lib/api/client";
 import { securityApi, walletsApi } from "@/lib/api/endpoints";
 import { Field, Input } from "@/components/ui/primitives";
@@ -86,6 +87,7 @@ export function LiveOverview() {
             {!items.length && <li className="py-4 text-center text-[13px] text-ink-muted">Loading checks…</li>}
           </ul>
         </Card>
+        <TwoStepCard />
         <Card className="p-5">
           <CardHeader
             title="Signed-in sessions"
