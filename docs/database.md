@@ -78,28 +78,42 @@ Phase 2 changes: `ChainFamily` gained `TRON`, `AssetKind` gained `TRC20`; `suppo
 
 Key indexes: `transactions(status, last_checked_at)` for the monitor, `transactions(user_id, submitted_at DESC)` for history, `notifications(user_id, read_at, created_at DESC)`, `security_events(user_id, created_at DESC)`, `audit_logs(action, created_at DESC)`, expiry indexes on `user_sessions`, `auth_challenges`, `idempotency_keys`.
 
-## Retention policy (to implement as scheduled jobs before production)
+## Retention
 
-| Data | Keep | Then |
-| --- | --- | --- |
-| `auth_challenges` | until expiry + 7 days | delete |
-| `user_sessions` | until expiry + 30 days | delete |
-| `idempotency_keys` | 24 h (`expires_at`) | delete |
-| `transaction_intents` (unsubmitted) | 7 days | delete |
-| `notifications` | 180 days | delete |
-| `security_events` | 2 years | delete |
-| `audit_logs` | 7 years (financial record-keeping; confirm with counsel) | archive to cold storage |
-| `transactions`, `payment_requests` | life of account + legal retention | anonymise on account erasure |
-| Deactivated users | 30-day grace | scrub email/profile, keep pseudonymous financial records |
+The `retention-cleanup` job ([`retention.service.ts`](../backend/src/modules/retention/retention.service.ts))
+deletes expired **operational** rows: every `RETENTION_INTERVAL_MINUTES` (default 6 h, first run 60 s
+after start), in batches of `RETENTION_BATCH_SIZE` (1000) up to `RETENTION_MAX_BATCHES` (50) per table
+per run, each batch its own short transaction using `FOR UPDATE SKIP LOCKED` (several instances split
+the work instead of blocking each other). Every predicate is served by an index (migration
+`20261207132217_retention_indexes` added the missing ones). It is idempotent, logs one summary line
+per run, counts deletions in `payzen_retention_deleted_rows_total{table}`, and runs under the job
+supervisor (failure metrics and alerts like every job). `RETENTION_ENABLED=false` turns it off.
 
-The cleanup jobs are not written yet. They are listed in [production-readiness.md](production-readiness.md).
+| Data | Keep | Then | Status |
+| --- | --- | --- | --- |
+| `auth_challenges` | until expiry + 7 days | delete | ✅ job |
+| `user_sessions` | until `expires_at` + 30 days | delete | ✅ job |
+| `idempotency_keys` | until expiry + 1 day | delete | ✅ job |
+| `transaction_intents` | unconsumed, expired + 7 days, and no transaction references it | delete | ✅ job |
+| `wallet_ownership_challenges` | until expiry + 7 days | delete | ✅ job |
+| `swap_quotes` | expired + 7 days and no swap order references it | delete | ✅ job |
+| `notifications` | 180 days | delete | ✅ job |
+| `push_tokens` | disabled + 30 days | delete | ✅ job |
+| `transactions`, `payment_requests`, swap orders | life of account + legal retention | anonymise on account erasure | **never deleted by the job** |
+| `audit_logs` | 7 years (financial record-keeping; confirm with counsel) | archive to cold storage | **never deleted**; archiving not implemented |
+| `security_events` | proposed 2 years | delete | **never deleted**: kept until the period is confirmed with counsel |
+| Deactivated users | 30-day grace | scrub email/profile, keep pseudonymous financial records | ❌ **not implemented** (the `deletedAt` field is set; scrubbing is manual until built) |
+
+Tested by `test/integration/retention.test.ts` on PostgreSQL: expired rows deleted in batches,
+live and referenced rows kept, audit logs and security events untouched, a second run deletes
+nothing, two concurrent runs split the work without errors.
 
 ## Backups
 
 - Managed Postgres with point-in-time recovery (WAL archiving), encrypted at rest. Window per plan: at least 7 days, 35 when the budget allows.
 - Daily encrypted logical dump (`pg_dump -Fc`) to a separate account/region: dailies kept 35 days, one per month kept 12 months.
-- Quarterly restore drill into a scratch database, verified by running the migration status check and the integration test suite against it.
+- Quarterly restore drill (`.github/workflows/restore-drill.yml`) into a throwaway database: exact row counts against the backup's snapshot, migration status, API readiness.
 - `prisma migrate deploy` runs only forward migrations; destructive changes go through expand → migrate data → contract across releases.
-- Tooling (Phase 4): `npm run db:backup` (verified, checksummed, AES-256-GCM-encrypted `pg_dump -Fc`), `npm run db:restore` (only into an empty database, single transaction, row-count comparison), `npm run db:check-migrations` (blocks unreviewed destructive SQL and edits to committed migrations). Procedures, retention and the drill log: [operations.md](operations.md#backups).
+- Tooling (Phase 4): `npm run db:backup` (verified, checksummed, AES-256-GCM-encrypted `pg_dump -Fc`), `npm run db:restore` (only into an empty database, single transaction, row-count comparison), `npm run db:check-migrations` (blocks unreviewed destructive SQL and edits to committed migrations). Scheduled encrypted backups to S3-compatible storage (`npm run db:backup:job`, `.github/workflows/backup.yml`), download (`npm run db:backup:fetch`) and the quarterly restore drill: [backup-and-recovery.md](backup-and-recovery.md).
 - Foreign keys used by cascade deletes and per-user lists are indexed (migration `20261205133126_foreign_key_indexes`). Remaining unindexed foreign keys point at reference data that is never deleted (networks, assets, quotes).
 - Migrations may use a direct URL (`DIRECT_DATABASE_URL`) while the app uses a pooled one; transaction-mode poolers break migration locks.
