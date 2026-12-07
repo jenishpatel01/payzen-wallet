@@ -304,12 +304,31 @@ export class AuthService {
   }
 
   private async startSession(userId: string, email: string, deviceId: string, req: Request, res: Response, client: ClientInfo) {
+    const newNetwork = await this.isNewNetwork(userId, client);
     const { token, session } = await this.sessions.create(userId, deviceId, client);
     const issued = this.sessions.issue(req, res, token, session.id, session.expiresAt);
     await this.prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
     await this.securityEvents.record(userId, "LOGIN_SUCCESS", { client });
+    if (newNetwork)
+      await this.securityEvents.record(userId, "LOGIN_NEW_NETWORK", { severity: "LOW", client, metadata: { network: client.ipPrefix, basis: "heuristic" } });
+    const evicted = await this.sessions.enforceLimit(userId, session.id);
+    if (evicted) await this.securityEvents.record(userId, "SESSION_LIMIT_REACHED", { client, metadata: { sessionsSignedOut: evicted, limit: this.env.MAX_SESSIONS_PER_USER } });
     await this.audit.record({ actorUserId: userId, action: "auth.session.create", targetType: "session", targetId: session.id, client });
     return { status: "AUTHENTICATED" as const, user: { id: userId, email }, ...(issued ? { session: issued } : {}) };
+  }
+
+  /**
+   * A sign-in from a network (truncated IP: /24 or /48) this account hasn't used in 90 days. A signal
+   * for the user's security history, never a reason to block: networks change for ordinary reasons.
+   */
+  private async isNewNetwork(userId: string, client: ClientInfo) {
+    if (!client.ipPrefix) return false;
+    const since = new Date(Date.now() - 90 * 86_400_000);
+    const [any, same] = await Promise.all([
+      this.prisma.userSession.count({ where: { userId, createdAt: { gt: since } } }),
+      this.prisma.userSession.count({ where: { userId, createdAt: { gt: since }, ipPrefix: client.ipPrefix } }),
+    ]);
+    return any > 0 && same === 0;
   }
 
   // ── Session lifecycle ────────────────────────────────────────────────────
@@ -331,7 +350,10 @@ export class AuthService {
   async refresh(user: AuthUser, req: Request, res: Response, client: ClientInfo) {
     const current = await this.prisma.userSession.findUnique({ where: { id: user.sessionId } });
     if (!current) throw unauthenticated();
-    const { token, session } = await this.sessions.create(user.id, current.deviceId, client, { authenticatedAt: current.authenticatedAt });
+    const { token, session } = await this.sessions.create(user.id, current.deviceId, client, {
+      authenticatedAt: current.authenticatedAt,
+      rotatedFrom: { id: current.id, familyId: current.familyId },
+    });
     // The new session keeps the original absolute expiry: rotation can't extend a session forever.
     await this.prisma.userSession.update({ where: { id: session.id }, data: { expiresAt: current.expiresAt } });
     await this.sessions.revoke(current.id, "rotated");
