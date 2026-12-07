@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Post } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Post, UseGuards } from "@nestjs/common";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import { ApiZBody, ApiZQuery, ZBody, ZQuery } from "../../common/zod.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
+import { RecentAuthGuard } from "../auth/guards.js";
 import { SessionService } from "../auth/session.service.js";
 import { CopilotModule } from "../copilot/copilot.module.js";
 import { WalletsModule } from "../wallets/wallets.module.js";
@@ -252,6 +253,7 @@ class SecurityController {
     return this.security.revokeSession(user, id, client);
   }
 
+  @UseGuards(RecentAuthGuard)
   @Post("sessions/revoke-others")
   @HttpCode(200)
   revokeOthers(@CurrentUser() user: AuthUser, @Client() client: ClientInfo) {
@@ -263,6 +265,7 @@ class SecurityController {
     return this.security.listDevices(user);
   }
 
+  @UseGuards(RecentAuthGuard)
   @Post("devices/:id/trust")
   @HttpCode(200)
   trust(@CurrentUser() user: AuthUser, @Param("id", uuid) id: string, @Client() client: ClientInfo) {
