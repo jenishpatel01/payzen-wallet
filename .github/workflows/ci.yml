@@ -231,7 +231,7 @@ jobs:
           . ./.env && curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:4000/api/v1/metrics | grep -E '^payzen_(db_up|db_migrations_pending)[{ ]'
           # Restart resilience: the API comes back ready after Postgres restarts.
           docker compose restart postgres
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/api/v1/health/ready && break; sleep 2; done
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/api/v1/health/ready && break; sleep 2; done
           curl -fsS http://127.0.0.1:4000/api/v1/health/ready
           # Graceful shutdown: SIGTERM drains and exits by itself (Nest re-raises the signal: 143),
           # not via the hard-timeout backstop (exit 1) or Docker's SIGKILL (137).
