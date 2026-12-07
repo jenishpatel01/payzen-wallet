@@ -10,8 +10,11 @@
 # deployment: production uses managed PostgreSQL and the hosting platform's secret
 # manager (see docs/infrastructure.md). Every port binds to 127.0.0.1.
 #
-# Redis is deliberately absent: no PAYZEN code uses it (jobs coordinate through
-# Postgres row locks, leases and unique constraints). See docs/infrastructure.md#redis.
+# Redis is optional and only shares rate-limit counters between API instances (jobs coordinate
+# through Postgres row locks, leases and unique constraints). Without REDIS_URL each instance
+# counts its own limits. To try it locally:
+#   REDIS_URL=redis://redis:6379 docker compose --profile redis up --build
+# See docs/infrastructure.md#redis.
 
 name: payzen
 
@@ -79,6 +82,7 @@ services:
       JOBS_ENABLED: "true"
       INDEXER_ENABLED: ${INDEXER_ENABLED:-false}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      REDIS_URL: ${REDIS_URL:-}
       RPC_URLS_ETHEREUM_SEPOLIA: ${RPC_URLS_ETHEREUM_SEPOLIA:-https://ethereum-sepolia-rpc.publicnode.com}
       RPC_URLS_BASE_SEPOLIA: ${RPC_URLS_BASE_SEPOLIA:-https://sepolia.base.org}
       RPC_URLS_SOLANA_DEVNET: ${RPC_URLS_SOLANA_DEVNET:-https://api.devnet.solana.com}
@@ -114,6 +118,19 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    <<: *hardening
+    image: redis:8-alpine
+    profiles: [redis]
+    # Rate-limit counters only: nothing to persist.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
 
 volumes:
