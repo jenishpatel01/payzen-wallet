@@ -187,7 +187,9 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
 - **Remediation:** update the frontend lockfile now (dev-only, testable); mobile waits for the next
   Expo SDK upgrade, as decided in Phase 4. Add an SCA scan that runs on this private repository
   (branch `phase-5/audit-readiness`).
-- **Status:** Open.
+- **Status:** Partly fixed on `phase-5/security-foundation`: frontend `cross-spawn` 7.1.2 and
+  `minimatch` 11.0.10 (`npm audit`: 0 vulnerabilities; web typecheck, lint and tests pass).
+  Backend `effect` and the mobile advisories remain as described.
 
 #### F-13 No IDOR regression tests
 
