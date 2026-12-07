@@ -167,6 +167,30 @@ jobs:
         with:
           fail-on-severity: high
 
+  monitoring:
+    name: Monitoring config (promtool, amtool, dashboard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ops/monitoring
+    env:
+      PROMETHEUS_IMAGE: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+      ALERTMANAGER_IMAGE: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prometheus config and alert rules
+        run: |
+          # The scrape config reads the metrics token from a file; CI uses a placeholder.
+          mkdir -p "$RUNNER_TEMP/secrets" && echo placeholder > "$RUNNER_TEMP/secrets/metrics_token"
+          docker run --rm --entrypoint promtool -v "$PWD:/etc/prometheus:ro" -v "$RUNNER_TEMP/secrets:/etc/prometheus/secrets:ro"             "$PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
+      - name: Alert rule unit tests
+        run: docker run --rm --entrypoint promtool -v "$PWD:/m:ro" -w /m/tests "$PROMETHEUS_IMAGE" test rules alerts.test.yml
+      - name: Alertmanager config
+        run: docker run --rm --entrypoint amtool -v "$PWD:/m:ro" "$ALERTMANAGER_IMAGE" check-config /m/alertmanager.yml
+      - name: Dashboard JSON parses and has a stable uid
+        run: node -e 'const d=require("./grafana/dashboards/payzen-overview.json"); if (d.uid !== "payzen-overview" || !d.panels.length) process.exit(1)'
+
   containers:
     name: Container images and Compose smoke test
     runs-on: ubuntu-latest
