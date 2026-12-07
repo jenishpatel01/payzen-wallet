@@ -59,6 +59,18 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  readonly redisUp = new Gauge({
+    name: "payzen_redis_up",
+    help: "1 while this instance is connected to Redis (shared rate limits); 0 when disconnected or not configured",
+    registers: [this.registry],
+  });
+
+  readonly rateLimitFallbacks = new Counter({
+    name: "payzen_rate_limit_fallback_total",
+    help: "Rate-limit checks counted in local memory because Redis was configured but unavailable",
+    registers: [this.registry],
+  });
+
   constructor(@Inject(ENV) env: Env) {
     this.enabled = !!env.METRICS_TOKEN;
     this.registry.setDefaultLabels({ env: env.APP_ENV });

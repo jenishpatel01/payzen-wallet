@@ -6,11 +6,12 @@ import { IdempotencyService } from "./idempotency.service.js";
 import { MetricsService } from "./metrics.service.js";
 import { JobsService } from "./jobs.service.js";
 import { ErrorReportingService } from "./error-reporting.service.js";
+import { SharedThrottlerStorage } from "./rate-limit.storage.js";
 
-/** Process-wide singletons: validated config, database, audit log, idempotency store, metrics, background-job runner, error reporting. */
+/** Process-wide singletons: validated config, database, audit log, idempotency store, metrics, background-job runner, error reporting, rate-limit storage. */
 @Global()
 @Module({
-  providers: [{ provide: ENV, useFactory: () => loadEnv() }, PrismaService, AuditService, IdempotencyService, MetricsService, JobsService, ErrorReportingService],
-  exports: [ENV, PrismaService, AuditService, IdempotencyService, MetricsService, JobsService, ErrorReportingService],
+  providers: [{ provide: ENV, useFactory: () => loadEnv() }, PrismaService, AuditService, IdempotencyService, MetricsService, JobsService, ErrorReportingService, SharedThrottlerStorage],
+  exports: [ENV, PrismaService, AuditService, IdempotencyService, MetricsService, JobsService, ErrorReportingService, SharedThrottlerStorage],
 })
 export class InfraModule {}

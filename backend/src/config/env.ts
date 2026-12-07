@@ -45,6 +45,16 @@ const EnvSchema = z
     /** CLI only (prisma.config.ts): direct, non-pooled URL for migrations. Validated here so a typo fails early. */
     DIRECT_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL").optional(),
 
+    /**
+     * Shared rate-limit counters (redis:// or rediss:// for TLS). Unset = each instance counts on
+     * its own. Required for correct limits with more than one API instance.
+     */
+    REDIS_URL: z.string().regex(/^rediss?:\/\//, "must be a redis:// or rediss:// URL").optional(),
+    /** Requests per minute per signed-in account, across all routes (per-IP limits apply as well). */
+    RATE_LIMIT_USER_PER_MIN: z.coerce.number().int().min(1).max(100_000).default(600),
+    /** Per-command budget; slower answers fall back to local counting for that request. */
+    REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().min(20).max(5_000).default(250),
+
     /** Error tracking (Sentry protocol). Unset = off; nothing is sent anywhere. */
     SENTRY_DSN: z.url().regex(/^https:\/\//, "must be an https DSN").optional(),
 
