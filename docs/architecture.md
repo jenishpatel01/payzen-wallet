@@ -102,7 +102,7 @@ In-process schedulers (Nest `SchedulerRegistry`), all off when `JOBS_ENABLED=fal
 
 Every job runs through `JobsService` ([`src/infra/jobs.service.ts`](../backend/src/infra/jobs.service.ts)): a run never throws (failures are logged with the job name and counted), overlapping runs of the same job are skipped, and per-job status (runs, failures, failure streak, last success, last error class) is exposed in `GET /admin/system` and as Prometheus metrics ([operations.md](operations.md#metrics)). Before Phase 4 the indexer ran as `setInterval(() => void tick())` without an outer catch, so a database error mid-tick was an unhandled rejection that terminated the process.
 
-**Why no Redis/BullMQ yet:** every job is idempotent and coordinated through Postgres row locks or unique constraints, so a second dependency adds operations cost without adding safety at current scale. Add Redis when (a) rate limiting must be shared across instances (`@nestjs/throttler` Redis storage), or (b) job volume needs retries with backoff and dead-letter queues (BullMQ). The job functions are already isolated service methods, so moving them onto BullMQ workers is mechanical.
+**Redis only for rate limits; no BullMQ yet:** every job is idempotent and coordinated through Postgres row locks or unique constraints, so jobs need no second dependency. Redis is optional and holds only shared rate-limit counters (`REDIS_URL`; [infrastructure.md](infrastructure.md#redis)). Add BullMQ when job volume needs retries with backoff and dead-letter queues. The job functions are already isolated service methods, so moving them onto BullMQ workers is mechanical.
 
 ## Graceful shutdown
 
