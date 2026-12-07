@@ -27,7 +27,8 @@ export function scrubText(text: string): string {
     .replace(URL_IN_TEXT, (_m, scheme: string, host: string) => `${scheme}://${host}/[redacted]`)
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, "$1 [REDACTED]")
     // viem copies the JSON-RPC request (e.g. a signed transaction) into its messages.
-    .replace(/^(\s*Request body:).*$/gm, "$1 [redacted]");
+    // Also mid-line: serializers join an error's message with its cause's.
+    .replace(/(Request body:)[^\n]*/g, "$1 [redacted]");
 }
 
 /**
@@ -47,14 +48,6 @@ export function serializeError(err: unknown, depth = 0): Record<string, unknown>
   if (e.cause !== undefined && depth < 3) out.cause = serializeError(e.cause, depth + 1);
   return out;
 }
-
-/** Paths for pino's fast redaction in HTTP logs. */
-export const LOG_REDACT_PATHS = [
-  "req.headers.cookie",
-  "req.headers.authorization",
-  'req.headers["x-csrf-token"]',
-  'res.headers["set-cookie"]',
-];
 
 /** Truncate an IP to /24 (IPv4) or /48 (IPv6) before storing it. */
 export function ipPrefix(ip: string | undefined | null): string | null {
