@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { loadEnv } from "./config/env.js";
 import { AllExceptionsFilter } from "./common/exception.filter.js";
 import { EnvelopeInterceptor } from "./common/http.js";
-import { LOG_REDACT_PATHS } from "./common/redact.js";
+import { LOG_REDACT_PATHS, serializeError } from "./common/redact.js";
 import { InfraModule } from "./infra/infra.module.js";
 import { CoreModule } from "./modules/core.module.js";
 import { MailModule } from "./modules/mail/mail.service.js";
@@ -50,6 +50,8 @@ const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
         },
         // Never log request bodies: they can contain passwords, codes and signed payloads.
         serializers: {
+          // Error messages from RPC clients contain provider URLs (and their API keys).
+          err: serializeError,
           req: (req: { id: string; method: string; url: string }) => ({ id: req.id, method: req.method, url: req.url.split("?")[0] }),
           res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
         },
