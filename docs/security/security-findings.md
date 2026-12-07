@@ -67,7 +67,11 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   or the device keystore).
 - **Remediation:** optional TOTP with hashed backup codes, required at sign-in and at password reset
   when enabled; reauthentication for sensitive actions. Branch `phase-5/authentication-hardening`.
-- **Status:** Open.
+- **Status:** Fixed on `phase-5/authentication-hardening`: optional TOTP with encrypted secret,
+  single-use hashed backup codes, required at every sign-in and at password reset when on; MFA
+  lockout; web and mobile sign-in support it, setup is in the web Security Center. Effective only
+  where `MFA_ENCRYPTION_KEY` is configured (no environment yet) and for users who turn it on.
+  Passkeys remain open (F-19).
 
 #### F-03 Refresh-token reuse is not detected
 
@@ -92,7 +96,8 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
 - **Impact:** a stolen session can make itself persistent and lock the owner out.
 - **Remediation:** `POST /auth/reauthenticate` and a recent-authentication requirement on these
   routes and on MFA changes. Branch `phase-5/authentication-hardening`.
-- **Status:** Open.
+- **Status:** Fixed on `phase-5/authentication-hardening`: `POST /auth/reauthenticate` and
+  `RecentAuthGuard` on device trust, sign-out-others and every MFA change; rotation does not renew it.
 
 #### F-05 NFT operator approvals and Permit2 allowances are not discovered
 
@@ -169,7 +174,8 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   account only for signed-in routes. An attacker with many IPs can send a stream of emails to one
   address.
 - **Remediation:** per-account issuance cap per purpose and hour. Branch `phase-5/authentication-hardening`.
-- **Status:** Open.
+- **Status:** Fixed on `phase-5/authentication-hardening`: per-account hourly cap per purpose
+  (6 verification, 6 reset, 10 new-device, 20 MFA sign-in); unchanged public response beyond it.
 
 #### F-12 Dependency advisories
 
