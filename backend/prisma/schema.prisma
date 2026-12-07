@@ -302,6 +302,7 @@ model PushToken {
 
   @@index([userId, disabledAt])
   @@index([deviceId])
+  @@index([disabledAt])
   @@map("push_tokens")
 }
 
@@ -500,6 +501,7 @@ model OwnershipChallenge {
   account WalletAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId])
+  @@index([expiresAt])
   @@map("wallet_ownership_challenges")
 }
 
@@ -552,6 +554,7 @@ model TransactionIntent {
 
   @@index([userId, createdAt])
   @@index([accountId])
+  @@index([expiresAt])
   @@map("transaction_intents")
 }
 
@@ -764,6 +767,7 @@ model SwapQuote {
   orders SwapOrder[]
 
   @@index([userId, createdAt])
+  @@index([expiresAt])
   @@map("swap_quotes")
 }
 
@@ -871,6 +875,7 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt, createdAt(sort: Desc)])
+  @@index([createdAt])
   @@map("notifications")
 }
 
