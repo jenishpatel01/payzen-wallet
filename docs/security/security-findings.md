@@ -84,7 +84,9 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
 - **Remediation:** record rotation lineage; when a rotated token is presented after a short grace
   period, revoke the whole chain, record a HIGH security event and notify the user. Branch
   `phase-5/session-device-security`.
-- **Status:** Open.
+- **Status:** Fixed on `phase-5/session-device-security`: rotation families, 30-second race
+  window, family revocation + HIGH event + notification on reuse; covered by 15 integration tests
+  (expired, revoked, stolen, replayed).
 
 #### F-04 Sensitive account actions don't require recent authentication
 
@@ -164,7 +166,8 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   never displaced, and the session list can grow without limit.
 - **Remediation:** cap active sessions per user, revoking the least recently used. Branch
   `phase-5/session-device-security`.
-- **Status:** Open.
+- **Status:** Fixed on `phase-5/session-device-security`: `MAX_SESSIONS_PER_USER` (default 20),
+  least recently used signed out; rotations not counted.
 
 #### F-11 Verification emails can be triggered from many IPs for one victim
 
