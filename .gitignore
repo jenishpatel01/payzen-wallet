@@ -3,3 +3,6 @@
 .env*
 !.env.example
 .claude/
+
+# Local monitoring stack secrets (ops/monitoring/docker-compose.monitoring.yml)
+ops/monitoring/secrets/

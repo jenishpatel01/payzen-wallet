@@ -137,7 +137,7 @@ export class PushService {
           }),
         );
       } catch (err) {
-        this.log.warn({ err: (err as Error).message }, "Push delivery failed");
+        this.log.warn({ err }, "Push delivery failed");
       }
     }
     return { sent };

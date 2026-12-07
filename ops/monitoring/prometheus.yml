@@ -1,0 +1,35 @@
+# Prometheus configuration for PAYZEN (self-hosted option; docs/monitoring.md).
+# Local use: docker compose -f docker-compose.yml -f ops/monitoring/docker-compose.monitoring.yml up
+#
+# For a hosted API, replace the target with the API host (e.g. api.example.com:443), set
+# scheme: https, and put that environment's METRICS_TOKEN in the token file. The token is read
+# from a file, never written in this config.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: payzen-api
+    metrics_path: /api/v1/metrics
+    scheme: http
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/metrics_token
+    static_configs:
+      - targets: ["api:4000"]
+    # Every PAYZEN series already carries env (APP_ENV); no relabelling needed.
+
+  # Backup job results pushed by backend/scripts/db-backup-job.mjs (BACKUP_PUSHGATEWAY_URL).
+  # honor_labels keeps the pushed job="payzen_backup" and env labels.
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]

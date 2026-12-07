@@ -1,0 +1,90 @@
+# Daily encrypted database backup to S3-compatible storage outside the database provider.
+# Procedure, storage setup and alerting: docs/backup-and-recovery.md.
+#
+# Off until the repository variable BACKUPS_ENABLED is "true". Once enabled, a missing secret
+# fails the run (a backup that silently doesn't happen is the failure this guards against).
+#
+# Environment `backups` (Settings → Environments; no required reviewers, because scheduled runs
+# cannot wait for an approval; deployment branches: main only):
+#   secret BACKUP_DATABASE_URL          direct URL of the read-only payzen_backup role (sslmode=require)
+#   secret BACKUP_PASSPHRASE            16+ chars; also kept offline (losing it loses every backup)
+#   secret BACKUP_S3_ACCESS_KEY_ID      storage key limited to the backup bucket
+#   secret BACKUP_S3_SECRET_ACCESS_KEY
+#   var    BACKUP_S3_ENDPOINT           e.g. https://<account>.r2.cloudflarestorage.com
+#   var    BACKUP_S3_BUCKET, BACKUP_S3_REGION (R2: auto), BACKUP_S3_PREFIX (e.g. payzen/production)
+#   var    BACKUP_PG_MAJOR              server's PostgreSQL major version (default 18)
+#   secret BACKUP_HEARTBEAT_URL         optional dead-man's switch (alerts when the daily ping stops)
+#   secret BACKUP_PUSHGATEWAY_URL       optional Prometheus Pushgateway (backup freshness alerts)
+name: Backup
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  disabled:
+    name: Backups not enabled
+    if: vars.BACKUPS_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Scheduled backups are off (repository variable BACKUPS_ENABLED is not \"true\"). See docs/backup-and-recovery.md." >> "$GITHUB_STEP_SUMMARY"
+
+  backup:
+    name: Encrypted backup
+    if: vars.BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: backups
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      BACKUP_ENV: production
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+      BACKUP_S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+      BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+      BACKUP_S3_REGION: ${{ vars.BACKUP_S3_REGION }}
+      BACKUP_S3_PREFIX: ${{ vars.BACKUP_S3_PREFIX }}
+      BACKUP_HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+      BACKUP_PUSHGATEWAY_URL: ${{ secrets.BACKUP_PUSHGATEWAY_URL }}
+      PG_MAJOR: ${{ vars.BACKUP_PG_MAJOR || '18' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Configuration present
+        run: |
+          missing=""
+          for v in BACKUP_DATABASE_URL BACKUP_PASSPHRASE BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "### ❌ Backup not run: the \`backups\` environment is missing:$missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "missing:$missing"; exit 1
+          fi
+          [[ "$PG_MAJOR" =~ ^[0-9]+$ ]] || { echo "BACKUP_PG_MAJOR must be a number"; exit 1; }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: PostgreSQL client (same major version as the server)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq "postgresql-client-$PG_MAJOR"
+          echo "PG_BIN=/usr/lib/postgresql/$PG_MAJOR/bin" >> "$GITHUB_ENV"
+      # Only pg and aws4fetch are needed; skip install scripts (no Prisma generate).
+      - run: npm ci --ignore-scripts
+      - name: Back up, upload, verify, apply retention
+        run: node scripts/db-backup-job.mjs

@@ -1,4 +1,5 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, HttpStatus, Logger } from "@nestjs/common";
+import { ErrorReportingService } from "../infra/error-reporting.service.js";
 import { MetricsService } from "../infra/metrics.service.js";
 import { ThrottlerException } from "@nestjs/throttler";
 import type { Response } from "express";
@@ -14,7 +15,10 @@ import type { AppRequest } from "./http.js";
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly log = new Logger("Errors");
 
-  constructor(private readonly metrics: MetricsService) {}
+  constructor(
+    private readonly metrics: MetricsService,
+    private readonly reporter: ErrorReportingService,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
@@ -24,6 +28,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (status >= 500) {
       this.log.error({ err: exception, requestId: req.id }, "Unhandled error");
       this.metrics.serverErrors.inc({ code });
+      // 503s are dependency outages (database, RPC): metrics and alerts cover them, and one
+      // outage would otherwise produce an event per request. Everything else is a bug.
+      if (status !== 503) {
+        const route = (req as { route?: { path?: string } }).route?.path;
+        this.reporter.capture(exception, { tags: { code, method: req.method, route: route ?? "unmatched" }, extra: { requestId: req.id } });
+      }
     }
     res.status(status).json({ error: { code, message, ...(details !== undefined ? { details } : {}), requestId: req.id ?? null } });
   }

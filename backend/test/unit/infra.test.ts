@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadEnv } from "../../src/config/env.js";
+import { ErrorReportingService } from "../../src/infra/error-reporting.service.js";
 import { JobsService } from "../../src/infra/jobs.service.js";
 import { MetricsService } from "../../src/infra/metrics.service.js";
 
@@ -41,7 +42,7 @@ describe("deployment configuration", () => {
 describe("background job runner", () => {
   const make = (over: Record<string, string> = {}) => {
     const env = loadEnv({ ...base, ...over });
-    return new JobsService(new MetricsService(env), env);
+    return new JobsService(new MetricsService(env), env, new ErrorReportingService(env));
   };
 
   it("never throws: a failing run is recorded and the next success resets the streak", async () => {
@@ -91,7 +92,7 @@ describe("background job runner", () => {
   it("exports job outcomes as metrics", async () => {
     const env = loadEnv({ ...base, METRICS_TOKEN: "m".repeat(40) });
     const metrics = new MetricsService(env);
-    const jobs = new JobsService(metrics, env);
+    const jobs = new JobsService(metrics, env, new ErrorReportingService(env));
     await jobs.run("swap-bridges", () => Promise.reject(new Error("boom")));
     await jobs.run("swap-bridges", async () => {});
     const text = await metrics.registry.metrics();

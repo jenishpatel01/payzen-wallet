@@ -13,7 +13,7 @@
 
 Test wallets sign with keys generated inside the test process (`test/helpers/wallet.ts`). The backend under test never receives them, the same as production.
 
-Each integration test truncates and re-seeds the test DB, and clears the in-memory throttle store, so tests are independent. `test/setup-env.ts` forces `NODE_ENV=test`, the test DB, jobs off, the log mailer, and fake RPC URLs. It removes any developer RPC URLs so tests can never reach a real network.
+Each integration test truncates and re-seeds the test DB, and clears the local throttle store, so tests are independent. `test/setup-env.ts` forces `NODE_ENV=test`, the test DB, jobs off, the log mailer, and fake RPC URLs. It removes any developer RPC URLs so tests can never reach a real network.
 
 ## Coverage of the required failure conditions
 
@@ -32,6 +32,29 @@ Each integration test truncates and re-seeds the test DB, and clears the in-memo
 | RPC provider unavailable | `reports an unavailable RPC provider as 503…`, `keeps the signed payload when the RPC is down and rebroadcasts later`, per-network refresh errors, Solana outage |
 | Database connection failure | `health › database outage` (readiness 503, no driver details leaked) |
 | Tampered signed transaction | `rejects a signed transaction that differs…`, `… signed by a different key`, Solana message mismatch |
+
+## Results (2026-12-07, infrastructure completion)
+
+| Suite | Result |
+| --- | --- |
+| Backend typecheck, lint | ✅ |
+| Backend tests with `TEST_REDIS_URL` set | ✅ 302 passed (27 files), none skipped |
+| Migration gate; empty database → `migrate deploy` → drift check → seed twice | ✅ 0 blocking, 6 warnings (index builds without `CONCURRENTLY`) |
+| Web typecheck, lint, tests, build | ✅ 19 tests; lint 0 errors, 1 existing warning |
+| Mobile typecheck, lint, tests | ✅ 40 tests |
+| `promtool test rules` (alerts), `promtool check config`, `amtool check-config` | ✅ |
+| actionlint, gitleaks (full history) | ✅ 0 findings |
+
+New tests: `test/integration/rate-limit.test.ts` (two app instances sharing one Redis: auth limit and
+per-account limit hold across instances; Redis unreachable → local fallback, readiness `redis: down`,
+fallback metric; skipped when `TEST_REDIS_URL` is unset, set in CI), `test/integration/retention.test.ts`,
+`test/unit/backup-storage.test.ts` (key layout, retention plan, retry rules), `test/unit/error-reporting.test.ts`
+(Sentry event scrubbing), `test/unit/logging.test.ts` (log shape, correlation id, redaction), and new
+cases in `test/unit/core.test.ts` (error serialization and URL scrubbing). Alert rules have their own
+tests in `ops/monitoring/tests/alerts.test.yml`.
+
+Integration tests that need Redis: `TEST_REDIS_URL=redis://127.0.0.1:6379 npm test` (any local Redis,
+e.g. `docker run -d -p 127.0.0.1:6379:6379 redis:8-alpine`).
 
 ## Results (2026-12-05, infrastructure and deployment)
 

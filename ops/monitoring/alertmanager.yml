@@ -1,0 +1,29 @@
+# Alertmanager example routing (self-hosted option). It does NOT notify anyone until a receiver
+# is configured: put the webhook URL of your chat/paging tool in the file named by url_file
+# (mounted as a secret, never committed). Grafana Cloud users configure contact points in the
+# Grafana UI instead and do not need this file. See docs/monitoring.md#alert-routing.
+route:
+  receiver: default
+  group_by: [alertname, env]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="page"]
+      receiver: page
+      repeat_interval: 1h
+
+receivers:
+  # Placeholders: with no *_configs, alerts are visible in the Alertmanager UI only.
+  - name: default
+  - name: page
+  # Example once a webhook exists (Slack/Discord/PagerDuty/Better Stack all accept webhooks):
+  # - name: page
+  #   webhook_configs:
+  #     - url_file: /etc/alertmanager/secrets/page_webhook_url
+  #       send_resolved: true
+
+inhibit_rules:
+  # When the API is down, its own metric-based alerts are noise.
+  - source_matchers: [alertname="PayzenApiDown"]
+    target_matchers: [severity="ticket"]

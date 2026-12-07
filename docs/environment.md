@@ -60,12 +60,22 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `SHUTDOWN_DRAIN_MS` | | 5000 prod, 0 otherwise | | | ≈ load-balancer health interval |
 | `SHUTDOWN_TIMEOUT_MS` | | `25000` | | below platform kill timeout | below platform kill timeout |
 | `HTTP_REQUEST_TIMEOUT_MS` / `HTTP_KEEPALIVE_TIMEOUT_MS` | | 30000 / 65000 | | | keep-alive > LB idle timeout |
+| `REDIS_URL` | ✅ | — (per-instance limits) | optional | optional | **set with 2+ instances** (`rediss://`) |
+| `REDIS_COMMAND_TIMEOUT_MS` | | `250` | | | slower → local fallback for that request |
+| `RATE_LIMIT_USER_PER_MIN` | | `600` | | | per signed-in account, all routes |
+| `SENTRY_DSN` | ✅ | — (off) | — | optional, own project/DSN | optional, own DSN (https only) |
+| `RETENTION_ENABLED` | | `true` | | | |
+| `RETENTION_INTERVAL_MINUTES` / `RETENTION_BATCH_SIZE` / `RETENTION_MAX_BATCHES` | | 360 / 1000 / 50 | | | see [database.md](database.md#retention) |
 
 Production rules enforced at boot: `COOKIE_SECURE=true`, real `EMAIL_PROVIDER`, non-empty
 `CORS_ORIGINS`, JSON logs; `APP_ENV=staging|production` requires `NODE_ENV=production`.
 
 Operations-only (scripts, not the API): `BACKUP_DATABASE_URL` ✅ (read-only role, direct URL),
-`BACKUP_PASSPHRASE` ✅ (encrypts backup archives; store it apart from the backups), `PG_BIN`.
+`BACKUP_PASSPHRASE` ✅ (encrypts backup archives; store it apart from the backups),
+`BACKUP_S3_ENDPOINT` / `_REGION` / `_BUCKET` / `_PREFIX`, `BACKUP_S3_ACCESS_KEY_ID` ✅ /
+`BACKUP_S3_SECRET_ACCESS_KEY` ✅, `BACKUP_HEARTBEAT_URL` ✅, `BACKUP_PUSHGATEWAY_URL` ✅, `BACKUP_ENV`,
+`BACKUP_DAILY_DAYS` (35), `BACKUP_MONTHLY_MONTHS` (12), `PG_BIN`. Details:
+[backup-and-recovery.md](backup-and-recovery.md#setup-manual-outside-the-repository).
 
 ## Web (frontend)
 
@@ -100,9 +110,15 @@ side of push uses `PUSH_PROVIDER`/`EXPO_ACCESS_TOKEN` on the API.
 | `API_BASE_URL` | variable | environments | `https://api…` |
 | `STAGING_API_BASE_URL`, `PRODUCTION_API_BASE_URL` | variable | repository | nightly readiness check |
 | `RPC_URLS_JSON` | secret | repository | optional own RPC URLs for the nightly check |
+| `MIGRATIONS_BY_PLATFORM` | variable | environments | `true` when the platform runs the migrate image itself (then `DIRECT_DATABASE_URL` isn't needed in GitHub) |
+| `BACKUP_DATABASE_URL`, `BACKUP_PASSPHRASE`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_HEARTBEAT_URL`, `BACKUP_PUSHGATEWAY_URL` | secret | environment `backups` | daily backup and restore drill |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_PREFIX`, `BACKUP_PG_MAJOR` | variable | environment `backups` | storage location, `pg_dump` version |
+| `BACKUPS_ENABLED` | variable | repository | `true` turns on Backup and Restore drill |
 
 Environment secrets are released to a job only after the environment's protection rules pass
-(required reviewers for `production`).
+(required reviewers for `production`). Setup and the plan constraint on reviewers:
+[deployment-setup.md](deployment-setup.md). Never create repository-level secrets with the deploy
+secret names. Inventory of every secret and where it lives: [secrets.md](secrets.md).
 
 ## Database roles (least privilege)
 
@@ -134,7 +150,10 @@ second role.
 | --- | --- | --- |
 | `SESSION_SECRET` | set new value, redeploy | CSRF tokens and live one-time codes become invalid (users retry); sessions survive (stored as SHA-256 hashes). Rotate in low traffic. |
 | Database passwords | create the new password on the role, update `DATABASE_URL` / `DIRECT_DATABASE_URL`, redeploy, then revoke the old one | zero downtime when the provider allows two passwords or a new role swap |
-| `METRICS_TOKEN` | update API and the scraper together | scrapes fail between the two changes |
+| `METRICS_TOKEN` | update API, the scraper's token file and the GitHub environment secret together | scrapes and deploy verification fail between the changes |
+| `REDIS_URL` password | rotate at the provider, update, redeploy | limits fall back to per instance during the switch |
+| `SENTRY_DSN` | create a new client key in the project, update, redeploy, delete the old key | none |
+| Backup storage key | new bucket-scoped key, update `backups` secrets, run Backup manually, revoke old | none |
 | Provider keys (Resend, CoinGecko, RPC, TronGrid, LI.FI, Expo) | issue a new key at the provider, update, redeploy, revoke old | none if done in that order |
 | `DEPLOY_HOOK_URL` | regenerate in the provider, update the GitHub environment secret | old hook stops working |
 | `BACKUP_PASSPHRASE` | new value for new backups; **keep old passphrases** as long as backups made with them are retained | none |

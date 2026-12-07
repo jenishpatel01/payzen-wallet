@@ -2,7 +2,7 @@ import { HttpRequestError } from "viem";
 import { describe, expect, it } from "vitest";
 import { Decimal, fiatValue, fromBaseUnits, money, toBaseUnits } from "../../src/common/amounts.js";
 import { decodeCursor, encodeCursor } from "../../src/common/pagination.js";
-import { ipPrefix, redact } from "../../src/common/redact.js";
+import { ipPrefix, redact, scrubText, serializeError } from "../../src/common/redact.js";
 import { loadEnv, parseRpcUrls } from "../../src/config/env.js";
 import { PasswordService } from "../../src/modules/auth/password.service.js";
 import { describeUserAgent } from "../../src/modules/auth/session.service.js";
@@ -72,6 +72,22 @@ describe("redaction", () => {
     expect(ipPrefix("203.0.113.77")).toBe("203.0.113.0/24");
     expect(ipPrefix("::ffff:10.1.2.3")).toBe("10.1.2.0/24");
     expect(ipPrefix("2001:db8:abcd:12::1")).toBe("2001:db8:abcd::/48");
+  });
+
+  it("cuts URLs, connection strings and bearer tokens out of error text", () => {
+    expect(scrubText("URL: https://eth-sepolia.g.alchemy.com/v2/KEY123?x=1 failed")).toBe("URL: https://eth-sepolia.g.alchemy.com/[redacted] failed");
+    expect(scrubText("connect postgresql://app:hunter2@db.internal:5432/payzen")).toBe("connect postgresql://db.internal:5432/[redacted]");
+    expect(scrubText("header Bearer abcdefghijklmnop")).toBe("header Bearer [REDACTED]");
+  });
+
+  it("serializes errors (and their causes) for logs without provider keys or extra properties", () => {
+    const rpc = new HttpRequestError({ url: "https://rpc.example/v2/SECRETKEY?apikey=QSECRET", body: { method: "eth_blockNumber" }, status: 401 });
+    const wrapped = Object.assign(new Error("RPC unavailable for ethereum-sepolia", { cause: rpc }), { config: { headers: { authorization: "Bearer x" } } });
+    const out = JSON.stringify(serializeError(wrapped));
+    expect(out).not.toMatch(/SECRETKEY|QSECRET|authorization|eth_blockNumber/);
+    expect(out).toMatch(/RPC unavailable for ethereum-sepolia/);
+    expect(out).toMatch(/rpc\.example\/\[redacted\]/);
+    expect(serializeError(undefined)).toBeUndefined();
   });
 });
 

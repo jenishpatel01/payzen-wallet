@@ -85,8 +85,36 @@ Requested as "Phase 4" of the product plan; unrelated to "Phase 4: Wallet infras
 - `ws` and `cross-spawn` advisories had patched releases available (backend and web updated; mobile left for the next Expo SDK upgrade).
 - Web `.env.example` lacked variables the code reads; `PAYZEN_API_ORIGIN` being build-time was undocumented.
 
-**Remaining blockers (need accounts, money or decisions):** GitHub remote and environment
-protection rules; hosting and database accounts; domain and DNS; secret-store setup; storage bucket
-for dumps; uptime monitor and metrics scraper; first hosted restore drill; `TRUST_PROXY`
-verification on staging; `actionlint` run.
+**Remaining blockers at the time (2026-12-05):** GitHub remote and environment protection rules;
+hosting and database accounts; domain and DNS; secret-store setup; storage bucket for dumps; uptime
+monitor and metrics scraper; first hosted restore drill; `TRUST_PROXY` verification on staging;
+`actionlint` run. Since then the remote exists, CI and Release ran on GitHub and `actionlint` passes;
+see the completion report below.
 
+## Infrastructure completion (2026-12-07)
+
+Completes the infrastructure phase above: only work that was missing, on branch
+`phase-4-completion` (not pushed). Mainnet stays off; transaction signing is untouched.
+
+| Area | Status | Where |
+| --- | --- | --- |
+| Automated daily backups (encrypted, read-only role enforced, verified after upload, 35 daily / 12 monthly, alerting) | ✅ implemented, verified locally against S3-compatible storage; not enabled anywhere | [backup-and-recovery.md](backup-and-recovery.md) |
+| Disaster recovery (runbook, PITR requirements, RPO/RTO, quarterly drill workflow, checklist) | ✅ documented and drill steps verified locally; **no hosted restore performed** | [backup-and-recovery.md](backup-and-recovery.md#restore) |
+| Staging deploy (partial config named, manual redeploy/rollback, migrations before traffic, identity ×3, failure stage reported) | ✅ implemented, scripts verified in a Linux container; staging not configured | [deployment-setup.md](deployment-setup.md) |
+| Production gate (refuses without required reviewers; SHA on main, CI green, images exist; config check) | ✅ implemented; production blocked: required reviewers unavailable for this private repository on its plan | [deployment-setup.md](deployment-setup.md#plan-constraint-on-the-production-approval-gate) |
+| Monitoring (19 tested alerts incl. backup failure/freshness, dashboard, Alertmanager example, local stack, CI validation) | ✅ verified locally; no account connected | [monitoring.md](monitoring.md) |
+| Sentry (optional, scrubbed, environment + release) | ✅ implemented and tested; no DSN | [monitoring.md](monitoring.md#error-tracking-sentry-optional) |
+| Logging (level names, ISO time, credential-field redaction, error scrubbing fix, Alloy → Loki with retention) | ✅ verified locally | [logging.md](logging.md) |
+| Shared rate limiting (Redis, atomic, per IP + per account, fail-safe) | ✅ verified with two instances and a live Redis outage | [infrastructure.md](infrastructure.md#redis) |
+| Secret scanning (gitleaks full history in CI) | ✅ history clean locally | [secrets.md](secrets.md#scanning) |
+| Retention cleanup (batched, indexed, idempotent, metrics; never financial/audit data) | ✅ verified on PostgreSQL; deactivated-user scrubbing ❌ | [database.md](database.md#retention) |
+
+**Audit findings fixed:** provider URLs with API keys could reach logs through error causes; rate
+limits were per process; retention jobs were documented but missing; the production workflow
+could run against an unprotected (auto-created) `production` environment; deploy helper scripts
+lacked the executable bit; docs still said there was no remote and CI had never run.
+
+**Checks run (local, 2026-12-07):** backend typecheck, lint, 302 tests (with Redis), migration gate
+(0 blocking, 6 index-locking warnings acceptable before launch), empty-database migrate + drift
+check + seed twice; web typecheck, lint (0 errors, 1 existing warning), 19 tests, build; mobile
+typecheck, lint, 40 tests; Docker images and Compose smoke; actionlint; promtool/amtool; gitleaks.

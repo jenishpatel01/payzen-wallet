@@ -189,7 +189,8 @@ model User {
   lastLoginAt       DateTime?  @map("last_login_at")
   createdAt         DateTime   @default(now()) @map("created_at")
   updatedAt         DateTime   @updatedAt @map("updated_at")
-  /// Set when the account is deactivated; personal data is scrubbed by the retention job.
+  /// Set when the account is deactivated. Scrubbing personal data after the grace period is not
+  /// implemented yet (docs/database.md#retention).
   deletedAt         DateTime?  @map("deleted_at")
 
   profile            UserProfile?
@@ -302,6 +303,7 @@ model PushToken {
 
   @@index([userId, disabledAt])
   @@index([deviceId])
+  @@index([disabledAt])
   @@map("push_tokens")
 }
 
@@ -500,6 +502,7 @@ model OwnershipChallenge {
   account WalletAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId])
+  @@index([expiresAt])
   @@map("wallet_ownership_challenges")
 }
 
@@ -552,6 +555,7 @@ model TransactionIntent {
 
   @@index([userId, createdAt])
   @@index([accountId])
+  @@index([expiresAt])
   @@map("transaction_intents")
 }
 
@@ -764,6 +768,7 @@ model SwapQuote {
   orders SwapOrder[]
 
   @@index([userId, createdAt])
+  @@index([expiresAt])
   @@map("swap_quotes")
 }
 
@@ -871,6 +876,7 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt, createdAt(sort: Desc)])
+  @@index([createdAt])
   @@map("notifications")
 }
 

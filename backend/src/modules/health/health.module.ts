@@ -5,6 +5,7 @@ import type { Response } from "express";
 import { Public } from "../../common/http.js";
 import { ENV, type Env } from "../../config/env.js";
 import { PrismaService } from "../../infra/prisma.service.js";
+import { SharedThrottlerStorage } from "../../infra/rate-limit.storage.js";
 
 /** Flips readiness to "draining" on shutdown and holds the server open while load balancers notice. */
 @Injectable()
@@ -28,6 +29,8 @@ export class ShutdownState implements BeforeApplicationShutdown {
  *  - this build's migrations are not all applied (or one failed), so new code never
  *    serves an old schema,
  *  - the process is shutting down (draining).
+ * Redis (shared rate limits) is reported when configured but never fails readiness: without it
+ * limits fall back to per-instance counting, and an outage must not take the API down with it.
  * Responses carry states only, never hosts, versions or error messages.
  */
 @ApiTags("health")
@@ -37,6 +40,7 @@ class HealthController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly shutdown: ShutdownState,
+    private readonly rateLimits: SharedThrottlerStorage,
   ) {}
 
   @Public()
@@ -57,7 +61,8 @@ class HealthController {
     const migrations = database ? await this.prisma.migrationStatus().then((m) => m.state, () => "unknown" as const) : "unknown";
     const ok = database && (migrations === "ok" || migrations === "unknown");
     if (!ok) res.status(503);
-    return { status: ok ? "ok" : "unavailable", checks: { database: database ? "ok" : "down", migrations } };
+    const redis = this.rateLimits.configured ? { redis: this.rateLimits.mode === "shared" ? "ok" : "down" } : {};
+    return { status: ok ? "ok" : "unavailable", checks: { database: database ? "ok" : "down", migrations, ...redis } };
   }
 }
 

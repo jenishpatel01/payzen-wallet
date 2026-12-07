@@ -2,10 +2,16 @@
 # images (tagged with the commit SHA) and, if a staging environment is configured, deploy
 # them to staging. Production is never touched here (see deploy-production.yml).
 #
-# Configure in Settings → Environments → staging (all optional; without them only images are built):
-#   secret DIRECT_DATABASE_URL   staging database, direct (non-pooled) URL, migration role
+# Manual run (Actions → Release → Run workflow): redeploy an already-published release to
+# staging, e.g. to roll staging back (run_migrations=false). The SHA goes through the same
+# checks as production: on main, CI green, images published.
+#
+# Settings → Environments → staging (docs/deployment-setup.md). Without any of them only images
+# are published; with only some of them the deploy fails and names what is missing:
 #   secret DEPLOY_HOOK_URL       hosting provider deploy hook for the staging API service
 #   secret METRICS_TOKEN         staging METRICS_TOKEN, to verify the new release is serving
+#   secret DIRECT_DATABASE_URL   staging database, direct URL, migration role
+#                                (not needed with variable MIGRATIONS_BY_PLATFORM=true)
 #   var    API_BASE_URL          e.g. https://api.staging.example.com
 name: Release
 
@@ -14,6 +20,17 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Full 40-character commit SHA on main whose images Release already published
+        required: true
+        type: string
+      run_migrations:
+        description: Apply that release's migrations first (false for rollbacks)
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +42,7 @@ concurrency:
 jobs:
   images:
     name: Publish images
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -40,11 +57,12 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
       - id: names
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          sha=${{ github.event.workflow_run.head_sha }}
-          echo "api=ghcr.io/$owner/payzen-api:$sha" >> "$GITHUB_OUTPUT"
-          echo "migrate=ghcr.io/$owner/payzen-migrate:$sha" >> "$GITHUB_OUTPUT"
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "api=ghcr.io/$owner/payzen-api:$SHA" >> "$GITHUB_OUTPUT"
+          echo "migrate=ghcr.io/$owner/payzen-migrate:$SHA" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -71,53 +89,72 @@ jobs:
           tags: ${{ steps.names.outputs.migrate }}
           cache-from: type=gha,scope=api
       - name: Summary
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          API: ${{ steps.names.outputs.api }}
+          MIGRATE: ${{ steps.names.outputs.migrate }}
         run: |
           {
-            echo "### Images for ${{ github.event.workflow_run.head_sha }}"
-            echo "- API: \`${{ steps.names.outputs.api }}\`"
-            echo "- Migrations: \`${{ steps.names.outputs.migrate }}\`"
+            echo "### Images for $SHA"
+            echo "- API: \`$API\`"
+            echo "- Migrations: \`$MIGRATE\`"
             echo "Production: run **Deploy production** with this SHA."
           } >> "$GITHUB_STEP_SUMMARY"
 
   staging:
     name: Deploy staging
     needs: images
+    # After a successful image build, or a manual redeploy of an existing release.
+    if: ${{ !cancelled() && (needs.images.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.images.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: staging
     permissions:
       contents: read
       packages: read
+      actions: read
     env:
-      RELEASE: ${{ needs.images.outputs.sha }}
-      API_IMAGE: ${{ needs.images.outputs.api }}
-      MIGRATE_IMAGE: ${{ needs.images.outputs.migrate }}
+      ENVIRONMENT_NAME: staging
+      RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.release || needs.images.outputs.sha }}
+      RUN_MIGRATIONS: ${{ github.event_name != 'workflow_dispatch' || inputs.run_migrations }}
+      MODE: ${{ github.event_name == 'workflow_dispatch' && 'required' || 'optional' }}
       DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
       DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
       METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}
+      MIGRATIONS_BY_PLATFORM: ${{ vars.MIGRATIONS_BY_PLATFORM }}
     steps:
+      # Deploy scripts always come from this workflow's commit (current main), never from the
+      # release being deployed: a rollback must not run an older, less careful script.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.images.outputs.sha }}
+          fetch-depth: 0
       - name: Staging configured?
         id: cfg
-        run: |
-          if [ -z "$DEPLOY_HOOK_URL" ] || [ -z "$API_BASE_URL" ]; then
-            echo "Staging is not configured (DEPLOY_HOOK_URL / API_BASE_URL missing): images were published, nothing deployed." >> "$GITHUB_STEP_SUMMARY"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: ./.github/scripts/check-deploy-config.sh
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: steps.cfg.outputs.ready == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Apply migrations (forward-only)
-        if: steps.cfg.outputs.ready == 'true' && env.DIRECT_DATABASE_URL != ''
-        run: docker run --rm -e DATABASE_URL="$DIRECT_DATABASE_URL" "$MIGRATE_IMAGE"
+      - name: Verify the release (manual runs)
+        id: verify
+        if: steps.cfg.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/scripts/verify-release.sh
+      - name: Image references
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          API: ${{ steps.verify.outputs.api || needs.images.outputs.api }}
+          MIGRATE: ${{ steps.verify.outputs.migrate || needs.images.outputs.migrate }}
+        run: |
+          [ -n "$API" ] && [ -n "$MIGRATE" ] || { echo "no image references"; exit 1; }
+          { echo "API_IMAGE=$API"; echo "MIGRATE_IMAGE=$MIGRATE"; } >> "$GITHUB_ENV"
+      - name: Apply migrations (forward-only, before the new API version)
+        if: steps.cfg.outputs.ready == 'true' && steps.cfg.outputs.migrate == 'true'
+        run: ./.github/scripts/migrate.sh
       - name: Deploy and verify
         if: steps.cfg.outputs.ready == 'true'
         run: ./.github/scripts/deploy.sh

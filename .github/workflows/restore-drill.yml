@@ -1,0 +1,128 @@
+# Quarterly restore drill: take a stored production backup and prove it restores.
+#   1. download it and verify the checksum
+#   2. decrypt (authenticated) and restore into an EMPTY throwaway Postgres inside this job
+#   3. compare every table's row count with the counts taken in the backup's own snapshot
+#   4. check the migration history, apply any newer migrations (as a real recovery would)
+#   5. start the API against the restored database (jobs off) and require /health/ready
+# The restored data never leaves this job's container and is destroyed with the runner.
+# Production is never written to. Record each result in docs/backup-and-recovery.md#drill-log.
+#
+# Uses the `backups` environment (same storage secrets and passphrase as backup.yml; the
+# database URL is not needed). Off until BACKUPS_ENABLED is "true".
+name: Restore drill
+
+on:
+  schedule:
+    - cron: "0 4 1 1,4,7,10 *"
+  workflow_dispatch:
+    inputs:
+      key:
+        description: Object key of the archive to restore (empty = the latest daily backup)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    name: Restore latest backup and verify
+    if: vars.BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: backups
+    services:
+      postgres:
+        image: postgres:18-bookworm
+        env:
+          POSTGRES_USER: drill
+          POSTGRES_PASSWORD: drill-only-password
+          POSTGRES_DB: payzen_restore
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U drill -d payzen_restore"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Throwaway database inside this job. Not a secret.
+      RESTORE_URL: postgresql://drill:drill-only-password@127.0.0.1:5432/payzen_restore
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+      BACKUP_S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+      BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+      BACKUP_S3_REGION: ${{ vars.BACKUP_S3_REGION }}
+      BACKUP_S3_PREFIX: ${{ vars.BACKUP_S3_PREFIX }}
+      ARCHIVE_KEY: ${{ inputs.key }}
+      PG_MAJOR: ${{ vars.BACKUP_PG_MAJOR || '18' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: PostgreSQL client
+        run: |
+          [[ "$PG_MAJOR" =~ ^[0-9]+$ ]] || { echo "BACKUP_PG_MAJOR must be a number"; exit 1; }
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq "postgresql-client-$PG_MAJOR"
+          echo "PG_BIN=/usr/lib/postgresql/$PG_MAJOR/bin" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Download and verify the archive
+        id: fetch
+        run: |
+          start=$(date +%s)
+          if [ -n "$ARCHIVE_KEY" ]; then
+            [[ "$ARCHIVE_KEY" =~ ^[A-Za-z0-9/_.-]+$ ]] || { echo "invalid key"; exit 1; }
+            file=$(node scripts/db-backup-fetch.mjs --key "$ARCHIVE_KEY" --out "$RUNNER_TEMP/restore" | tail -1)
+          else
+            file=$(node scripts/db-backup-fetch.mjs --latest --out "$RUNNER_TEMP/restore" | tail -1)
+          fi
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "fetch_s=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+      - name: Restore into an empty database and compare row counts
+        id: restore
+        env:
+          FILE: ${{ steps.fetch.outputs.file }}
+        run: |
+          start=$(date +%s)
+          node scripts/db-restore.mjs --file "$FILE" --target-url "$RESTORE_URL" --expect-manifest "$FILE.json"
+          echo "restore_s=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+      - name: Migration history, then forward to this release
+        env:
+          DIRECT_DATABASE_URL: ${{ env.RESTORE_URL }}
+        run: |
+          npx prisma migrate status || echo "Backup predates migrations in this release (applied next)."
+          npx prisma migrate deploy
+          npx prisma migrate status
+      - name: API is ready on the restored database
+        env:
+          DATABASE_URL: ${{ env.RESTORE_URL }}
+          SESSION_SECRET: drill-only-session-secret-not-used-for-anything-real
+          JOBS_ENABLED: "false"
+          LOG_FORMAT: json
+          LOG_LEVEL: warn
+          PORT: "4000"
+        run: |
+          npm run build
+          node dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:4000/api/v1/health/ready && break; sleep 2; done
+          curl -fsS http://127.0.0.1:4000/api/v1/health/ready
+          curl -fsS -o /dev/null http://127.0.0.1:4000/api/v1/networks
+      - name: Drill record
+        if: always()
+        env:
+          FILE: ${{ steps.fetch.outputs.file }}
+        run: |
+          {
+            echo "### Restore drill: ${{ job.status }}"
+            echo "- Archive: \`$(basename "${FILE:-none}")\`"
+            echo "- Download ${{ steps.fetch.outputs.fetch_s || '?' }} s, restore ${{ steps.restore.outputs.restore_s || '?' }} s"
+            echo "- Add this run to docs/backup-and-recovery.md#drill-log (date, archive, durations, result)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -rf "$RUNNER_TEMP/restore"

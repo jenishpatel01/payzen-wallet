@@ -35,6 +35,12 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U payzen -d payzen_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
     defaults:
       run:
         working-directory: backend
@@ -42,6 +48,8 @@ jobs:
       # Throwaway CI database in the job's service container. Not a secret.
       DATABASE_URL: postgresql://payzen:ci-only-password@127.0.0.1:5432/payzen_test
       TEST_DATABASE_URL: postgresql://payzen:ci-only-password@127.0.0.1:5432/payzen_test
+      # Shared rate limiting across two app instances (test/integration/rate-limit.test.ts).
+      TEST_REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,13 +159,41 @@ jobs:
 
   dependency-review:
     name: Dependency review
-    if: github.event_name == 'pull_request'
+    # GitHub's dependency review API answers 403 for private repositories without GitHub
+    # Advanced Security. npm audit (each package job) still runs everywhere.
+    if: github.event_name == 'pull_request' && !github.event.repository.private
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+
+  monitoring:
+    name: Monitoring config (promtool, amtool, dashboard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ops/monitoring
+    env:
+      PROMETHEUS_IMAGE: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+      ALERTMANAGER_IMAGE: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prometheus config and alert rules
+        run: |
+          # The scrape config reads the metrics token from a file; CI uses a placeholder.
+          # One mount (a nested mount inside a read-only one fails on the hosted runners).
+          cfg="$RUNNER_TEMP/prometheus" && mkdir -p "$cfg/secrets"
+          cp prometheus.yml alerts.yml "$cfg/" && echo placeholder > "$cfg/secrets/metrics_token"
+          docker run --rm --entrypoint promtool -v "$cfg:/etc/prometheus:ro" "$PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
+      - name: Alert rule unit tests
+        run: docker run --rm --entrypoint promtool -v "$PWD:/m:ro" -w /m/tests "$PROMETHEUS_IMAGE" test rules alerts.test.yml
+      - name: Alertmanager config
+        run: docker run --rm --entrypoint amtool -v "$PWD:/m:ro" "$ALERTMANAGER_IMAGE" check-config /m/alertmanager.yml
+      - name: Dashboard JSON parses and has a stable uid
+        run: node -e 'const d=require("./grafana/dashboards/payzen-overview.json"); if (d.uid !== "payzen-overview" || !d.panels.length) process.exit(1)'
 
   containers:
     name: Container images and Compose smoke test
@@ -231,7 +267,7 @@ jobs:
           . ./.env && curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:4000/api/v1/metrics | grep -E '^payzen_(db_up|db_migrations_pending)[{ ]'
           # Restart resilience: the API comes back ready after Postgres restarts.
           docker compose restart postgres
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/api/v1/health/ready && break; sleep 2; done
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/api/v1/health/ready && break; sleep 2; done
           curl -fsS http://127.0.0.1:4000/api/v1/health/ready
           # Graceful shutdown: SIGTERM drains and exits by itself (Nest re-raises the signal: 143),
           # not via the hard-timeout backstop (exit 1) or Docker's SIGKILL (137).

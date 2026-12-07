@@ -1,5 +1,6 @@
 import { type BeforeApplicationShutdown, Inject, Injectable, Logger } from "@nestjs/common";
 import { ENV, type Env } from "../config/env.js";
+import { ErrorReportingService } from "./error-reporting.service.js";
 import { MetricsService } from "./metrics.service.js";
 
 export interface JobStatus {
@@ -40,6 +41,7 @@ export class JobsService implements BeforeApplicationShutdown {
   constructor(
     private readonly metrics: MetricsService,
     @Inject(ENV) private readonly env: Env,
+    private readonly reporter: ErrorReportingService,
   ) {}
 
   private status(name: string): JobStatus {
@@ -82,6 +84,9 @@ export class JobsService implements BeforeApplicationShutdown {
         // Escalate when a job keeps failing: one bad tick is noise, a streak is an incident.
         const level = s.consecutiveFailures >= 5 ? "error" : "warn";
         this.log[level]({ err, job: name, consecutiveFailures: s.consecutiveFailures }, `Job ${name} failed`);
+        // Report the start of a failure streak and its escalation, not every tick.
+        if (s.consecutiveFailures === 1 || s.consecutiveFailures === 5)
+          this.reporter.capture(err, { tags: { job: name }, extra: { consecutiveFailures: s.consecutiveFailures }, level: level === "error" ? "error" : "warning" });
       } finally {
         s.runs++;
         s.running = false;

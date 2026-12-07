@@ -2,13 +2,18 @@
 
 How PAYZEN is built, run locally, tested in CI, released and hosted. Companion documents:
 [environment.md](environment.md) (every variable, per environment), [operations.md](operations.md)
-(monitoring, backups, disaster recovery, incident response, deployment checklist) and
-[deployment.md](deployment.md) (the release procedure).
+(incident response, operations overview), [deployment.md](deployment.md) (the release procedure),
+[deployment-setup.md](deployment-setup.md) (GitHub environments, staging setup, production gate),
+[backup-and-recovery.md](backup-and-recovery.md), [monitoring.md](monitoring.md),
+[logging.md](logging.md) and [secrets.md](secrets.md).
 
-**Status (Phase 4, 2026-12-05):** everything below is implemented in the repository and tested
-locally. Nothing has been deployed: no hosting account, domain, registry or GitHub remote is
-connected yet. The CI/CD workflows have not run on GitHub. Docker is not installed on the
-development machine, so the images are built for the first time by CI (see
+**Status (2026-12-07):** the repository is on GitHub (`jenishpatel01/payzen-wallet`, private).
+CI has run green on GitHub for the Phase 4 pull request and on `main`, and Release published the
+API and migration images to GHCR for `main` (fe575cc). Docker builds, the Compose stack and
+`actionlint` run locally. **Nothing has been deployed:** no hosting account, domain, staging or
+production service exists; staging was skipped by Release because it isn't configured. The Phase 4
+completion work (backups, restore drill, secret scan, monitoring and logging configs, shared rate
+limits, retention, Sentry) is tested locally and **has not run on GitHub yet** (see
 [What was verified](#what-was-verified)).
 
 ## Architecture
@@ -41,21 +46,30 @@ development machine, so the images are built for the first time by CI (see
 
 ## Redis
 
-**Not used, on purpose.** Every job is idempotent and coordinated through Postgres, and no code path
-needs a cache or queue that Postgres can't provide at current scale. Adding Redis now would add a
-paid dependency, a new failure mode and a new secret without adding safety. Phase 4 instead fixed the
-real job-reliability gaps (an unhandled-rejection crash, shutdown ordering, failure monitoring; see
-[architecture.md](architecture.md#background-jobs)).
+**Optional; used only for shared rate-limit counters.** Background jobs still coordinate through
+Postgres (row locks, leases, unique constraints) and never need Redis.
 
-Add Redis (with BullMQ / `@nestjs/throttler` Redis storage) when one of these becomes true:
+`@nestjs/throttler` counters are per process by default, so with N API instances every limit is
+effectively ×N, including the login and one-time-code limits. With `REDIS_URL` set
+([`rate-limit.storage.ts`](../backend/src/infra/rate-limit.storage.ts)):
 
-| Trigger | What Redis gives |
-| --- | --- |
-| 3+ API instances, or abuse that per-instance rate limits can't contain | Shared rate-limit counters (today each instance counts separately, so limits are ×N) |
-| Email or push volume large enough that delivery must leave the request path with retries | Queues with retry/backoff and a dead-letter queue |
-| Webhook ingestion from providers | Durable intake queue |
+- counting is one atomic Lua script per request (sliding window in a sorted set, timestamps from
+  Redis' own clock, a separate block key), shared by every instance;
+- limits apply per IP (`default`, plus tighter per-route limits on auth and code endpoints) and per
+  signed-in account (`user`, `RATE_LIMIT_USER_PER_MIN`, default 600/min across all routes);
+- **fail-safe:** if Redis is slow (`REDIS_COMMAND_TIMEOUT_MS`, default 250 ms) or down, the request
+  is counted in local memory instead (limits per instance, never unlimited and never failing the
+  request), `payzen_rate_limit_fallback_total` counts it and `PayzenRateLimitFallback` alerts;
+  readiness reports `redis: down` but stays ready;
+- tested locally with two app instances sharing one Redis (`test/integration/rate-limit.test.ts`);
+  CI's backend job now has a Redis service for it (not yet run on GitHub).
 
-The job functions are isolated service methods, so moving them onto BullMQ workers is mechanical.
+Use a managed Redis with TLS (`rediss://`) and a password, in the API's region; it holds no
+personal data beyond hashed tracker keys and needs no persistence. Without `REDIS_URL` (one
+instance, local development) limits are per process as before.
+
+Queues (BullMQ) remain unadopted: add them when email/push volume needs retries off the request
+path or when provider webhooks need a durable intake.
 
 ## Containers
 
@@ -124,27 +138,26 @@ the web app with `PAYZEN_API_ORIGIN=http://127.0.0.1:4000`.
 
 | Workflow | Trigger | What it does | Credentials |
 | --- | --- | --- | --- |
-| [`ci.yml`](../.github/workflows/ci.yml) | every PR, push to main | **Backend:** typecheck, lint, migration safety gate (diffed against the PR base), `migrate deploy` on an empty Postgres 18, schema-drift check, seed twice, all tests, build, prod audit (fails on critical). **Web:** typecheck, lint, tests, build. **Mobile:** typecheck, lint, tests, `expo config`, allow-list of public env in `eas.json`. **PRs:** dependency review (fails on new high). **Containers:** build all three images, non-root check, Trivy (fixable critical fails), Compose smoke test (health through the web proxy, metrics, Postgres restart recovery, SIGTERM graceful exit). | none |
-| [`release.yml`](../.github/workflows/release.yml) | CI green on a push to main | Push `payzen-api:<sha>` and `payzen-migrate:<sha>` to GHCR with SBOM and provenance. If the `staging` environment is configured: migrate staging, trigger the deploy hook, verify the exact release serves. | `GITHUB_TOKEN` (packages: write); staging secrets |
-| [`deploy-production.yml`](../.github/workflows/deploy-production.yml) | manual, full SHA | Verifies the SHA is on main, CI passed and images exist; shows bundled migrations; **waits for approval** (`production` environment); records the current release as rollback target; forward-only migrations; deploy hook; waits until `payzen_build_info` reports the new SHA; smoke checks. Rollback = rerun with the previous SHA and `run_migrations=false`. | production secrets, only after approval |
+| [`ci.yml`](../.github/workflows/ci.yml) | every PR, push to main | **Backend:** typecheck, lint, (with Postgres and Redis services) migration safety gate (diffed against the PR base), `migrate deploy` on an empty Postgres 18, schema-drift check, seed twice, all tests, build, prod audit (fails on critical). **Web:** typecheck, lint, tests, build. **Mobile:** typecheck, lint, tests, `expo config`, allow-list of public env in `eas.json`. **PRs:** dependency review (fails on new high). **Monitoring:** `promtool` config check and alert-rule tests, `amtool`, dashboard parse. **Containers:** build all three images, non-root check, Trivy (fixable critical fails), Compose smoke test (health through the web proxy, metrics, Postgres restart recovery, SIGTERM graceful exit). | none |
+| [`release.yml`](../.github/workflows/release.yml) | CI green on a push to main | Push `payzen-api:<sha>` and `payzen-migrate:<sha>` to GHCR with SBOM and provenance. If the `staging` environment is configured: migrate staging, trigger the deploy hook, verify the exact release serves (partial configuration fails and names what's missing). Manual run: redeploy/roll back staging to any published SHA. | `GITHUB_TOKEN` (packages: write); staging secrets |
+| [`deploy-production.yml`](../.github/workflows/deploy-production.yml) | manual, full SHA | Refuses to run unless `production` has required reviewers; verifies the SHA is on main, CI passed and images exist; shows bundled migrations; **waits for approval** (`production` environment); records the current release as rollback target; forward-only migrations; deploy hook; requires `payzen_build_info` = new SHA and readiness on 3 consecutive checks; smoke checks; failure summary names the stage. Rollback = rerun with the previous SHA and `run_migrations=false`. | production secrets, only after approval |
+| [`backup.yml`](../.github/workflows/backup.yml) | daily 02:30 UTC, manual; off until `BACKUPS_ENABLED=true` | Encrypted dump (read-only role enforced) → S3-compatible storage → download and verify → monthly copy → retention → heartbeat/Pushgateway report ([backup-and-recovery.md](backup-and-recovery.md)) | `backups` environment |
+| [`restore-drill.yml`](../.github/workflows/restore-drill.yml) | quarterly, manual | Latest (or chosen) backup restored into a throwaway Postgres in the runner; row counts, migrations, API readiness | `backups` environment |
+| [`secret-scan.yml`](../.github/workflows/secret-scan.yml) | every PR, push to main | gitleaks over the full history, redacted output ([secrets.md](secrets.md#scanning)) | none |
 | [`ops-checks.yml`](../.github/workflows/ops-checks.yml) | nightly, manual | Read-only live check of every configured testnet RPC (identity pin, head, balances, fees, token metadata); readiness of staging and production if their URLs are set. | optional `RPC_URLS_JSON` |
 
 Principles: default token permission `contents: read`, widened per job only where needed; every
 third-party action pinned to a commit SHA (version in a comment); no workflow deploys to production
 without a human approving that run; production deploys only what CI built and tested.
 
-### One-time GitHub setup (not done yet: the repository has no remote)
+### One-time GitHub setup
 
-1. Push the repository; protect `main` (require PR review and the CI checks `Backend`, `Web`, `Mobile`,
-   `Container images and Compose smoke test`; no force pushes).
-2. Settings → Environments → `production`: **required reviewers** (at least one person other than the
-   author), deployment branches limited to `main`. Add secrets `DIRECT_DATABASE_URL`,
-   `DEPLOY_HOOK_URL`, `METRICS_TOKEN` and variable `API_BASE_URL`.
-3. Same for `staging` (reviewers optional).
-4. Repository variables `STAGING_API_BASE_URL`, `PRODUCTION_API_BASE_URL` for the nightly readiness check;
-   optional secret `RPC_URLS_JSON` for your own RPC provider URLs.
-5. GHCR: keep the packages private; add a retention rule (e.g. keep the last 30 SHA tags) so image
-   storage stays inside the free allowance.
+Step by step in [deployment-setup.md](deployment-setup.md): environments (`production`, `staging`,
+`backups`), their secrets and variables, repository variables, GHCR retention. Two settings are
+**not available for this private repository on its current plan**: branch protection on `main`, and
+required reviewers on environments (GitHub offers deployment reviewers on private repositories only
+with Enterprise). Production deploys therefore stay blocked by the workflow's own check until that is
+resolved ([deployment-setup.md](deployment-setup.md#plan-constraint-on-the-production-approval-gate)).
 
 ### Migrations in the pipeline
 
@@ -238,18 +251,18 @@ sized by the indexer's per-block reads ([deployment.md](deployment.md#configurat
 
 ## What was verified
 
-| Check | Result |
-| --- | --- |
-| Backend typecheck, lint, 281 tests (unit + integration on Postgres 18) | ✅ local |
-| Web typecheck, lint (0 errors, 1 existing warning), 19 tests, production build, standalone build | ✅ local |
-| Mobile typecheck, lint, 40 tests | ✅ local |
-| `npm ci` on a fresh clone without `.env` (was failing) | ✅ fixed and verified |
-| API image steps without Docker: clean-context install → build → prune; pruned build served `/health/ready` (database + migrations ok), metrics with token, Swagger off, JSON logs | ✅ local simulation |
-| Web standalone server: pages, static assets, `/api/v1` proxy to the API, production CSP headers | ✅ local |
-| Migration gate: blocks destructive SQL, accepts reviewed marker, detects edited and back-dated migrations | ✅ local, in a scratch clone |
-| Schema drift check (`prisma migrate diff --exit-code`) catches a removed index | ✅ local |
-| Encrypted backup → restore into empty DB → row counts equal; wrong passphrase, tampered archive, non-empty target refused | ✅ local drill |
-| Workflow YAML structure, job/step references, SHA pins, `bash -n` on every `run` block | ✅ local |
-| `docker build`, `docker compose up`, Trivy scans, SIGTERM in a container | ❌ not run here (no Docker); runs in CI |
-| Workflows on GitHub, staging/production deploys, real backups of a hosted database, uptime monitors | ❌ need a remote and accounts |
-| `actionlint` | ❌ not run (binary download not permitted in this session); run it once locally or add it to CI |
+| Check | Where | Result |
+| --- | --- | --- |
+| CI (backend, web, mobile, dependency review, containers + Compose smoke) on the Phase 4 PR and `main` | GitHub Actions | ✅ green (fe575cc) |
+| Release: API and migration images pushed to GHCR with SBOM and provenance | GitHub Actions | ✅ fe575cc; staging deploy skipped (not configured) |
+| `actionlint` on every workflow (with shellcheck) | local (Docker) | ✅ 0 findings |
+| Backend typecheck, lint, unit + integration tests incl. shared rate limits (2 instances + Redis), retention, backup storage, logging, Sentry scrubbing | local | ✅ see [phase-reports.md](phase-reports.md) for the counts of the final run |
+| Docker images build; Compose stack with Redis profile, monitoring and logging overlays | local | ✅ API serves the exact git SHA in `payzen_build_info`; readiness `redis: ok` |
+| Backup job → S3-compatible storage (SeaweedFS) → fetch → restore with exact row counts → migrate status → API ready | local | ✅ ([drill log](backup-and-recovery.md#drill-log)) |
+| Backup failure path → Pushgateway → `PayzenBackupFailed` firing in Prometheus and routed by Alertmanager, cleared by the next success | local | ✅ |
+| `promtool test rules` (19 alerts, firing and near-miss cases), `promtool check config`, `amtool check-config`, every dashboard query executed against Prometheus | local | ✅ |
+| Logs: Alloy → Loki, queryable by request id, bounded labels, test secrets absent, retention configurable | local | ✅ |
+| Deploy scripts (`check-deploy-config`, `verify-release`, `deploy`, `migrate`) incl. failure paths, in a Linux container | local | ✅ |
+| gitleaks over full history | local | ✅ 0 findings after allowlisting public EVM addresses |
+| New workflows (Backup, Restore drill, Secret scan, Monitoring job, Redis service, manual staging deploy, production gate) | GitHub Actions | ❌ not run: branch not pushed |
+| Staging/production deploys, hosted backups and restore, monitoring/alerting/log shipping of a hosted environment | external | ❌ no accounts exist |

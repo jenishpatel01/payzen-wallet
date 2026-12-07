@@ -1,0 +1,191 @@
+# PAYZEN alert rules (Prometheus / Grafana Cloud / Mimir format).
+# severity: page   = someone acts now (money movement, availability, data safety)
+#           ticket = fix during working hours
+# Tested by ops/monitoring/tests/alerts.test.yml (promtool test rules). Runbooks: docs/monitoring.md.
+groups:
+  - name: payzen-api
+    rules:
+      - alert: PayzenApiDown
+        expr: up{job="payzen-api"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "PAYZEN API metrics endpoint unreachable ({{ $labels.instance }})"
+          description: "Prometheus could not scrape /api/v1/metrics for 2 minutes: the API is down, unreachable, or METRICS_TOKEN changed."
+          runbook: docs/monitoring.md#payzenapidown
+
+      - alert: PayzenApiMetricsAbsent
+        expr: absent(up{job="payzen-api"})
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "No PAYZEN API scrape target"
+          description: "The payzen-api scrape job has no targets. Monitoring itself is broken."
+          runbook: docs/monitoring.md#payzenapidown
+
+      - alert: PayzenHigh5xxRate
+        # More than 5% of requests failing with 5xx, and at least 10 of them in 5 minutes
+        # (so a single error at night is not a page).
+        expr: |
+          (
+            sum by (env) (rate(payzen_http_request_duration_seconds_count{status="5xx"}[5m]))
+            / sum by (env) (rate(payzen_http_request_duration_seconds_count[5m]))
+          ) > 0.05
+          and sum by (env) (increase(payzen_http_request_duration_seconds_count{status="5xx"}[5m])) >= 10
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanizePercentage }} of API requests return 5xx"
+          description: "Check payzen_http_server_errors_total by code, the logs (requestId), and Sentry if configured."
+          runbook: docs/monitoring.md#payzenhigh5xxrate
+
+      - alert: PayzenHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (env, le) (rate(payzen_http_request_duration_seconds_bucket{route!="unmatched"}[5m]))
+          ) > 2
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: API p95 latency {{ $value | humanizeDuration }}"
+          description: "p95 above 2 s for 10 minutes. The dashboard's per-route panel shows which routes."
+          runbook: docs/monitoring.md#payzenhighlatency
+
+  - name: payzen-database
+    rules:
+      - alert: PayzenDatabaseDown
+        expr: payzen_db_up == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: API cannot reach the database"
+          description: "payzen_db_up is 0 (SELECT 1 fails). Readiness is 503, so the platform stops routing traffic."
+          runbook: docs/monitoring.md#payzendatabasedown
+
+      - alert: PayzenMigrationsPending
+        expr: payzen_db_migrations_pending > 0
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value }} migration(s) of the running build not applied"
+          description: "The running release expects migrations the database does not have (or one failed). Readiness stays 503."
+          runbook: docs/backup-and-recovery.md#bad-migration
+
+  - name: payzen-jobs
+    rules:
+      - alert: PayzenTxMonitorFailing
+        expr: payzen_job_consecutive_failures{job="tx-monitor"} >= 5
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: transaction monitor failed {{ $value }} times in a row"
+          description: "Submitted transactions are not being confirmed or failed. Check RPC health and the job's logs."
+          runbook: docs/monitoring.md#payzenjobfailing
+
+      - alert: PayzenJobFailing
+        expr: payzen_job_consecutive_failures{job!="tx-monitor"} >= 5
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: job {{ $labels.job }} failed {{ $value }} times in a row"
+          runbook: docs/monitoring.md#payzenjobfailing
+
+      - alert: PayzenTxMonitorStale
+        # Only once it has succeeded at least once (a fresh instance reports 0).
+        expr: |
+          (time() - payzen_job_last_success_timestamp_seconds{job="tx-monitor"}) > 300
+          and payzen_job_last_success_timestamp_seconds{job="tx-monitor"} > 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: transaction monitor has not succeeded for {{ $value | humanizeDuration }}"
+          runbook: docs/monitoring.md#payzenjobfailing
+
+      - alert: PayzenTxMonitorLag
+        expr: payzen_tx_monitor_lag_seconds > 600
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: an in-flight transaction has not been checked for {{ $value | humanizeDuration }}"
+          description: "Confirmations are stuck. Users see transactions as pending."
+          runbook: docs/monitoring.md#payzentxmonitorlag
+
+  - name: payzen-chain
+    rules:
+      - alert: PayzenRpcEndpointOpen
+        expr: payzen_rpc_endpoint_state{state="open"} == 1
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: RPC endpoint {{ $labels.endpoint }} ({{ $labels.network }}) circuit open"
+          runbook: docs/monitoring.md#payzenrpc
+
+      - alert: PayzenRpcFailures
+        # payzen_rpc_endpoint_failures only grows while the process lives; increase() handles restarts.
+        expr: increase(payzen_rpc_endpoint_failures[15m]) > 20
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanize }} failed calls to {{ $labels.endpoint }} ({{ $labels.network }}) in 15 min"
+          runbook: docs/monitoring.md#payzenrpc
+
+      - alert: PayzenRpcNoQuorum
+        expr: payzen_rpc_quorum_capable == 0
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $labels.network }} has fewer than 2 usable RPC providers"
+          description: "Confirmations are not cross-checked against a second provider."
+          runbook: docs/monitoring.md#payzenrpc
+
+      - alert: PayzenIndexerDelayed
+        expr: payzen_indexer_last_run_age_seconds > 900
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: indexer for {{ $labels.network }} last completed {{ $value | humanizeDuration }} ago"
+          description: "Incoming transfers on this network are not being detected."
+          runbook: docs/monitoring.md#payzenindexerdelayed
+
+      - alert: PayzenIndexerCursorFailing
+        expr: payzen_indexer_cursor_failures >= 5
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: indexer streams of {{ $labels.network }} failing ({{ $value }} consecutive failures)"
+          runbook: docs/monitoring.md#payzenindexerdelayed
+
+  - name: payzen-platform
+    rules:
+      - alert: PayzenRateLimitFallback
+        # Redis configured but unreachable: limits are counted per instance until it returns.
+        expr: increase(payzen_rate_limit_fallback_total[10m]) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: rate limits running per instance (Redis unavailable)"
+          runbook: docs/monitoring.md#payzenratelimitfallback
+
+  - name: payzen-backups
+    rules:
+      - alert: PayzenBackupFailed
+        expr: payzen_backup_last_run_success{job="payzen_backup"} == 0
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: the last database backup run failed"
+          description: "See the Backup workflow run summary for the failed stage."
+          runbook: docs/backup-and-recovery.md#when-a-backup-fails
+
+      - alert: PayzenBackupStale
+        # Daily schedule: allow 26 h before calling it stale.
+        expr: (time() - payzen_backup_last_success_timestamp_seconds{job="payzen_backup"}) > 26 * 3600
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: no successful backup for {{ $value | humanizeDuration }}"
+          runbook: docs/backup-and-recovery.md#when-a-backup-fails
+
+      - alert: PayzenBackupNeverReported
+        # Pushgateway configured but no backup result ever pushed (or the Pushgateway lost its data).
+        expr: absent(payzen_backup_last_run_timestamp_seconds{job="payzen_backup"})
+        for: 26h
+        labels: { severity: ticket }
+        annotations:
+          summary: "No backup result has reached the Pushgateway in 26 hours"
+          runbook: docs/backup-and-recovery.md#when-a-backup-fails

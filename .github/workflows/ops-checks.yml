@@ -40,7 +40,8 @@ jobs:
           grep -E '^RPC_URLS_[A-Z0-9_]+=' .env.example | sed 's/[[:space:]]*#.*$//' > rpc.env
           if [ -n "$RPC_URLS_JSON" ]; then node -e 'for (const [k,v] of Object.entries(JSON.parse(process.env.RPC_URLS_JSON))) if (/^RPC_URLS_[A-Z0-9_]+$/.test(k)) console.log(k+"="+v)' >> rpc.env; fi
           set -a; . ./rpc.env; set +a
-          export SESSION_SECRET="$(openssl rand -base64 48)"
+          SESSION_SECRET="$(openssl rand -base64 48)"
+          export SESSION_SECRET
           npm run check:live
 
   uptime:

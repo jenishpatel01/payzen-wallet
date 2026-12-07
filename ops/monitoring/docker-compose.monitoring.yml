@@ -1,0 +1,69 @@
+# Optional local monitoring stack: Prometheus + Alertmanager + Pushgateway + Grafana, scraping the
+# Compose API. Local evaluation only; production monitoring is Grafana Cloud or a self-hosted
+# stack you operate (docs/monitoring.md). All ports bind to 127.0.0.1.
+#
+#   # METRICS_TOKEN in .env enables /api/v1/metrics; Prometheus reads the same value from a file:
+#   mkdir -p ops/monitoring/secrets && printf %s "$METRICS_TOKEN" > ops/monitoring/secrets/metrics_token
+#   docker compose -f docker-compose.yml -f ops/monitoring/docker-compose.monitoring.yml up -d
+#   # Grafana http://localhost:3001 (admin password: GRAFANA_ADMIN_PASSWORD in .env)
+#   # Prometheus http://localhost:9090, Alertmanager http://localhost:9093
+#
+# Paths are relative to the first compose file (the repository root).
+
+x-hardening: &mon-hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
+services:
+  prometheus:
+    <<: *mon-hardening
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+    volumes:
+      - ./ops/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./ops/monitoring/secrets/metrics_token:/etc/prometheus/secrets/metrics_token:ro
+      - promdata:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    restart: unless-stopped
+
+  alertmanager:
+    <<: *mon-hardening
+    image: prom/alertmanager:v0.35.1
+    volumes:
+      - ./ops/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports: ["127.0.0.1:9093:9093"]
+    restart: unless-stopped
+
+  pushgateway:
+    <<: *mon-hardening
+    image: prom/pushgateway:v1.11.5
+    command: ["--persistence.file=/data/metrics", "--persistence.interval=1m"]
+    volumes:
+      - pushdata:/data
+    ports: ["127.0.0.1:9091:9091"]
+    restart: unless-stopped
+
+  grafana:
+    <<: *mon-hardening
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/payzen-overview.json
+    volumes:
+      - ./ops/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+volumes:
+  promdata:
+  pushdata:
+  grafanadata:

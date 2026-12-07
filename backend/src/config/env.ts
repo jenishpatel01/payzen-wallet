@@ -45,6 +45,19 @@ const EnvSchema = z
     /** CLI only (prisma.config.ts): direct, non-pooled URL for migrations. Validated here so a typo fails early. */
     DIRECT_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL").optional(),
 
+    /**
+     * Shared rate-limit counters (redis:// or rediss:// for TLS). Unset = each instance counts on
+     * its own. Required for correct limits with more than one API instance.
+     */
+    REDIS_URL: z.string().regex(/^rediss?:\/\//, "must be a redis:// or rediss:// URL").optional(),
+    /** Requests per minute per signed-in account, across all routes (per-IP limits apply as well). */
+    RATE_LIMIT_USER_PER_MIN: z.coerce.number().int().min(1).max(100_000).default(600),
+    /** Per-command budget; slower answers fall back to local counting for that request. */
+    REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().min(20).max(5_000).default(250),
+
+    /** Error tracking (Sentry protocol). Unset = off; nothing is sent anywhere. */
+    SENTRY_DSN: z.url().regex(/^https:\/\//, "must be an https DSN").optional(),
+
     /** Bearer token for GET /api/v1/metrics (Prometheus). Unset = the endpoint does not exist. */
     METRICS_TOKEN: z.string().min(32, "must be at least 32 characters").optional(),
 
@@ -78,6 +91,13 @@ const EnvSchema = z
 
     JOBS_ENABLED: bool(true),
     TX_MONITOR_INTERVAL_MS: z.coerce.number().int().min(1000).default(10_000),
+
+    /** Scheduled deletion of expired operational records (sessions, codes, idempotency keys...). Needs JOBS_ENABLED. */
+    RETENTION_ENABLED: bool(true),
+    RETENTION_INTERVAL_MINUTES: z.coerce.number().int().min(5).max(7 * 24 * 60).default(360),
+    /** Rows per DELETE statement, and statements per table per run. */
+    RETENTION_BATCH_SIZE: z.coerce.number().int().min(1).max(50_000).default(1_000),
+    RETENTION_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(50),
 
     /** Incoming-transfer indexer. Off by default: it reads every new block of every enabled network. */
     INDEXER_ENABLED: bool(false),
