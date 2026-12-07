@@ -65,7 +65,7 @@ Next proxies `/api/v1/*` to the API, so the session cookie is first-party and Ht
 ## Test
 
 ```bash
-npm test                # 281 tests: unit + integration (needs TEST_DATABASE_URL, migrated)
+npm test                # 302 tests: unit + integration (needs TEST_DATABASE_URL, migrated; TEST_REDIS_URL for the shared rate-limit tests)
 npm run test:unit
 npm run test:int
 npm run check           # typecheck + lint + test + build
