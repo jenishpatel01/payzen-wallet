@@ -1,13 +1,15 @@
 import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { ScheduleModule } from "@nestjs/schedule";
-import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { ThrottlerModule } from "@nestjs/throttler";
 import { LoggerModule } from "nestjs-pino";
 import { randomUUID } from "node:crypto";
-import { loadEnv } from "./config/env.js";
+import { ENV, loadEnv, type Env } from "./config/env.js";
 import { AllExceptionsFilter } from "./common/exception.filter.js";
 import { EnvelopeInterceptor } from "./common/http.js";
 import { LOG_REDACT_PATHS, serializeError } from "./common/redact.js";
+import { IpThrottlerGuard, throttlers, UserThrottlerGuard } from "./common/throttle.js";
+import { SharedThrottlerStorage } from "./infra/rate-limit.storage.js";
 import { InfraModule } from "./infra/infra.module.js";
 import { CoreModule } from "./modules/core.module.js";
 import { MailModule } from "./modules/mail/mail.service.js";
@@ -59,7 +61,11 @@ const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
         transport: env.LOG_FORMAT === "pretty" ? { target: "pino-pretty", options: { singleLine: true } } : undefined,
       },
     }),
-    ThrottlerModule.forRoot({ throttlers: [{ name: "default", ttl: 60_000, limit: 300 }] }),
+    // Counters live in Redis when REDIS_URL is set (shared by every instance), else in memory.
+    ThrottlerModule.forRootAsync({
+      inject: [SharedThrottlerStorage, ENV],
+      useFactory: (storage: SharedThrottlerStorage, config: Env) => ({ throttlers: throttlers(config), storage }),
+    }),
     ScheduleModule.forRoot(),
     InfraModule,
     CoreModule,
@@ -82,9 +88,10 @@ const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
     ObservabilityModule,
   ],
   providers: [
-    // Order matters: throttle → authenticate → CSRF → roles.
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Order matters: per-IP throttle → authenticate → per-user throttle → CSRF → roles.
+    { provide: APP_GUARD, useClass: IpThrottlerGuard },
     { provide: APP_GUARD, useClass: SessionGuard },
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
