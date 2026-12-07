@@ -182,8 +182,10 @@ jobs:
       - name: Prometheus config and alert rules
         run: |
           # The scrape config reads the metrics token from a file; CI uses a placeholder.
-          mkdir -p "$RUNNER_TEMP/secrets" && echo placeholder > "$RUNNER_TEMP/secrets/metrics_token"
-          docker run --rm --entrypoint promtool -v "$PWD:/etc/prometheus:ro" -v "$RUNNER_TEMP/secrets:/etc/prometheus/secrets:ro"             "$PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
+          # One mount (a nested mount inside a read-only one fails on the hosted runners).
+          cfg="$RUNNER_TEMP/prometheus" && mkdir -p "$cfg/secrets"
+          cp prometheus.yml alerts.yml "$cfg/" && echo placeholder > "$cfg/secrets/metrics_token"
+          docker run --rm --entrypoint promtool -v "$cfg:/etc/prometheus:ro" "$PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
       - name: Alert rule unit tests
         run: docker run --rm --entrypoint promtool -v "$PWD:/m:ro" -w /m/tests "$PROMETHEUS_IMAGE" test rules alerts.test.yml
       - name: Alertmanager config
