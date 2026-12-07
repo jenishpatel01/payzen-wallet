@@ -71,6 +71,7 @@
     "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "aws4fetch": "^1.0.20",
     "eslint": "^10.16.0",
     "pino-pretty": "^13.2.0",
     "prisma": "^7.10.1",
