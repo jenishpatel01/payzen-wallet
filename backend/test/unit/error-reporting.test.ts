@@ -46,14 +46,21 @@ describe("error reporting", () => {
     const raw = sent[0]!;
     for (const secret of ["SECRETKEY", "QSECRET", "hunter2", "t0k", "word word", ":pw@", "0xf86c"]) expect(raw).not.toContain(secret);
     const [, items] = parseEnvelope(raw);
-    const event = items.find(([h]) => h.type === "event")![1] as Record<string, any>;
+    const event = items.find(([h]) => h.type === "event")![1] as {
+      environment: string;
+      request?: unknown;
+      user?: unknown;
+      breadcrumbs?: unknown;
+      extra: Record<string, unknown>;
+      exception: { values: { type: string; value: string }[] };
+    };
     expect(event).toMatchObject({ environment: "staging", release: "abc123", tags: { job: "tx-monitor" }, level: "error" });
     expect(event.request).toBeUndefined();
     expect(event.user).toBeUndefined();
     expect(event.breadcrumbs).toBeUndefined();
     expect(event.extra).toMatchObject({ password: "[REDACTED]", sessionToken: "[REDACTED]", seedPhrase: "[REDACTED]", note: "db postgresql://db.internal/[redacted]" });
     // The cause chain is kept (linked errors), with the provider URL cut to its host.
-    const values = event.exception.values as { type: string; value: string }[];
+    const values = event.exception.values;
     expect(values.map((v) => v.type)).toEqual(["HttpRequestError", "Error"]);
     expect(values[0]!.value).toContain("https://rpc.example/[redacted]");
   });
