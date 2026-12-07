@@ -50,7 +50,7 @@ export class NotificationsService {
       });
       // Best effort and off the request path: a slow push service never delays the action.
       if (this.push.enabled) {
-        const p = this.push.send(userId, { id: row.id, kind: row.kind, title: row.title, data: n.data ?? null }).catch((err: unknown) => this.log.warn({ err: (err as Error).message }, "Push fan-out failed"));
+        const p = this.push.send(userId, { id: row.id, kind: row.kind, title: row.title, data: n.data ?? null }).catch((err: unknown) => this.log.warn({ err }, "Push fan-out failed"));
         this.inflight.add(p);
         void p.finally(() => this.inflight.delete(p));
       }

@@ -124,7 +124,7 @@ export class PriceService {
           });
         }
       } catch (err) {
-        this.log.warn({ err: (err as Error).message }, "Market data provider failed; serving cached prices");
+        this.log.warn({ err }, "Market data provider failed; serving cached prices");
       }
     }
 
