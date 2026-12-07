@@ -1,0 +1,268 @@
+# promtool test rules ops/monitoring/tests/alerts.test.yml   (run from ops/monitoring)
+# Each alert is checked both firing and not firing on near-miss input.
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: API down after 2 minutes, not before
+    interval: 30s
+    input_series:
+      - series: 'up{job="payzen-api", instance="api:4000"}'
+        values: "1 1 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: PayzenApiDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PayzenApiDown
+        exp_alerts:
+          - exp_labels: { severity: page, job: payzen-api, instance: "api:4000" }
+            exp_annotations:
+              summary: "PAYZEN API metrics endpoint unreachable (api:4000)"
+              description: "Prometheus could not scrape /api/v1/metrics for 2 minutes: the API is down, unreachable, or METRICS_TOKEN changed."
+              runbook: docs/monitoring.md#payzenapidown
+
+  - name: 5xx rate needs both the ratio and a minimum count
+    interval: 1m
+    input_series:
+      # production: 100 req/min, 10 of them 5xx (10%)
+      - series: 'payzen_http_request_duration_seconds_count{env="production", route="/api/v1/x", method="GET", status="2xx"}'
+        values: "0+90x15"
+      - series: 'payzen_http_request_duration_seconds_count{env="production", route="/api/v1/x", method="GET", status="5xx"}'
+        values: "0+10x15"
+      # staging: 2 req/min, 1 of them 5xx (50%) but only 5 errors per 5 minutes
+      - series: 'payzen_http_request_duration_seconds_count{env="staging", route="/api/v1/x", method="GET", status="2xx"}'
+        values: "0+1x15"
+      - series: 'payzen_http_request_duration_seconds_count{env="staging", route="/api/v1/x", method="GET", status="5xx"}'
+        values: "0+1x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PayzenHigh5xxRate
+        exp_alerts:
+          - exp_labels: { severity: page, env: production }
+            exp_annotations:
+              summary: "production: 10% of API requests return 5xx"
+              description: "Check payzen_http_server_errors_total by code, the logs (requestId), and Sentry if configured."
+              runbook: docs/monitoring.md#payzenhigh5xxrate
+
+  - name: p95 latency over 2 s fires, unmatched routes ignored
+    interval: 1m
+    input_series:
+      # Every request in the 2.5-5 s bucket on a real route.
+      - series: 'payzen_http_request_duration_seconds_bucket{env="production", route="/api/v1/slow", method="GET", status="2xx", le="2.5"}'
+        values: "0x20"
+      - series: 'payzen_http_request_duration_seconds_bucket{env="production", route="/api/v1/slow", method="GET", status="2xx", le="5"}'
+        values: "0+10x20"
+      - series: 'payzen_http_request_duration_seconds_bucket{env="production", route="/api/v1/slow", method="GET", status="2xx", le="+Inf"}'
+        values: "0+10x20"
+      # Slow scanner traffic on unmatched routes in staging must not count.
+      - series: 'payzen_http_request_duration_seconds_bucket{env="staging", route="unmatched", method="GET", status="4xx", le="2.5"}'
+        values: "0x20"
+      - series: 'payzen_http_request_duration_seconds_bucket{env="staging", route="unmatched", method="GET", status="4xx", le="+Inf"}'
+        values: "0+10x20"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: PayzenHighLatency
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: API p95 latency 4.875s"
+              description: "p95 above 2 s for 10 minutes. The dashboard's per-route panel shows which routes."
+              runbook: docs/monitoring.md#payzenhighlatency
+
+  - name: database and migrations
+    interval: 1m
+    input_series:
+      - series: 'payzen_db_up{env="production"}'
+        values: "1 0 0 0 0"
+      - series: 'payzen_db_migrations_pending{env="production"}'
+        values: "1x15"
+      - series: 'payzen_db_migrations_pending{env="staging"}'
+        values: "0x15"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PayzenDatabaseDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: PayzenDatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: page, env: production }
+            exp_annotations:
+              summary: "production: API cannot reach the database"
+              description: "payzen_db_up is 0 (SELECT 1 fails). Readiness is 503, so the platform stops routing traffic."
+              runbook: docs/monitoring.md#payzendatabasedown
+      - eval_time: 12m
+        alertname: PayzenMigrationsPending
+        exp_alerts:
+          - exp_labels: { severity: page, env: production }
+            exp_annotations:
+              summary: "production: 1 migration(s) of the running build not applied"
+              description: "The running release expects migrations the database does not have (or one failed). Readiness stays 503."
+              runbook: docs/backup-and-recovery.md#bad-migration
+
+  - name: job failures page for tx-monitor only
+    interval: 1m
+    input_series:
+      - series: 'payzen_job_consecutive_failures{env="production", job="tx-monitor"}'
+        values: "5"
+      - series: 'payzen_job_consecutive_failures{env="production", job="retention-cleanup"}'
+        values: "7"
+      - series: 'payzen_job_consecutive_failures{env="production", job="indexer"}'
+        values: "4"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: PayzenTxMonitorFailing
+        exp_alerts:
+          - exp_labels: { severity: page, env: production, job: tx-monitor }
+            exp_annotations:
+              summary: "production: transaction monitor failed 5 times in a row"
+              description: "Submitted transactions are not being confirmed or failed. Check RPC health and the job's logs."
+              runbook: docs/monitoring.md#payzenjobfailing
+      - eval_time: 0m
+        alertname: PayzenJobFailing
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production, job: retention-cleanup }
+            exp_annotations:
+              summary: "production: job retention-cleanup failed 7 times in a row"
+              runbook: docs/monitoring.md#payzenjobfailing
+
+  - name: tx-monitor stale ignores a fresh instance; lag pages
+    interval: 1m
+    input_series:
+      # Last success at t=0 (epoch 0 would mean "never"), so use 60 s.
+      - series: 'payzen_job_last_success_timestamp_seconds{env="production", job="tx-monitor"}'
+        values: "60x12"
+      - series: 'payzen_job_last_success_timestamp_seconds{env="staging", job="tx-monitor"}'
+        values: "0x12"
+      - series: 'payzen_tx_monitor_lag_seconds{env="production"}'
+        values: "700x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PayzenTxMonitorStale
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: PayzenTxMonitorStale
+        exp_alerts:
+          - exp_labels: { severity: page, env: production, job: tx-monitor }
+            exp_annotations:
+              summary: "production: transaction monitor has not succeeded for 8m 0s"
+              runbook: docs/monitoring.md#payzenjobfailing
+      - eval_time: 6m
+        alertname: PayzenTxMonitorLag
+        exp_alerts:
+          - exp_labels: { severity: page, env: production }
+            exp_annotations:
+              summary: "production: an in-flight transaction has not been checked for 11m 40s"
+              description: "Confirmations are stuck. Users see transactions as pending."
+              runbook: docs/monitoring.md#payzentxmonitorlag
+
+  - name: RPC and indexer
+    interval: 1m
+    input_series:
+      - series: 'payzen_rpc_endpoint_state{env="production", network="ethereum-sepolia", endpoint="rpc.example.org", state="open"}'
+        values: "1x20"
+      - series: 'payzen_rpc_endpoint_failures{env="production", network="ethereum-sepolia", endpoint="rpc.example.org"}'
+        values: "0+3x20"
+      - series: 'payzen_rpc_quorum_capable{env="production", network="ethereum-sepolia"}'
+        values: "0x20"
+      - series: 'payzen_rpc_quorum_capable{env="production", network="base-sepolia"}'
+        values: "1x20"
+      - series: 'payzen_indexer_last_run_age_seconds{env="production", network="base-sepolia"}'
+        values: "1000x10"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: PayzenRpcEndpointOpen
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production, network: ethereum-sepolia, endpoint: rpc.example.org, state: open }
+            exp_annotations:
+              summary: "production: RPC endpoint rpc.example.org (ethereum-sepolia) circuit open"
+              runbook: docs/monitoring.md#payzenrpc
+      - eval_time: 16m
+        alertname: PayzenRpcNoQuorum
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production, network: ethereum-sepolia }
+            exp_annotations:
+              summary: "production: ethereum-sepolia has fewer than 2 usable RPC providers"
+              description: "Confirmations are not cross-checked against a second provider."
+              runbook: docs/monitoring.md#payzenrpc
+      - eval_time: 16m
+        alertname: PayzenRpcFailures
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production, network: ethereum-sepolia, endpoint: rpc.example.org }
+            exp_annotations:
+              summary: "production: 45 failed calls to rpc.example.org (ethereum-sepolia) in 15 min"
+              runbook: docs/monitoring.md#payzenrpc
+      - eval_time: 6m
+        alertname: PayzenIndexerDelayed
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production, network: base-sepolia }
+            exp_annotations:
+              summary: "production: indexer for base-sepolia last completed 16m 40s ago"
+              description: "Incoming transfers on this network are not being detected."
+              runbook: docs/monitoring.md#payzenindexerdelayed
+
+  - name: backup failure and freshness
+    interval: 1h
+    input_series:
+      # production: succeeded at t=0 (timestamp 3600), then every run fails.
+      - series: 'payzen_backup_last_run_success{job="payzen_backup", env="production"}'
+        values: "1 0x30"
+      - series: 'payzen_backup_last_success_timestamp_seconds{job="payzen_backup", env="production"}'
+        values: "3600x30"
+      - series: 'payzen_backup_last_run_timestamp_seconds{job="payzen_backup", env="production"}'
+        values: "3600+3600x30"
+    alert_rule_test:
+      - eval_time: 0h
+        alertname: PayzenBackupFailed
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: PayzenBackupFailed
+        exp_alerts:
+          - exp_labels: { severity: page, job: payzen_backup, env: production }
+            exp_annotations:
+              summary: "production: the last database backup run failed"
+              description: "See the Backup workflow run summary for the failed stage."
+              runbook: docs/backup-and-recovery.md#when-a-backup-fails
+      - eval_time: 20h
+        alertname: PayzenBackupStale
+        exp_alerts: []
+      - eval_time: 28h
+        alertname: PayzenBackupStale
+        exp_alerts:
+          - exp_labels: { severity: page, job: payzen_backup, env: production }
+            exp_annotations:
+              summary: "production: no successful backup for 1d 3h 0m 0s"
+              runbook: docs/backup-and-recovery.md#when-a-backup-fails
+      - eval_time: 28h
+        alertname: PayzenBackupNeverReported
+        exp_alerts: []
+
+  - name: backup never reported
+    interval: 1h
+    input_series:
+      - series: 'up{job="pushgateway"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: PayzenBackupNeverReported
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: payzen_backup }
+            exp_annotations:
+              summary: "No backup result has reached the Pushgateway in 26 hours"
+              runbook: docs/backup-and-recovery.md#when-a-backup-fails
+
+  - name: rate-limit fallback
+    interval: 1m
+    input_series:
+      - series: 'payzen_rate_limit_fallback_total{env="production"}'
+        values: "0+5x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PayzenRateLimitFallback
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: rate limits running per instance (Redis unavailable)"
+              runbook: docs/monitoring.md#payzenratelimitfallback
