@@ -83,3 +83,19 @@ export class RolesGuard implements CanActivate {
     return true;
   }
 }
+
+/**
+ * Route guard for sensitive actions: the session must have signed in or reauthenticated
+ * (POST /auth/reauthenticate) within REAUTH_WINDOW_MINUTES. Use with @UseGuards(RecentAuthGuard).
+ */
+@Injectable()
+export class RecentAuthGuard implements CanActivate {
+  constructor(private readonly sessions: SessionService) {}
+  async canActivate(ctx: ExecutionContext) {
+    const req = ctx.switchToHttp().getRequest<AppRequest>();
+    if (!req.user) throw unauthenticated();
+    if (!(await this.sessions.isRecentlyAuthenticated(req.user.sessionId)))
+      throw new AppError(HttpStatus.FORBIDDEN, ErrorCode.REAUTHENTICATION_REQUIRED, "Confirm it's you to continue: enter your password again.");
+    return true;
+  }
+}

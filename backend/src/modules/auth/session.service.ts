@@ -64,7 +64,11 @@ export class SessionService {
     return { secure: this.env.COOKIE_SECURE, sameSite: "lax", path: "/" };
   }
 
-  async create(userId: string, deviceId: string | null, client: ClientInfo) {
+  /**
+   * New session. `authenticatedAt` is when the user last proved who they are: now for a sign-in,
+   * the previous session's value for a rotation (rotating must not make a session "recently authenticated").
+   */
+  async create(userId: string, deviceId: string | null, client: ClientInfo, opts: { authenticatedAt?: Date | null } = {}) {
     const token = randomToken(32);
     const now = Date.now();
     const session = await this.prisma.userSession.create({
@@ -76,6 +80,7 @@ export class SessionService {
         userAgent: client.userAgent,
         expiresAt: new Date(now + this.env.SESSION_TTL_HOURS * 3_600_000),
         idleExpiresAt: new Date(now + this.env.SESSION_IDLE_MINUTES * 60_000),
+        authenticatedAt: opts.authenticatedAt === undefined ? new Date(now) : opts.authenticatedAt,
       },
     });
     return { token, session };
@@ -130,6 +135,18 @@ export class SessionService {
       if (session.deviceId) await this.prisma.device.update({ where: { id: session.deviceId }, data: { lastSeenAt: now } }).catch(() => undefined);
     }
     return { id: session.user.id, email: session.user.email, role: session.user.role, sessionId: session.id, deviceId: session.deviceId, authMethod };
+  }
+
+  /** True when the session's last sign-in or reauthentication is within REAUTH_WINDOW_MINUTES. */
+  async isRecentlyAuthenticated(sessionId: string) {
+    const s = await this.prisma.userSession.findUnique({ where: { id: sessionId }, select: { authenticatedAt: true } });
+    return !!s?.authenticatedAt && Date.now() - s.authenticatedAt.getTime() <= this.env.REAUTH_WINDOW_MINUTES * 60_000;
+  }
+
+  async markReauthenticated(sessionId: string) {
+    const at = new Date();
+    await this.prisma.userSession.update({ where: { id: sessionId }, data: { authenticatedAt: at } });
+    return { authenticatedAt: at, validUntil: new Date(at.getTime() + this.env.REAUTH_WINDOW_MINUTES * 60_000) };
   }
 
   /** Signing out on a phone also stops its push notifications. */
