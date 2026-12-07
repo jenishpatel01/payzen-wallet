@@ -4,6 +4,7 @@
  *
  *   node scripts/db-restore.mjs --file backups/payzen-x.dump.enc --target-url postgresql://.../payzen_restore
  *     [--compare-with postgresql://.../payzen_source]     # restore drill: row counts must match
+ *     [--expect-manifest backups/payzen-x.dump.enc.json]  # row counts recorded at backup time must match
  *
  * Safety rules (no flag turns these off):
  * - The target is given explicitly with --target-url. DATABASE_URL is never used, so a
@@ -14,8 +15,9 @@
  * - The checksum next to the archive must match, and encrypted archives are authenticated
  *   (AES-GCM) before pg_restore sees a byte.
  *
- * Verification: migration history present and complete, row counts per table, and with
- * --compare-with an exact row-count comparison against the source.
+ * Verification: migration history present and complete, row counts per table, and either
+ * --expect-manifest (exact counts taken in the backup's own snapshot; works long after the
+ * source has moved on) or --compare-with (a quiesced source database).
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -35,6 +37,7 @@ const opt = (name) => {
 const file = opt("--file") && resolve(opt("--file"));
 const target = opt("--target-url");
 const compare = opt("--compare-with");
+const manifestFile = opt("--expect-manifest");
 if (!file || !target) {
   console.error("Usage: db-restore.mjs --file <archive> --target-url <postgres URL of an EMPTY database> [--compare-with <source URL>]");
   process.exit(2);
@@ -132,5 +135,18 @@ if (compare) {
     for (const t of diffs) console.error(`✗ ${t}: source ${source[t] ?? "missing"} vs restored ${restored[t] ?? "missing"}`);
     console.error("Row counts differ. If the source changed since the backup, re-run against a quiesced source.");
   } else console.log(`✓ row counts match ${describe(compare)} for all ${Object.keys(source).length} tables`);
+}
+if (manifestFile) {
+  const expected = JSON.parse(readFileSync(manifestFile, "utf8")).rowCounts;
+  if (!expected) {
+    failed = true;
+    console.error("✗ the manifest has no rowCounts (backup taken with --no-row-counts or by an older script)");
+  } else {
+    const diffs = Object.keys({ ...expected, ...restored }).filter((t) => expected[t] !== restored[t]);
+    if (diffs.length) {
+      failed = true;
+      for (const t of diffs) console.error(`✗ ${t}: backup ${expected[t] ?? "missing"} vs restored ${restored[t] ?? "missing"}`);
+    } else console.log(`✓ row counts match the backup manifest for all ${Object.keys(expected).length} tables`);
+  }
 }
 process.exit(failed ? 1 : 0);
