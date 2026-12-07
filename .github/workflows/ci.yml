@@ -35,6 +35,12 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U payzen -d payzen_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
     defaults:
       run:
         working-directory: backend
@@ -42,6 +48,8 @@ jobs:
       # Throwaway CI database in the job's service container. Not a secret.
       DATABASE_URL: postgresql://payzen:ci-only-password@127.0.0.1:5432/payzen_test
       TEST_DATABASE_URL: postgresql://payzen:ci-only-password@127.0.0.1:5432/payzen_test
+      # Shared rate limiting across two app instances (test/integration/rate-limit.test.ts).
+      TEST_REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
