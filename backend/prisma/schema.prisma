@@ -330,6 +330,11 @@ model UserSession {
   /// When the user last proved who they are in this session (sign-in or reauthentication).
   /// Carried over on rotation. Null on rows created before this column existed.
   authenticatedAt DateTime? @map("authenticated_at")
+  /// Every session created by rotating from one sign-in shares its family id (the first session's id).
+  /// Presenting a rotated-out token revokes the whole family (refresh-token reuse detection).
+  familyId        String?   @map("family_id") @db.Uuid
+  /// The session this one replaced through /auth/refresh
+  rotatedFromId   String?   @map("rotated_from_id") @db.Uuid
 
   user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
@@ -337,6 +342,7 @@ model UserSession {
   @@index([userId, revokedAt])
   @@index([expiresAt])
   @@index([deviceId])
+  @@index([familyId])
   @@map("user_sessions")
 }
 
