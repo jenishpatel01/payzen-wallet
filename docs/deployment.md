@@ -62,14 +62,14 @@ Probes: liveness `GET /api/v1/health/live`, readiness `GET /api/v1/health/ready`
 
 - The API is stateless apart from Postgres; run several instances.
 - Background jobs are safe on every instance (row locks / unique constraints). At larger scale, give jobs their own deployment (`JOBS_ENABLED=true` there, `false` on web instances).
-- Add Redis when running more than one instance and you need **shared rate limits** (`@nestjs/throttler` Redis storage), or when job volume needs retries and dead-letter queues (BullMQ).
+- With more than one instance set `REDIS_URL` so rate limits are shared ([infrastructure.md](infrastructure.md#redis)); without it each instance counts separately. Queues (BullMQ) only when job volume needs retries and dead-letter queues.
 - Connection pool: `DATABASE_POOL_MAX` per instance; keep the sum under the database's connection limit (or use PgBouncer in transaction mode).
 
 ## Operations
 
-Monitoring, alerting, backups, restore, disaster recovery and the deployment checklist are in [operations.md](operations.md).
+Overview and checklists: [operations.md](operations.md). Setup guides: [deployment-setup.md](deployment-setup.md), [monitoring.md](monitoring.md), [logging.md](logging.md), [backup-and-recovery.md](backup-and-recovery.md), [secrets.md](secrets.md).
 
 - Logs are JSON (pino) with request ids, `env` and `release`; they contain no bodies, cookies or auth headers.
 - Metrics: `GET /api/v1/metrics` (Prometheus, `METRICS_TOKEN`): request latency by route, 5xx, jobs, monitor lag, transactions in flight, indexer, RPC endpoint health.
-- Error tracking: structured error logs + `payzen_http_server_errors_total`; a dedicated tracker (Sentry) is not wired yet.
+- Error tracking: structured error logs + `payzen_http_server_errors_total`; optional Sentry reporting with scrubbing when `SENTRY_DSN` is set ([monitoring.md](monitoring.md#error-tracking-sentry-optional)).
 - Rotating `SESSION_SECRET` invalidates CSRF tokens and live one-time codes; sessions themselves survive (they're hashed with SHA-256, not the secret). Rotate during low traffic or add dual-key support first.
