@@ -59,6 +59,13 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  readonly retentionDeleted = new Counter({
+    name: "payzen_retention_deleted_rows_total",
+    help: "Expired operational rows removed by the retention cleanup job, per table",
+    labelNames: ["table"] as const,
+    registers: [this.registry],
+  });
+
   readonly redisUp = new Gauge({
     name: "payzen_redis_up",
     help: "1 while this instance is connected to Redis (shared rate limits); 0 when disconnected or not configured",

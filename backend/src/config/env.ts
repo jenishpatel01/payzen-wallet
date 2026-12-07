@@ -92,6 +92,13 @@ const EnvSchema = z
     JOBS_ENABLED: bool(true),
     TX_MONITOR_INTERVAL_MS: z.coerce.number().int().min(1000).default(10_000),
 
+    /** Scheduled deletion of expired operational records (sessions, codes, idempotency keys...). Needs JOBS_ENABLED. */
+    RETENTION_ENABLED: bool(true),
+    RETENTION_INTERVAL_MINUTES: z.coerce.number().int().min(5).max(7 * 24 * 60).default(360),
+    /** Rows per DELETE statement, and statements per table per run. */
+    RETENTION_BATCH_SIZE: z.coerce.number().int().min(1).max(50_000).default(1_000),
+    RETENTION_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(50),
+
     /** Incoming-transfer indexer. Off by default: it reads every new block of every enabled network. */
     INDEXER_ENABLED: bool(false),
     INDEXER_INTERVAL_MS: z.coerce.number().int().min(1000).default(15_000),

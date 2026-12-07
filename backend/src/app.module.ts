@@ -30,6 +30,7 @@ import { SwapsModule } from "./modules/swaps/swaps.module.js";
 import { AdminModule } from "./modules/admin/admin.module.js";
 import { IndexerModule } from "./modules/indexer/indexer.module.js";
 import { ObservabilityModule } from "./modules/observability/observability.module.js";
+import { RetentionModule } from "./modules/retention/retention.service.js";
 
 const env = loadEnv();
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -86,6 +87,7 @@ const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
     IndexerModule,
     AdminModule,
     ObservabilityModule,
+    RetentionModule,
   ],
   providers: [
     // Order matters: per-IP throttle → authenticate → per-user throttle → CSRF → roles.
