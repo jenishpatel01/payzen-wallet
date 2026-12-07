@@ -20,6 +20,8 @@ export const auth = {
   resendVerification: (email: string) => api.post<{ accepted: true }>("/auth/verify-email/resend", { email }),
   login: async (body: { email: string; password: string }) => keep(await api.post<T.LoginResult>("/auth/login", body)),
   verifyLogin: async (body: { challengeId: string; code: string }) => keep(await api.post<T.LoginResult>("/auth/login/verify", body)),
+  /** Completes an MFA_REQUIRED sign-in with an authenticator code or a backup code. */
+  verifyLoginMfa: async (body: { challengeId: string; code: string }) => keep(await api.post<T.LoginResult>("/auth/login/mfa", body)),
   forgot: (email: string) => api.post<{ accepted: true }>("/auth/forgot-password", { email }),
   /** Sets a new password with the emailed token. Signs out every session, including this one. */
   resetPassword: (body: { token: string; password: string }) => api.post<{ reset: true }>("/auth/reset-password", body),

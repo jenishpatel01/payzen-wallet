@@ -7,7 +7,9 @@ export interface Amount {
 
 /** `session` is returned only to the native app (X-PAYZEN-Client: mobile); browsers get cookies instead. */
 export type IssuedSession = { token: string; expiresAt: string };
-export type LoginResult = { status: "AUTHENTICATED"; user: { id: string; email: string }; session?: IssuedSession } | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: string };
+export type LoginResult = { status: "AUTHENTICATED"; user: { id: string; email: string }; session?: IssuedSession } | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: string }
+  /** Two-step verification is on: an authenticator or backup code completes the sign-in. */
+  | { status: "MFA_REQUIRED"; challengeId: string; expiresAt: string; methods: ("totp" | "backup_code")[] };
 export type SessionState = { authenticated: false } | { authenticated: true; user: { id: string; email: string; role: string }; csrfToken: string };
 
 export interface UserSettings {
