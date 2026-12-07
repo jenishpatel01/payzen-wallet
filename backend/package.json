@@ -25,6 +25,8 @@
     "db:check-migrations": "node scripts/check-migrations.mjs",
     "db:backup": "node scripts/db-backup.mjs",
     "db:restore": "node scripts/db-restore.mjs",
+    "db:backup:job": "node scripts/db-backup-job.mjs",
+    "db:backup:fetch": "node scripts/db-backup-fetch.mjs",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
     "audit:deps": "npm audit --omit=dev",
     "postinstall": "prisma generate",
