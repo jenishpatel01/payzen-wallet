@@ -1,0 +1,39 @@
+# Optional local log pipeline: Grafana Alloy reads the API container's JSON logs and pushes them to
+# Loki; Grafana (from the monitoring overlay) has a Loki data source. Local evaluation only.
+#
+#   docker compose -f docker-compose.yml -f ops/monitoring/docker-compose.monitoring.yml \
+#     -f ops/logging/docker-compose.logging.yml up -d
+#   # Grafana → Explore → Loki: {service="payzen-api"} | json | req_id="<X-Request-Id>"
+#
+# Retention: LOKI_RETENTION_PERIOD (default 720h = 30 days).
+# Alloy needs the Docker socket (read-only) to discover containers: local and self-hosted only.
+
+services:
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]
+    environment:
+      LOKI_RETENTION_PERIOD: ${LOKI_RETENTION_PERIOD:-720h}
+    volumes:
+      - ./ops/logging/loki.yml:/etc/loki/loki.yml:ro
+      - lokidata:/loki
+    ports: ["127.0.0.1:3100:3100"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.22.0
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    environment:
+      LOKI_URL: ${LOKI_URL:-http://loki:3100/loki/api/v1/push}
+      LOKI_USERNAME: ${LOKI_USERNAME:-}
+      LOKI_PASSWORD: ${LOKI_PASSWORD:-}
+    volumes:
+      - ./ops/logging/alloy.config:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports: ["127.0.0.1:12345:12345"]
+    depends_on: [loki]
+    restart: unless-stopped
+
+volumes:
+  lokidata:
