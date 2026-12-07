@@ -88,6 +88,8 @@ const EnvSchema = z
       .optional(),
     /** How long a sign-in or reauthentication counts as recent for sensitive actions. */
     REAUTH_WINDOW_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
+    /** Most live sessions one account may hold; signing in beyond it signs out the least recently used. */
+    MAX_SESSIONS_PER_USER: z.coerce.number().int().min(1).max(200).default(20),
 
     /** Mainnet broadcasting is blocked unless explicitly enabled (after audit). */
     ALLOW_MAINNET: bool(false),
