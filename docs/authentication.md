@@ -14,7 +14,7 @@ Authentication proves who is using the PAYZEN **account**. It is completely sepa
 | Reauthentication (Phase 5) | `POST /auth/reauthenticate {password, code?}` refreshes "recent sign-in" for `REAUTH_WINDOW_MINUTES` (default 10). Trusting a device, signing out other sessions and every two-step verification change answer `403 REAUTHENTICATION_REQUIRED` without it. |
 | Lockout | 5 wrong passwords → sign-in paused 15 min (still the generic error, even with the right password), security event `ACCOUNT_LOCKED`, in-app + email notice. Per-IP throttles apply on top. |
 | Logout | Revokes the session row (cookie replay stops working); `everywhere: true` revokes all. |
-| Refresh | Rotates the token, keeps the original absolute expiry (rotation can't extend a session indefinitely). |
+| Refresh | Rotates the token, keeps the original absolute expiry (rotation can't extend a session indefinitely). A rotated-out token used again after 30 s signs out every session of that sign-in and raises a HIGH `SESSION_TOKEN_REUSED` event ([security/session-management.md](security/session-management.md)). |
 | Forgot / reset | Always 202. Reset link token (256-bit, 30 min, single use) → new password, all sessions revoked, notification. With two-step verification on, the reset also needs an authenticator or backup code (`MFA_REQUIRED` otherwise; the link stays valid). At most 6 reset and 6 verification emails per account per hour, whichever IP asks (same 202 beyond that). Resetting never affects wallets. |
 | Change password | Needs the current password; other sessions are revoked. |
 | Deactivate | Password + explicit confirm → status DEACTIVATED, sessions revoked, username released. |

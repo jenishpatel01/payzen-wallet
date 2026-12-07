@@ -46,6 +46,7 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `LOGIN_OTP_NEW_DEVICE` | | `true` | | `true` | `true` |
 | `MFA_ENCRYPTION_KEY` | ✅ | — (two-step verification unavailable) | random | random (unique) | random (unique); **never remove** once users enrolled |
 | `REAUTH_WINDOW_MINUTES` | | `10` | | | |
+| `MAX_SESSIONS_PER_USER` | | `20` | | | |
 | `ALLOW_MAINNET` | | `false` | `false` | `false` | **`false`** until audit |
 | `RPC_URLS_<NETWORK>` | ✅ if URL has a key | — | public testnet URLs | own provider keys, 2+ per network | own provider keys, 2+ per network |
 | `RPC_TIMEOUT_MS` | | `10000` | | | |
