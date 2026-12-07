@@ -83,6 +83,7 @@ services:
       INDEXER_ENABLED: ${INDEXER_ENABLED:-false}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       REDIS_URL: ${REDIS_URL:-}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
       RPC_URLS_ETHEREUM_SEPOLIA: ${RPC_URLS_ETHEREUM_SEPOLIA:-https://ethereum-sepolia-rpc.publicnode.com}
       RPC_URLS_BASE_SEPOLIA: ${RPC_URLS_BASE_SEPOLIA:-https://sepolia.base.org}
       RPC_URLS_SOLANA_DEVNET: ${RPC_URLS_SOLANA_DEVNET:-https://api.devnet.solana.com}
