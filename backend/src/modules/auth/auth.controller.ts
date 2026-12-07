@@ -11,6 +11,8 @@ import { SessionService } from "./session.service.js";
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const password = z.string().min(1).max(128);
 const code = z.string().regex(/^\d{6}$/, "must be a 6-digit code");
+/** Authenticator code (6 digits) or backup code (XXXXX-XXXXX). */
+const factor = z.string().trim().min(6).max(20).regex(/^[0-9A-Za-z\s-]+$/, "must be an authenticator or backup code");
 
 const RegisterBody = z.strictObject({ email, password, displayName: z.string().trim().min(1).max(80) });
 const LoginBody = z.strictObject({ email, password });
@@ -18,7 +20,9 @@ const VerifyEmailBody = z.strictObject({ email, code });
 const ResendBody = z.strictObject({ email });
 const OtpBody = z.strictObject({ challengeId: z.uuid(), code });
 const ForgotBody = z.strictObject({ email });
-const ResetBody = z.strictObject({ token: z.string().min(20).max(100), password });
+const ResetBody = z.strictObject({ token: z.string().min(20).max(100), password, code: factor.optional() });
+const MfaLoginBody = z.strictObject({ challengeId: z.uuid(), code: factor });
+const ReauthBody = z.strictObject({ password, code: factor.optional() });
 const ChangeBody = z.strictObject({ currentPassword: password, newPassword: password });
 const LogoutBody = z.strictObject({ everywhere: z.boolean().optional() });
 
@@ -83,6 +87,26 @@ export class AuthController {
     return this.auth.verifyLoginOtp(body, req, res, client);
   }
 
+  @Public()
+  @Throttle(CODE_LIMIT)
+  @Post("login/mfa")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Complete a sign-in with an authenticator code or a backup code (after MFA_REQUIRED)" })
+  @ApiZBody(MfaLoginBody)
+  verifyMfa(@ZBody(MfaLoginBody) body: z.infer<typeof MfaLoginBody>, @Req() req: Request, @Res({ passthrough: true }) res: Response, @Client() client: ClientInfo) {
+    return this.auth.verifyLoginMfa(body, req, res, client);
+  }
+
+  @Throttle(AUTH_LIMIT)
+  @Post("reauthenticate")
+  @HttpCode(200)
+  @ApiCookieAuth()
+  @ApiOperation({ summary: "Confirm the password (and second factor, when on) before a sensitive action" })
+  @ApiZBody(ReauthBody)
+  reauthenticate(@ZBody(ReauthBody) body: z.infer<typeof ReauthBody>, @CurrentUser() user: AuthUser, @Client() client: ClientInfo) {
+    return this.auth.reauthenticate(user, body, client);
+  }
+
   @Post("logout")
   @HttpCode(200)
   @ApiCookieAuth()
@@ -123,7 +147,7 @@ export class AuthController {
   @Throttle(CODE_LIMIT)
   @Post("reset-password")
   @HttpCode(200)
-  @ApiOperation({ summary: "Set a new password with the emailed token. Signs out every session." })
+  @ApiOperation({ summary: "Set a new password with the emailed token (plus a second factor when on). Signs out every session." })
   @ApiZBody(ResetBody)
   reset(@ZBody(ResetBody) body: z.infer<typeof ResetBody>, @Client() client: ClientInfo) {
     return this.auth.resetPassword(body, client);

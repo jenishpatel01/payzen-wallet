@@ -8,7 +8,8 @@ import { AuditService } from "../../infra/audit.service.js";
 import { MailService } from "../mail/mail.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { SecurityEventsService } from "../security/security-events.service.js";
-import { ChallengeService } from "./challenge.service.js";
+import { ChallengeLimitError, ChallengeService } from "./challenge.service.js";
+import { MfaService } from "./mfa.service.js";
 import { PasswordService } from "./password.service.js";
 import { SessionService } from "./session.service.js";
 
@@ -27,7 +28,9 @@ export const normaliseEmail = (email: string) => email.trim().toLowerCase();
 
 export type LoginResult =
   | { status: "AUTHENTICATED"; user: { id: string; email: string }; session?: { token: string; expiresAt: Date } }
-  | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: Date };
+  | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: Date }
+  /** Password accepted; the account's authenticator code or a backup code is still needed (POST /auth/login/mfa). */
+  | { status: "MFA_REQUIRED"; challengeId: string; expiresAt: Date; methods: ["totp", "backup_code"] };
 
 @Injectable()
 export class AuthService {
@@ -36,6 +39,7 @@ export class AuthService {
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
     private readonly challenges: ChallengeService,
+    private readonly mfa: MfaService,
     private readonly mail: MailService,
     private readonly notifications: NotificationsService,
     private readonly securityEvents: SecurityEventsService,
@@ -95,7 +99,15 @@ export class AuthService {
   async resendVerification(emailInput: string) {
     const email = normaliseEmail(emailInput);
     const user = await this.prisma.user.findUnique({ where: { email } });
-    if (user && !user.emailVerifiedAt && !user.deletedAt) await this.sendVerification(user.id, email);
+    if (user && !user.emailVerifiedAt && !user.deletedAt) {
+      // Same answer when the per-account cap is reached, so it can't reveal registration.
+      try {
+        await this.sendVerification(user.id, email);
+      } catch (err) {
+        if (!(err instanceof ChallengeLimitError)) throw err;
+        await this.securityEvents.record(user.id, "CHALLENGE_LIMIT_REACHED", { severity: "MEDIUM", metadata: { purpose: "EMAIL_VERIFICATION" } });
+      }
+    }
     return { accepted: true };
   }
 
@@ -156,6 +168,13 @@ export class AuthService {
     });
 
     const { device, isNew, deviceKeyHash } = await this.sessions.resolveDevice(user.id, this.sessions.deviceKey(req, res), client);
+    // With two-step verification on, the authenticator code is required on every sign-in and
+    // replaces the emailed new-device code (a stronger factor than the mailbox).
+    if (await this.mfa.isEnabled(user.id)) {
+      const challenge = await this.challenges.issue(user.id, "MFA_LOGIN", { kind: "token", deviceKeyHash });
+      if (isNew) await this.securityEvents.record(user.id, "LOGIN_NEW_DEVICE", { severity: "LOW", client, metadata: { device: device.name } });
+      return { status: "MFA_REQUIRED", challengeId: challenge.id, expiresAt: challenge.expiresAt, methods: ["totp", "backup_code"] };
+    }
     if (this.env.LOGIN_OTP_NEW_DEVICE && !device.trustedAt) {
       const challenge = await this.challenges.issue(user.id, "LOGIN_OTP", { kind: "code", deviceKeyHash });
       await this.mail.send({
@@ -195,6 +214,70 @@ export class AuthService {
       body: `Your account was signed in on ${device.name}. If this wasn't you, change your password and remove the device.`,
     });
     return this.startSession(pending.userId, pending.user.email, device.id, req, res, client);
+  }
+
+  /** Second step of a sign-in for accounts with two-step verification. */
+  async verifyLoginMfa(input: { challengeId: string; code: string }, req: Request, res: Response, client: ClientInfo) {
+    const pending = await this.challenges.attempt(input.challengeId, "MFA_LOGIN");
+    // The challenge is bound to the device that entered the password.
+    const { device, deviceKeyHash } = await this.sessions.resolveDevice(pending.userId, this.sessions.deviceKey(req, res), client);
+    if (pending.deviceKeyHash && pending.deviceKeyHash !== deviceKeyHash)
+      throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CODE, "Finish signing in on the device where you started");
+    const method = await this.mfa.verify(pending.userId, input.code, client);
+    if (!(await this.challenges.markConsumed(pending.id)))
+      throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CODE, "That code is incorrect or has expired");
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: pending.userId } });
+    if (user.deletedAt || user.status === "SUSPENDED" || user.status === "DEACTIVATED")
+      throw new AppError(HttpStatus.FORBIDDEN, ErrorCode.ACCOUNT_SUSPENDED, "This account is not active. Contact support.");
+    const wasTrusted = !!device.trustedAt;
+    await this.prisma.device.update({ where: { id: device.id }, data: { trustedAt: device.trustedAt ?? new Date() } });
+    if (method === "backup_code") await this.backupCodeUsed(user.id, client);
+    if (!wasTrusted)
+      await this.notifications.notify(user.id, {
+        kind: "SECURITY",
+        force: true,
+        title: "New sign-in",
+        body: `Your account was signed in on ${device.name}. If this wasn't you, change your password and remove the device.`,
+      });
+    return this.startSession(user.id, user.email, device.id, req, res, client);
+  }
+
+  /** A backup code is a recovery path: always worth telling the user, with how many are left. */
+  async backupCodeUsed(userId: string, client: ClientInfo) {
+    const left = await this.mfa.remainingBackupCodes(userId);
+    await this.securityEvents.record(userId, "MFA_BACKUP_CODE_USED", { severity: "MEDIUM", client, metadata: { remaining: left } });
+    await this.notifications.notify(userId, {
+      kind: "SECURITY",
+      force: true,
+      title: "Backup code used",
+      body: `A backup code was used for your account. ${left} left. If this wasn't you, change your password and turn two-step verification off and on again.`,
+    });
+  }
+
+  /**
+   * Confirms the signed-in user again (password, plus the second factor when on) before a
+   * sensitive action. Wrong passwords count toward the sign-in lockout.
+   */
+  async reauthenticate(user: AuthUser, input: { password: string; code?: string }, client: ClientInfo) {
+    const row = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    if (row.lockedUntil && row.lockedUntil > new Date()) {
+      await this.passwords.verify(null, input.password);
+      throw invalidCredentials();
+    }
+    if (!(await this.passwords.verify(row.passwordHash, input.password))) {
+      await this.securityEvents.record(user.id, "REAUTHENTICATION_FAILED", { severity: "LOW", client });
+      await this.recordFailedLogin(user.id, row.email, row.failedLoginCount + 1, client);
+      throw invalidCredentials();
+    }
+    if (row.failedLoginCount) await this.prisma.user.update({ where: { id: user.id }, data: { failedLoginCount: 0 } });
+    if (await this.mfa.isEnabled(user.id)) {
+      if (!input.code) throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.MFA_REQUIRED, "Enter the code from your authenticator app or a backup code.");
+      const method = await this.mfa.verify(user.id, input.code, client);
+      if (method === "backup_code") await this.backupCodeUsed(user.id, client);
+    }
+    const r = await this.sessions.markReauthenticated(user.sessionId);
+    await this.securityEvents.record(user.id, "REAUTHENTICATED", { client });
+    return { reauthenticated: true, ...r };
   }
 
   private async recordFailedLogin(userId: string, email: string, count: number, client: ClientInfo) {
@@ -248,7 +331,7 @@ export class AuthService {
   async refresh(user: AuthUser, req: Request, res: Response, client: ClientInfo) {
     const current = await this.prisma.userSession.findUnique({ where: { id: user.sessionId } });
     if (!current) throw unauthenticated();
-    const { token, session } = await this.sessions.create(user.id, current.deviceId, client);
+    const { token, session } = await this.sessions.create(user.id, current.deviceId, client, { authenticatedAt: current.authenticatedAt });
     // The new session keeps the original absolute expiry: rotation can't extend a session forever.
     await this.prisma.userSession.update({ where: { id: session.id }, data: { expiresAt: current.expiresAt } });
     await this.sessions.revoke(current.id, "rotated");
@@ -262,7 +345,15 @@ export class AuthService {
     const email = normaliseEmail(emailInput);
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (user && !user.deletedAt) {
-      const { secret } = await this.challenges.issue(user.id, "PASSWORD_RESET", { kind: "token" });
+      let secret: string;
+      try {
+        ({ secret } = await this.challenges.issue(user.id, "PASSWORD_RESET", { kind: "token" }));
+      } catch (err) {
+        // Same answer as for an unknown email.
+        if (!(err instanceof ChallengeLimitError)) throw err;
+        await this.securityEvents.record(user.id, "CHALLENGE_LIMIT_REACHED", { severity: "MEDIUM", client, metadata: { purpose: "PASSWORD_RESET" } });
+        return { accepted: true };
+      }
       await this.mail.send({
         to: email,
         template: "password-reset",
@@ -275,10 +366,23 @@ export class AuthService {
     return { accepted: true };
   }
 
-  async resetPassword(input: { token: string; password: string }, client: ClientInfo) {
-    const challenge = await this.challenges.consumeToken("PASSWORD_RESET", input.token);
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: challenge.userId } });
+  /**
+   * The emailed link alone is enough unless two-step verification is on: then the authenticator
+   * or a backup code is required too, so a mailbox compromise can't take the account over.
+   * The link is checked and the second factor verified before the link is used up.
+   */
+  async resetPassword(input: { token: string; password: string; code?: string }, client: ClientInfo) {
+    const pending = await this.challenges.peekToken("PASSWORD_RESET", input.token);
+    if (!pending) throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CODE, "This link is invalid or has expired");
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: pending.userId } });
     this.passwords.assertStrong(input.password, { email: user.email });
+    let usedBackupCode = false;
+    if (await this.mfa.isEnabled(user.id)) {
+      if (!input.code)
+        throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.MFA_REQUIRED, "This account uses two-step verification. Enter a code from your authenticator app or a backup code.");
+      usedBackupCode = (await this.mfa.verify(user.id, input.code, client)) === "backup_code";
+    }
+    await this.challenges.consumeToken("PASSWORD_RESET", input.token);
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
@@ -292,6 +396,7 @@ export class AuthService {
       },
     });
     const revoked = await this.sessions.revokeAll(user.id, "password_reset");
+    if (usedBackupCode) await this.backupCodeUsed(user.id, client);
     await this.securityEvents.record(user.id, "PASSWORD_RESET", { severity: "MEDIUM", client, metadata: { sessionsRevoked: revoked } });
     await this.notifications.notify(user.id, { kind: "SECURITY", force: true, title: "Password reset", body: "Your password was reset and every session was signed out." });
     await this.audit.record({ actorUserId: user.id, action: "auth.password.reset", targetType: "user", targetId: user.id, client });
