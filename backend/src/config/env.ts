@@ -45,6 +45,9 @@ const EnvSchema = z
     /** CLI only (prisma.config.ts): direct, non-pooled URL for migrations. Validated here so a typo fails early. */
     DIRECT_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL").optional(),
 
+    /** Error tracking (Sentry protocol). Unset = off; nothing is sent anywhere. */
+    SENTRY_DSN: z.url().regex(/^https:\/\//, "must be an https DSN").optional(),
+
     /** Bearer token for GET /api/v1/metrics (Prometheus). Unset = the endpoint does not exist. */
     METRICS_TOKEN: z.string().min(32, "must be at least 32 characters").optional(),
 
