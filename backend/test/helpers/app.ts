@@ -6,6 +6,7 @@ import { AppModule } from "../../src/app.module.js";
 import { configureApp } from "../../src/bootstrap.js";
 import { ENV, loadEnv, type Env } from "../../src/config/env.js";
 import { PrismaService } from "../../src/infra/prisma.service.js";
+import type { SharedThrottlerStorage } from "../../src/infra/rate-limit.storage.js";
 import { CHAIN_ADAPTERS, type ChainAdapters } from "../../src/modules/chains/chains.service.js";
 import { EvmAdapter } from "../../src/modules/chains/evm.adapter.js";
 import { SolanaAdapter } from "../../src/modules/chains/solana.adapter.js";
@@ -56,9 +57,7 @@ export async function createTestApp(opts: { envOverrides?: Partial<Env>; overrid
 export async function resetDb(prisma: PrismaService, app?: INestApplication) {
   // Rate-limit counters are in memory and every test request comes from 127.0.0.1.
   if (app) {
-    const st = app.get(ThrottlerStorage) as unknown as { storage: Map<string, unknown>; hitExpirations: Map<string, unknown> };
-    st.storage.clear();
-    st.hitExpirations.clear();
+    (app.get(ThrottlerStorage) as SharedThrottlerStorage).resetLocal();
   }
   const tables = await prisma.$queryRaw<{ tablename: string }[]>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
   if (tables.length) await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`);
