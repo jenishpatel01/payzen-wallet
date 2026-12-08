@@ -15,6 +15,7 @@ database whose name doesn't end in `_load`, and every profile assumes synthetic 
 | `spike` | 10 → 200 users in 15 s, 1 min held, then 3 min at 10 (`phase=recovery`) | Survives a burst; returns to baseline afterwards |
 | `soak` | 40 users, 20 min | Memory growth, connection-pool exhaustion, drift |
 | `login` | 1 → 20 sign-ins/s (argon2id, 64 MiB each) | CPU and memory cost of authentication |
+| `mixed` | 20 users browsing while the `login` ramp runs | Whether a sign-in burst slows or breaks everything else |
 | `refresh` | 2 balance refreshes/s (7 networks each, over the fake RPC) | RPC fan-out latency |
 
 A "user" opens the app (session, wallets, unread count), reads the first page of history (30 % also

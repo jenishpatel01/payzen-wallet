@@ -41,6 +41,7 @@ const countRefusals = (r) => {
 const pageTwo = new Trend("history_page2_duration", true);
 
 const read = (stages, extra = {}) => ({ executor: "ramping-vus", exec: "browse", startVUs: stages[0].target, stages, gracefulRampDown: "10s", ...extra });
+const LOGIN_RAMP = { executor: "ramping-arrival-rate", exec: "login", startRate: 1, timeUnit: "1s", preAllocatedVUs: 40, maxVUs: 120, stages: [{ duration: "1m", target: 2 }, { duration: "1m", target: 5 }, { duration: "1m", target: 10 }, { duration: "1m", target: 20 }] };
 const PROFILES = {
   baseline: { browse: read([{ duration: "2m", target: 10 }]) },
   ramp: { browse: read([{ duration: "30s", target: 10 }, { duration: "3m30s", target: 60 }, { duration: "3m30s", target: 120 }, { duration: "30s", target: 120 }]) },
@@ -49,7 +50,9 @@ const PROFILES = {
     recovery: read([{ duration: "3m", target: 10 }], { startTime: "2m", tags: { phase: "recovery" } }),
   },
   soak: { browse: read([{ duration: "1m", target: 40 }, { duration: "19m", target: 40 }]) },
-  login: { login: { executor: "ramping-arrival-rate", exec: "login", startRate: 1, timeUnit: "1s", preAllocatedVUs: 40, maxVUs: 120, stages: [{ duration: "1m", target: 2 }, { duration: "1m", target: 5 }, { duration: "1m", target: 10 }, { duration: "1m", target: 20 }] } },
+  login: { login: LOGIN_RAMP },
+  // The same sign-in ramp while 20 users browse: does a sign-in burst slow down or break everyone else?
+  mixed: { browse: read([{ duration: "4m30s", target: 20 }]), login: { ...LOGIN_RAMP, startTime: "30s" } },
   refresh: { refresh: { executor: "constant-arrival-rate", exec: "refresh", rate: 2, timeUnit: "1s", duration: "2m", preAllocatedVUs: 20, maxVUs: 60 } },
 };
 
