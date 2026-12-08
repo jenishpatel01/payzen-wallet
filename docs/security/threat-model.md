@@ -62,7 +62,7 @@ and operations tooling. Reviewed 2026-12-07 for Phase 5. Findings referenced as 
 | Sessions | Token theft and replay | Hashed tokens, idle + absolute expiry, rotation with reuse detection, revocation, session cap | F-03, F-10 |
 | Sensitive actions | Stolen session escalates | Recent authentication for device trust, signing out others, MFA changes | F-04 |
 | Approvals | Forgotten unlimited / operator / Permit2 approvals | Discovery (ERC-20, NFT operators, Permit2 allowances), on-chain re-check, user-signed revoke rebuilt on the device | F-05 (fixed by `blockchain-approval-security`) |
-| Transaction risk | Scam recipients, drainer contracts | Modular rules, explained warnings, optional threat-intel provider, no auto-blocking | F-15 |
+| Transaction risk | Scam recipients, drainer contracts | Modular rules, explained warnings, critical level for verified drainer patterns, pluggable threat-intel provider (none configured), no auto-blocking | F-15 (addressed by `transaction-risk-engine`) |
 | API | IDOR, CSRF, injection, error leakage | Ownership scoping, CSRF token + Origin, zod, Prisma, uniform error bodies | F-13 (tests) |
 | API | SSRF | No user-supplied URL is fetched | F-16 |
 | Chain data | Dishonest provider | Endpoint identity pinning, failover, two-provider agreement on confirmations when 2+ endpoints are configured | F-09 (partial) |

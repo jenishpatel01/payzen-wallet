@@ -261,6 +261,18 @@ address, approval to an EOA, …), states that no threat feed is configured, and
 That is accurate; it's the right foundation for a pluggable engine. Branch
 `phase-5/transaction-risk-engine`.
 
+**Addressed in `phase-5/transaction-risk-engine`:**
+- The checks are named rules over collected facts; each indicator carries its rule and a
+  recommendation.
+- `critical` is reserved for an unlimited or collection-wide permission to a non-contract address,
+  and for a provider's confirmed listing.
+- A provider interface is in place, with a "not configured" default and unavailable-never-clean
+  handling.
+- Analyses are always non-blocking.
+- **Still no provider is configured:** choosing one is an external, contractual step.
+
+See [transaction-risk.md](transaction-risk.md).
+
 #### F-16 No server-side request forgery surface found
 
 Outbound requests from the backend go to fixed or operator-configured URLs only: RPC URLs
