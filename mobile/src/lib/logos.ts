@@ -16,6 +16,10 @@ const L: Record<string, ImageSourcePropType> = {
   AAVE: require("../../assets/logos/aave.png"),
   XRP: require("../../assets/logos/xrp.png"),
   BASE: require("../../assets/logos/base.png"),
+  BNB: require("../../assets/logos/bnb.png"),
+  AVAX: require("../../assets/logos/avax.png"),
+  TRX: require("../../assets/logos/trx.png"),
+  OP: require("../../assets/logos/op.png"),
 };
 
 export const tokenLogo = (symbol: string) => L[symbol.toUpperCase()];
@@ -23,7 +27,7 @@ export const tokenLogo = (symbol: string) => L[symbol.toUpperCase()];
 /** Network badge from a network id such as "ethereum", "base-sepolia", "solana-devnet". */
 export function networkLogo(networkId: string) {
   const key = networkId.split("-")[0] ?? networkId;
-  const map: Record<string, string> = { ethereum: "ETH", base: "BASE", arbitrum: "ARB", polygon: "POL", solana: "SOL", bitcoin: "BTC", optimism: "ETH", bsc: "ETH" };
+  const map: Record<string, string> = { ethereum: "ETH", base: "BASE", arbitrum: "ARB", polygon: "POL", solana: "SOL", bitcoin: "BTC", optimism: "OP", bsc: "BNB", avalanche: "AVAX", tron: "TRX" };
   return L[map[key] ?? ""];
 }
 
@@ -38,4 +42,6 @@ export const TOKEN_NAMES: Record<string, string> = {
   LINK: "Chainlink",
   AAVE: "Aave",
   BNB: "BNB",
+  AVAX: "Avalanche",
+  TRX: "TRON",
 };
