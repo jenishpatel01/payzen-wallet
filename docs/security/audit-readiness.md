@@ -48,25 +48,27 @@ must never reach the server. See [wallet-security.md](wallet-security.md) and gr
 | SAST, SCA, licenses, secrets | `.github/workflows/security-scan.yml`, `secret-scan.yml` | CI runs | [security-testing.md](security-testing.md#security-ci) |
 | Backups | `backend/scripts/db-backup-job.mjs`, `db-tools.mjs` | backup and restore-drill workflows | [../backup-and-recovery.md](../backup-and-recovery.md) |
 
-Test totals at the end of Phase 5 (local runs on `phase-5/audit-readiness`; CI runs the same
+Test totals at the end of Phase 5 (local runs on `phase-5/web-hardening`; CI runs the same
 suites on every pull request):
 
 | Package | Result |
 | --- | --- |
-| Backend (Vitest, real PostgreSQL) | 426 passed, 3 skipped (33 files) |
-| Web (Vitest) | 42 passed (5 files) |
+| Backend (Vitest, real PostgreSQL) | 430 passed, 3 skipped (34 files) |
+| Web (Vitest) | 47 passed (7 files) |
 | Mobile (Jest) | 41 passed (6 suites) |
 | Alert rules (promtool) | all rule tests pass, 28 rules |
 
-The UI flows (send, swap, revoke, two-factor enrollment) were typechecked, unit-tested and built,
-but **not exercised by hand in a browser or on a device** during Phase 5.
+The web app was also driven in a real browser against a running backend
+(`frontend/e2e/live-wallet.e2e.mjs`, 33 of 33 checks, production build; run by hand, not in CI):
+sign-up, wallet creation, receive, payment request, the refusal of an unfunded send, ownership
+proof, two-factor enrollment, approval scan and the script policy. **Not exercised:** broadcasting
+a transfer, a swap or a revoke (no funded testnet wallet), and the mobile app on a device.
 
 ## Open items an auditor should know about
 
 | Item | State |
 | --- | --- |
 | F-07 Web vault protected by a password, not hardware | Accepted and documented; inherent to browser wallets |
-| F-08 Frontend CSP allows inline scripts | Open |
 | F-09 One RPC provider can lie about chain state | Partially mitigated: two-provider agreement on confirmations when two or more endpoints are configured |
 | F-19 Passkeys | Not implemented (no stable relying-party domain yet) |
 | F-21 WalletConnect commercial license | Open; owner decision needed |
@@ -85,7 +87,9 @@ These are manual, outside the repository:
 3. **A named contact** for findings, and agreed rules of engagement: no mainnet, no denial of
    service against third-party providers.
 4. **An alert receiver**, so the engagement itself shows up in monitoring.
-5. **Decisions on F-21 and F-08**, or confirmation that they are accepted for the audit.
+5. **A decision on F-21**, or confirmation that it is accepted for the audit.
+6. **RPC providers that serve approval scans** on every network in scope
+   ([requirements](blockchain-integrations.md#provider-requirements-for-scanning)).
 
 ## Keeping this current
 

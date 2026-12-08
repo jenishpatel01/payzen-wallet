@@ -133,4 +133,7 @@ This is an engineering policy, not legal advice.
 
 - No dynamic scanning (DAST) or fuzzing.
 - No independent penetration test.
-- UI flows (send, swap, revoke) were not exercised end to end in a browser or on a device by these tests; the web and mobile unit tests cover the signing-intent checks.
+- No broadcast of a transfer, swap or revoke from a UI (no funded testnet wallet), and no run of the
+  mobile app on a device. The web and mobile unit tests cover the signing-intent checks.
+- The browser test (`frontend/e2e/live-wallet.e2e.mjs`) is run by hand against a production build
+  and a running backend; CI doesn't run it.
