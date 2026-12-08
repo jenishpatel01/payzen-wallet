@@ -22,6 +22,9 @@ export const SECURITY_REJECTION_CODES: ReadonlySet<string> = new Set([
   ErrorCode.SIGNED_TX_MISMATCH,
 ]);
 
+/** Messages pg / pg-pool use when no connection could be obtained (stable across pg 8.x). */
+const PG_CONNECT_FAILURE = /^(timeout exceeded when trying to connect|Connection terminated due to connection timeout)/;
+
 /**
  * Standard error envelope:
  *   { "error": { "code": "VALIDATION_FAILED", "message": "...", "details": [...], "requestId": "..." } }
@@ -66,6 +69,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (prismaCode === "P1001" || prismaCode === "P1002" || prismaCode === "P2024")
         return { status: 503, code: "DATABASE_UNAVAILABLE", message: "The service is temporarily unavailable" };
     }
+    // The pg pool's own failures to get a connection reach us unwrapped (no Prisma code). They are
+    // a database outage or an exhausted pool, not a bug in the request: 503, like P1001.
+    const message = (e as { message?: unknown })?.message;
+    if (typeof message === "string" && PG_CONNECT_FAILURE.test(message))
+      return { status: 503, code: "DATABASE_UNAVAILABLE", message: "The service is temporarily unavailable" };
     if (e instanceof HttpException) {
       const status = e.getStatus();
       const code =
