@@ -55,7 +55,7 @@ and operations tooling. Reviewed 2026-12-07 for Phase 5. Findings referenced as 
 | Signing (web) | Server-crafted transaction differs from the user's request | Intent verification before signing: chain, from, to, value, token calldata, fee ceiling, no access list, no EIP-7702 | F-01 (fixed by `wallet-signing-protection`) |
 | Signing (mobile) | Same | Same checks, plus biometric confirmation; chain ids pinned in the app | F-20 (fixed by `wallet-signing-protection`) |
 | Signing (server) | Signed transaction altered after review | Signer recovery + field comparison against the single-use intent; mismatch → HIGH security event | — |
-| Key storage (web) | Copied browser profile, in-page script | PBKDF2 600k + AES-GCM, CSP, no third-party scripts | F-07, F-08 |
+| Key storage (web) | Copied browser profile, in-page script | PBKDF2 600k + AES-GCM, nonce-based script policy, no third-party scripts | F-07 |
 | Key storage (mobile) | Stolen or rooted device | Keychain/Keystore, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, optional biometric gate | Rooted devices can read app memory while unlocked |
 | Sign-in | Credential stuffing | Argon2id, per-IP and per-account throttles, lockout, new-device code | — |
 | Sign-in | Mailbox compromise | Optional TOTP + backup codes; reset requires the second factor when enabled | F-02 |

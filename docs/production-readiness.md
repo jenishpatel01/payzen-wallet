@@ -38,7 +38,7 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | Data | Retention cleanup jobs | 🟡 expired operational data deleted by `retention-cleanup` (batched, indexed, idempotent, metrics); deactivated-user scrubbing and audit-log archiving ❌ ([database.md](database.md#retention)) |
 | Data | Backups with PITR + restore drills | 🟡 daily encrypted backup workflow to S3-compatible storage with upload verification, retention and alerting; quarterly restore-drill workflow; full cycle verified locally. Hosted PITR, storage, enabled schedule and a drill from a hosted backup ❌ ([backup-and-recovery.md](backup-and-recovery.md)) |
 | Security | Helmet, CORS, rate limits, validation, redaction, audit log | ✅ |
-| Security | Frontend CSP | 🟡 production CSP (no third-party scripts, `connect-src 'self'`); `script-src` still needs `'unsafe-inline'` for static pages |
+| Security | Frontend CSP | ✅ production CSP with a per-request script nonce, no third-party scripts, `connect-src 'self'` (inline styles still allowed) |
 | Security | Shared rate limiting across instances (Redis) | 🟡 implemented and tested (two instances, live outage fallback); needs `REDIS_URL` in each multi-instance environment |
 | Security | Secret scanning | 🟡 gitleaks full-history scan in CI (history clean locally); GitHub push protection unavailable on the current plan |
 | Security | Dependency audit | 🟢 0 known advisories in all three lockfiles (2026-12-08); CI runs npm audit and OSV-Scanner, weekly too ([security-testing.md](security/security-testing.md#security-ci)) |

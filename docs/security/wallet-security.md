@@ -32,7 +32,7 @@ Browser storage is **not equivalent** to hardware-backed storage:
   least 10 characters from three character classes), but a weak password chosen within those rules
   remains guessable offline. On the phone the key can't be extracted from the key store at all.
 - Script running in the page while the user signs can read the decrypted phrase. The defenses are
-  the Content-Security-Policy (no third-party scripts; `'unsafe-inline'` is still allowed, F-08),
+  the Content-Security-Policy (only scripts carrying the request's nonce run; no third-party scripts),
   no third-party script tags, and dependency review. None of these is as strong as an OS boundary.
 - Browser extensions with page access are outside PAYZEN's control.
 
