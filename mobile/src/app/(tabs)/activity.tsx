@@ -5,7 +5,7 @@ import { History, Network, Search } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dayLabel } from "@/lib/format";
 import { radius, space, useTheme } from "@/theme";
-import { EmptyState, ErrorState, Field, ListSkeleton, PressScale, PreviewStrip, Segmented, Txt } from "@/components/ui";
+import { EmptyState, ErrorState, Field, ListSkeleton, PressScale, PreviewStrip, Segmented, Txt, useTabBarSpace } from "@/components/ui";
 import { NetworkSelectorSheet, TransactionHistoryItem } from "@/components/wallet";
 import { useActivity, useNetworks } from "@/data/hooks";
 import type { TxItem } from "@/data/types";
@@ -22,6 +22,7 @@ const CATS: { value: Cat; label: string }[] = [
 export default function Activity() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const tabBarSpace = useTabBarSpace();
   const q = useActivity();
   const networks = useNetworks();
   const [search, setSearch] = useState("");
@@ -78,7 +79,7 @@ export default function Activity() {
         <SectionList
           sections={sections}
           keyExtractor={(t) => t.id}
-          contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: 120 }}
+          contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: tabBarSpace }}
           stickySectionHeadersEnabled
           refreshing={q.isRefetching && !q.isFetchingNextPage}
           onRefresh={() => q.refetch()}

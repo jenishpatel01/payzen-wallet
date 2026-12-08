@@ -6,4 +6,5 @@ export * from "./Screen";
 export * from "./Segmented";
 export * from "./Sheet";
 export * from "./Surface";
+export * from "./tabBarSpace";
 export * from "./Text";

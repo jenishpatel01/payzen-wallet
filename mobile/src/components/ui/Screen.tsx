@@ -5,6 +5,7 @@ import { ChevronLeft, X } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HIT, space, useTheme } from "@/theme";
 import { useApp } from "@/store/app";
+import { useTabBarSpace } from "./tabBarSpace";
 import { PressScale } from "./Pressable";
 import { Txt } from "./Text";
 
@@ -29,6 +30,7 @@ export interface ScreenProps {
 export function Screen({ children, title, nav = "back", onBack, right, scroll = true, refreshing, onRefresh, footer, contentStyle, tabRoot }: ScreenProps) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const tabBarSpace = useTabBarSpace();
   const back = onBack ?? (() => (router.canGoBack() ? router.back() : router.replace("/(tabs)")));
   const header =
     title !== undefined || nav !== "none" ? (
@@ -47,7 +49,7 @@ export function Screen({ children, title, nav = "back", onBack, right, scroll = 
       </View>
     ) : null;
 
-  const pad = { paddingHorizontal: space.xl, paddingBottom: (footer ? space.lg : tabRoot ? 110 : insets.bottom + space.xxl) };
+  const pad = { paddingHorizontal: space.xl, paddingBottom: (footer ? space.lg : tabRoot ? tabBarSpace : insets.bottom + space.xxl) };
   const body = scroll ? (
     <ScrollView
       style={{ flex: 1 }}
