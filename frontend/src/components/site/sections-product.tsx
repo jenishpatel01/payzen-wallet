@@ -242,7 +242,8 @@ export function EcosystemSection() {
         >
           <ArrowRight className="size-4" />
         </RippleButton>
-        <div className="mt-5 flex justify-center gap-2 sm:hidden">
+        {/* Each dot sits in a 24 px tap target (WCAG 2.5.8); the dot itself is unchanged. */}
+        <div className="mt-4 flex justify-center sm:hidden">
           {SLIDES.map((sl, k) => (
             <RippleButton
               key={sl.key}
@@ -253,8 +254,10 @@ export function EcosystemSection() {
                 setDir(k > i ? 1 : -1);
                 setI(k);
               }}
-              className={cn("h-1.5 rounded-full transition-all", k === i ? "w-6 bg-obsidian" : "w-1.5 bg-ink/20")}
-            />
+              className="grid h-6 min-w-6 place-items-center rounded-full px-0.5"
+            >
+              <span aria-hidden className={cn("block h-1.5 rounded-full transition-all", k === i ? "w-6 bg-obsidian" : "w-1.5 bg-ink/20")} />
+            </RippleButton>
           ))}
         </div>
       </Reveal>
