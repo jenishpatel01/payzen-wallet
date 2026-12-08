@@ -10,6 +10,7 @@ import { swapsApi } from "@/lib/api/endpoints";
 import type { CopilotAnalysis, SwapQuoteDto, TransactionDto } from "@/lib/api/types";
 import { checkAmount } from "@/lib/live/amounts";
 import { useLive } from "@/lib/live/session";
+import { swapIntent, type SigningIntent } from "@/lib/wallet/intent";
 
 type Executed = { intentId: string; expiresAt: string; unsignedTransaction: Record<string, unknown>; analysis: CopilotAnalysis };
 
@@ -80,6 +81,17 @@ export function LiveSwap() {
   };
 
   if (!account || !wallet) return null;
+  // What the swap signature is checked against: the network, asset and amount chosen here and the
+  // contract named in the quote. The provider's calldata itself can't be rebuilt on this device.
+  let intent: SigningIntent | null = null;
+  let intentErr: unknown = null;
+  if (executed && quote && from) {
+    try {
+      intent = swapIntent({ from: account.address, networkId: quote.from.networkId === fromNet ? fromNet : "", router: quote.approvalAddress ?? null, fromAsset: from, amount });
+    } catch (e) {
+      intentErr = e;
+    }
+  }
   const netOptions = evmNets.map((n) => ({ value: n.id, label: n.name }));
   return (
     <div className="mx-auto max-w-2xl">
@@ -153,7 +165,11 @@ export function LiveSwap() {
         {executed && !submitted && (
           <div className="space-y-4">
             <CopilotReview analysis={executed.analysis} />
-            <SignAndSubmit walletId={wallet.id} from={account.address} intentId={executed.intentId} unsigned={executed.unsignedTransaction} expiresAt={executed.expiresAt} label="Sign and swap" onSubmitted={setSubmitted} />
+            {intent ? (
+              <SignAndSubmit walletId={wallet.id} intent={intent} intentId={executed.intentId} unsigned={executed.unsignedTransaction} expiresAt={executed.expiresAt} label="Sign and swap" onSubmitted={setSubmitted} />
+            ) : (
+              <ErrorNote err={intentErr} />
+            )}
             <Button variant="soft" onClick={reset}>
               Start over
             </Button>

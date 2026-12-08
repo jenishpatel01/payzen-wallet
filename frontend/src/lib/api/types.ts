@@ -349,6 +349,8 @@ export interface SwapQuoteDto {
   gasCosts: { amountBase: string; token: string; amountUsd: string | null }[];
   estimatedSeconds: number | null;
   approvalRequired: boolean;
+  /** Contract the provider routes through (and that token allowances go to); null if none was given. */
+  approvalAddress: string | null;
   expiresAt: string;
   disclaimer: string;
 }
