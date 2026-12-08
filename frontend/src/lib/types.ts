@@ -166,6 +166,9 @@ export interface TokenApproval {
   risk: RiskLevel;
   verified: boolean;
   reason?: string;
+  /** Live approvals: what a revoke must call (token contract) and where (PAYZEN network id). */
+  tokenAddress?: string;
+  liveNetworkId?: string;
 }
 
 export interface ConnectedApp {
