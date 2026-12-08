@@ -106,13 +106,15 @@ Schedules store recipient, asset, network, amount, frequency and the next run. W
 
 ## Approval Firewall
 
-- Discovery: `Approval(owner, spender)` logs over a bounded recent window (chunks of 10k blocks, max 50k).
-- Truth: current `allowance(owner, spender)` read from the token contract, with block number and time.
-- Indicators (labelled verified/heuristic): unlimited allowance, unrecognised spender.
-- **Revocation is a real transaction**: `approve(spender, 0)` prepared for the user to sign. The row becomes `REVOKED` only after the transaction confirms and the allowance reads back as **zero**. Rows are never deleted to fake a revoke.
+Three kinds (`kind` in the API): `erc20`, `nft_operator`, `permit2`. Details and the security model: [security/blockchain-integrations.md](security/blockchain-integrations.md#approval-firewall).
+
+- Discovery: ERC-20 `Approval(owner, spender)`, `ApprovalForAll(owner, operator)` and Permit2 `Approval`/`Permit` logs over a bounded recent window (chunks of 10k blocks, max 50k).
+- Truth: the current state read from the chain (`allowance`, `isApprovedForAll`, Permit2 `allowance` with expiry), with block number and time. Expired Permit2 allowances show as `expired`.
+- Indicators (labelled verified/heuristic): unlimited allowance, NFT operator over a whole collection, approval to Permit2, allowance inside Permit2, unrecognised spender. Only the canonical Permit2 address is labelled.
+- **Revocation is a real transaction** prepared for the user to sign: `approve(spender, 0)`, `setApprovalForAll(operator, false)` or Permit2 `lockdown`. The clients rebuild that call themselves and refuse anything else. The row becomes `REVOKED` only after the transaction confirms and the chain reads back **zero / not approved**. Rows are never deleted to fake a revoke.
 
 ## Transaction Copilot
 
 Runs before signing (prepare, approval revoke, swap execute) and on demand (`POST /copilot/analyze`). Output fields: `transactionSummary`, `action`, `network`, `destination` (contract check, contact, own account, previously paid), `contractAddress`, `asset`, `amount`, `estimatedFee`, `decodedCall`, `requestedPermissions`, `riskIndicators[]` (each with `basis: verified | heuristic`), `riskLevel` (always `riskLevelBasis: "heuristic"`), `warnings`, `limitations`, `analysisTimestamp`.
 
-Decodes ERC-20 `transfer/approve/transferFrom`, `increaseAllowance`, `setApprovalForAll` and `permit`. Flags unlimited approvals, approvals to non-contract spenders, sending tokens to the token contract, address-poisoning lookalikes (same first and last 4 characters as a contact or past recipient), first-time recipients, and moving more than 80% of a balance. It always states its limits (no threat-intel provider configured) and never calls a transaction safe. A hosted model can sit behind the same output shape later.
+Decodes ERC-20 `transfer/approve/transferFrom`, `increaseAllowance`, `setApprovalForAll` and `permit`, and Permit2 `approve`/`lockdown` on the canonical Permit2 address. Flags unlimited approvals, approvals to non-contract spenders, sending tokens to the token contract, address-poisoning lookalikes (same first and last 4 characters as a contact or past recipient), first-time recipients, and moving more than 80% of a balance. It always states its limits (no threat-intel provider configured) and never calls a transaction safe. A hosted model can sit behind the same output shape later.
