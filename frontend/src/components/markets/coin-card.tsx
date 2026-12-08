@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/primitives";
-import { Sparkline } from "@/components/app/charts";
+import { Sparkline } from "@/components/app/sparkline";
 import { FavoriteButton, MarketLogo, MarketOnlyPill, NetworkLabel, PriceChangeIndicator } from "./market-ui";
 import { formatCompactMoney, formatPrice } from "@/lib/market/format";
 import { memeRisk, type MarketRow } from "@/lib/market/derive";

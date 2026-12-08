@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Sparkline } from "@/components/app/charts";
+import { Sparkline } from "@/components/app/sparkline";
 import { FavoriteButton, MarketLogo, NetworkLabel, PriceChangeIndicator } from "./market-ui";
 import { formatCompactMoney, formatPrice } from "@/lib/market/format";
 import type { MarketRow } from "@/lib/market/derive";
