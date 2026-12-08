@@ -2,6 +2,8 @@
 
 Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready to handle real customer funds.** It is a working testnet backend with the foundations in place.
 
+For the controlled testnet beta, see [release/beta-readiness.md](release/beta-readiness.md).
+
 ## Must be true before any real funds or mainnet
 
 | # | Item | Status |
@@ -19,7 +21,7 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | Area | Item | Status |
 | --- | --- | --- |
 | Auth | Argon2id, sessions, CSRF, lockout, new-device codes, reset/change, session/device management | ✅ |
-| Auth | Passkeys / TOTP | ❌ evaluated, see [authentication.md](authentication.md) |
+| Auth | Two-step verification (authenticator app, backup codes) | ✅ Phase 5 ([security/authentication.md](security/authentication.md)) · passkeys ❌ |
 | Auth | Breached-password check, geo/impossible-travel signals | ❌ |
 | Wallets | Metadata, ownership proof, balances | ✅ |
 | Transactions | Prepare, verify, broadcast, monitor, idempotency, history | ✅ testnet |
@@ -49,7 +51,8 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | Ops | Production approval gate | ❌ `production` environment missing; required reviewers are unavailable for this private repository on its plan, so the workflow refuses production deploys ([deployment-setup.md](deployment-setup.md#plan-constraint-on-the-production-approval-gate)) |
 | Ops | Hosting, DNS, TLS, secrets in a secret manager | ❌ recommended design and costs in [infrastructure.md](infrastructure.md#hosting); needs accounts and a domain |
 | Quality | Automated tests, typecheck, lint, build | ✅ backend 302, web 19, mobile 40 (2026-12-07, local) |
-| Quality | Load tests, coverage thresholds | ❌ |
+| Quality | Load tests, coverage thresholds | 🟡 k6 profiles and lab baselines on one Starter-sized instance ([release/performance-baselines.md](release/performance-baselines.md)); not run on hosted infrastructure · coverage thresholds ❌ |
+| Quality | Browser E2E | 🟡 full web journey with refusals and recovery on every pull request, against a local chain stub; not against staging, no mobile E2E |
 | Frontend | Auth connected to the backend | ✅ (behind the flag) |
 | Frontend | Wallet screens connected | ✅ testnets, EVM (dashboard, portfolio, activity, send, receive, swap, payments, security, settings, notifications) · Solana signing ❌ |
 
