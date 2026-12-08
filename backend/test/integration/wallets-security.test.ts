@@ -109,7 +109,7 @@ describe("wallets", () => {
     const s = (await api(alice).get("/portfolio/summary")).body.data;
     expect(s.total).toBe("0.00");
     const eth = s.holdings.find((h: { networkId: string }) => h.networkId === NET);
-    expect(eth).toMatchObject({ value: null, price: null, valueUnavailableReason: "TESTNET_NO_MARKET_VALUE" });
+    expect(eth).toMatchObject({ value: null, price: null, valueUnavailableReason: "TESTNET_NO_MARKET_VALUE", marketId: "ethereum" });
     expect(s.pnl).toMatchObject({ value: null, reason: "COST_BASIS_NOT_TRACKED" });
     const h = (await api(alice).get("/portfolio/history?range=1M")).body.data;
     expect(h).toMatchObject({ available: false, reason: "INSUFFICIENT_HISTORY", points: [] });

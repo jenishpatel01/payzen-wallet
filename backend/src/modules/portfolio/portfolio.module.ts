@@ -10,6 +10,7 @@ import { ApiZQuery, ZQuery } from "../../common/zod.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { CURRENCIES, PriceService, type Currency } from "../market/market.module.js";
+import { marketIdFor } from "../market/market-catalog.js";
 
 const BALANCE_STALE_MS = 10 * 60_000;
 const RANGE_DAYS = { "1W": 7, "1M": 30, "3M": 90, "1Y": 365, ALL: 3650 } as const;
@@ -61,6 +62,7 @@ export class PortfolioService {
         accountId: r.accountId,
         assetId: r.assetId,
         symbol: r.asset.symbol,
+        marketId: marketIdFor(r.asset),
         networkId: r.asset.networkId,
         isTestnet: r.asset.network.isTestnet,
         balance:
