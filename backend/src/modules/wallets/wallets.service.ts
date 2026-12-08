@@ -231,24 +231,44 @@ export class WalletsService {
    */
   async refreshBalances(userId: string, walletId: string) {
     const w = await this.owned(userId, walletId);
-    const results: { walletAssetId: string; networkId: string; symbol: string; ok: boolean; error?: string }[] = [];
-    for (const acc of w.accounts) {
-      for (const wa of acc.assets) {
-        const network = await this.prisma.blockchainNetwork.findUniqueOrThrow({ where: { id: wa.asset.networkId } });
+    type Result = { walletAssetId: string; networkId: string; symbol: string; ok: boolean; error?: string };
+    const failure = (err: unknown) => (err instanceof RpcUnavailableError ? "RPC_UNAVAILABLE" : ((err as { code?: string }).code ?? "READ_FAILED"));
+
+    // Networks are read in parallel (each has its own providers), the assets of one network one
+    // after another, so a refresh costs about one network's reads instead of all of them in a row.
+    const byNetwork = new Map<string, { acc: (typeof w.accounts)[number]; wa: (typeof w.accounts)[number]["assets"][number] }[]>();
+    for (const acc of w.accounts) for (const wa of acc.assets) byNetwork.set(wa.asset.networkId, [...(byNetwork.get(wa.asset.networkId) ?? []), { acc, wa }]);
+
+    const perNetwork = await Promise.all(
+      [...byNetwork].map(async ([networkId, items]): Promise<Result[]> => {
+        let n: Awaited<ReturnType<ChainsService["readableNetwork"]>>;
         try {
-          const n = await this.chains.readableNetwork(network.id);
-          const bal = await this.chains.adapter(n.family).getBalance(toNetworkRef(n), toAssetRef(wa.asset), acc.address);
-          await this.prisma.walletAsset.update({
-            where: { id: wa.id },
-            data: { balanceBase: bal.value.toString(), balanceBlock: bal.atBlock, balanceFetchedAt: new Date() },
-          });
-          results.push({ walletAssetId: wa.id, networkId: n.id, symbol: wa.asset.symbol, ok: true });
+          n = await this.chains.readableNetwork(networkId);
         } catch (err) {
-          const error = err instanceof RpcUnavailableError ? "RPC_UNAVAILABLE" : ((err as { code?: string }).code ?? "READ_FAILED");
-          results.push({ walletAssetId: wa.id, networkId: network.id, symbol: wa.asset.symbol, ok: false, error });
+          return items.map(({ wa }) => ({ walletAssetId: wa.id, networkId, symbol: wa.asset.symbol, ok: false, error: failure(err) }));
         }
-      }
-    }
+        const adapter = this.chains.adapter(n.family);
+        const out: Result[] = [];
+        for (const { acc, wa } of items) {
+          try {
+            const bal = await adapter.getBalance(toNetworkRef(n), toAssetRef(wa.asset), acc.address);
+            // Two refreshes can overlap; a reading never replaces one taken at a later block.
+            await this.prisma.walletAsset.updateMany({
+              where: { id: wa.id, OR: [{ balanceBlock: null }, { balanceBlock: { lte: bal.atBlock } }] },
+              data: { balanceBase: bal.value.toString(), balanceBlock: bal.atBlock, balanceFetchedAt: new Date() },
+            });
+            out.push({ walletAssetId: wa.id, networkId, symbol: wa.asset.symbol, ok: true });
+          } catch (err) {
+            out.push({ walletAssetId: wa.id, networkId, symbol: wa.asset.symbol, ok: false, error: failure(err) });
+          }
+        }
+        return out;
+      }),
+    );
+    // Same order as the wallet's accounts and assets, as before.
+    const results = perNetwork.flat();
+    const order = new Map(w.accounts.flatMap((a) => a.assets).map((wa, i) => [wa.id, i]));
+    results.sort((a, b) => order.get(a.walletAssetId)! - order.get(b.walletAssetId)!);
     return { wallet: await this.get(userId, walletId), results };
   }
 

@@ -42,6 +42,8 @@ export const ErrorCode = {
   PROVIDER_NOT_CONFIGURED: "PROVIDER_NOT_CONFIGURED",
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   RPC_UNAVAILABLE: "RPC_UNAVAILABLE",
+  /** Too much work of one kind queued (e.g. password checks during a sign-in burst); retry after `Retry-After` seconds */
+  SERVER_BUSY: "SERVER_BUSY",
   PAYMENT_REQUEST_CLOSED: "PAYMENT_REQUEST_CLOSED",
   INTERNAL: "INTERNAL",
 } as const;
@@ -53,6 +55,8 @@ export class AppError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly details?: unknown,
+    /** Seconds; sent as the Retry-After header */
+    readonly retryAfter?: number,
   ) {
     super(message);
     this.name = "AppError";
@@ -71,3 +75,5 @@ export const unauthenticated = (code: ErrorCode = ErrorCode.UNAUTHENTICATED, mes
 export const conflict = (code: ErrorCode, message: string, details?: unknown) =>
   new AppError(HttpStatus.CONFLICT, code, message, details);
 export const unavailable = (code: ErrorCode, message: string) => new AppError(HttpStatus.SERVICE_UNAVAILABLE, code, message);
+export const busy = (message: string, retryAfter: number) =>
+  new AppError(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.SERVER_BUSY, message, undefined, retryAfter);

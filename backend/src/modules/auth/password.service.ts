@@ -1,6 +1,10 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import argon2 from "argon2";
-import { ErrorCode, unprocessable } from "../../common/errors.js";
+import { Gauge } from "prom-client";
+import { ConcurrencyGate, GateTimeoutError } from "../../common/concurrency-gate.js";
+import { busy, ErrorCode, unprocessable } from "../../common/errors.js";
+import { ENV, type Env } from "../../config/env.js";
+import { MetricsService } from "../../infra/metrics.service.js";
 
 /**
  * Argon2id, 64 MiB / t=3 / p=1 (above the OWASP minimum).
@@ -14,16 +18,59 @@ export class PasswordService {
   /** Verified against when the account doesn't exist, so timing doesn't reveal registration. */
   private readonly dummyHash: Promise<string> = argon2.hash("payzen-timing-equaliser", OPTIONS);
 
-  hash(password: string) {
-    return argon2.hash(password, OPTIONS);
+  /**
+   * Hashing is CPU- and memory-bound and runs on libuv's small thread pool, which DNS lookups and
+   * file I/O share. Unbounded, a burst of sign-ins queued every hash at once: memory climbed by
+   * 64 MiB per running hash and every sign-in waited behind all the others until clients timed
+   * out (docs/release/performance-baselines.md). The gate caps both; a caller still waiting at the
+   * limit (PASSWORD_HASH_MAX_WAIT_MS) gets SERVER_BUSY with Retry-After.
+   */
+  private readonly gate: ConcurrencyGate;
+
+  constructor(@Optional() @Inject(ENV) env?: Env, @Optional() metrics?: MetricsService) {
+    this.gate = new ConcurrencyGate(env?.PASSWORD_HASH_CONCURRENCY ?? 2, env?.PASSWORD_HASH_MAX_WAIT_MS ?? 5_000);
+    if (metrics) {
+      const gate = this.gate;
+      new Gauge({
+        name: "payzen_password_hash_slots",
+        help: "Password hashes running and waiting for a slot on this instance",
+        labelNames: ["state"] as const,
+        registers: [metrics.registry],
+        collect() {
+          this.set({ state: "running" }, gate.running);
+          this.set({ state: "waiting" }, gate.queued);
+        },
+      });
+    }
   }
 
-  async verify(hash: string | null, password: string): Promise<boolean> {
+  /** Runs one hash or verification through the gate; a timeout becomes SERVER_BUSY (never a wrong answer). */
+  private async gated<T>(task: () => Promise<T>): Promise<T> {
     try {
-      return await argon2.verify(hash ?? (await this.dummyHash), password);
-    } catch {
-      return false;
+      return await this.gate.run(task);
+    } catch (err) {
+      if (err instanceof GateTimeoutError) throw busy("PAYZEN is busy right now. Please try again in a few seconds.", Math.max(1, Math.ceil(this.gate.maxWaitMs / 1000)));
+      throw err;
     }
+  }
+
+  hash(password: string) {
+    return this.gated(() => argon2.hash(password, OPTIONS));
+  }
+
+  /**
+   * True only for a matching password. Throws SERVER_BUSY when the check couldn't run; callers let
+   * it propagate, so an overloaded server never counts as a wrong password or a failed attempt.
+   */
+  async verify(hash: string | null, password: string): Promise<boolean> {
+    const target = hash ?? (await this.dummyHash);
+    return this.gated(async () => {
+      try {
+        return await argon2.verify(target, password);
+      } catch {
+        return false;
+      }
+    });
   }
 
   needsRehash(hash: string) {

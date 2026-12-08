@@ -69,6 +69,13 @@ const EnvSchema = z
     HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(30_000),
     /** Idle keep-alive timeout. Must exceed the load balancer's idle timeout (often 60 s) to avoid 502s. */
     HTTP_KEEPALIVE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(65_000),
+    /**
+     * Password hashes (argon2id, 64 MiB each) computed at once per instance. More only helps with
+     * more CPU cores; each slot holds 64 MiB while it runs. The rest wait in line.
+     */
+    PASSWORD_HASH_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+    /** How long a sign-in may wait in that line before it is refused with 503 SERVER_BUSY and Retry-After. */
+    PASSWORD_HASH_MAX_WAIT_MS: z.coerce.number().int().min(100).max(60_000).default(5_000),
 
     /** HMAC key for CSRF tokens and challenge hashing. 32+ random bytes. */
     SESSION_SECRET: z.string().min(43, "SESSION_SECRET must be at least 32 random bytes (base64url)"),

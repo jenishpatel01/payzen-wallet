@@ -51,6 +51,19 @@ export class DomainMetrics implements OnModuleInit {
     });
 
     new Gauge({
+      name: "payzen_db_pool_connections",
+      help: "Database connections of this instance by state: total and idle in the pool, and requests waiting for one",
+      labelNames: ["state"] as const,
+      registers,
+      collect() {
+        const p = prisma.poolStats();
+        this.set({ state: "total" }, p.total);
+        this.set({ state: "idle" }, p.idle);
+        this.set({ state: "waiting" }, p.waiting);
+      },
+    });
+
+    new Gauge({
       name: "payzen_transactions_in_flight",
       help: "Outgoing transactions awaiting broadcast (SUBMITTED) or confirmation (PENDING)",
       labelNames: ["status"] as const,

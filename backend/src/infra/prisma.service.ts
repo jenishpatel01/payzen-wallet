@@ -2,6 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
 import { PrismaPg } from "@prisma/adapter-pg";
+import pg from "pg";
 import { PrismaClient } from "../generated/prisma/client.js";
 import { ENV, type Env } from "../config/env.js";
 
@@ -18,25 +19,35 @@ export class PrismaService extends PrismaClient implements OnApplicationShutdown
   private readonly log = new Logger("Prisma");
   private readonly expectedMigrations: string[] | null;
   private migrationsOkUntil = 0;
+  /** The connection pool, held here so its size and waiters can be reported (payzen_db_pool_connections). */
+  private readonly pool: pg.Pool;
 
   constructor(@Inject(ENV) env: Env) {
     const log = new Logger("Prisma");
+    const pool = new pg.Pool({
+      connectionString: env.DATABASE_URL,
+      max: env.DATABASE_POOL_MAX,
+      connectionTimeoutMillis: 5_000,
+      statement_timeout: 15_000,
+      // Recycle idle connections before typical managed-Postgres/pooler idle cuts.
+      idleTimeoutMillis: 30_000,
+    });
     super({
-      adapter: new PrismaPg(
-        {
-          connectionString: env.DATABASE_URL,
-          max: env.DATABASE_POOL_MAX,
-          connectionTimeoutMillis: 5_000,
-          statement_timeout: 15_000,
-          // Recycle idle connections before typical managed-Postgres/pooler idle cuts.
-          idleTimeoutMillis: 30_000,
-        },
+      adapter: new PrismaPg(pool, {
+        // $disconnect() ends the pool, as it did when the adapter created it.
+        disposeExternalPool: true,
         // An idle connection dropped by the server (failover, restart, pooler timeout) is
         // replaced on next use; log it so connection churn is visible. Message only: no URL.
-        { onPoolError: (err: Error) => log.warn(`Idle database connection error: ${err.message}`) },
-      ),
+        onPoolError: (err: Error) => log.warn(`Idle database connection error: ${err.message}`),
+      }),
     });
+    this.pool = pool;
     this.expectedMigrations = PrismaService.bundledMigrations();
+  }
+
+  /** Connections open, idle, and requests waiting for one. Waiters mean the pool is the bottleneck. */
+  poolStats() {
+    return { total: this.pool.totalCount, idle: this.pool.idleCount, waiting: this.pool.waitingCount };
   }
 
   /** Migration folder names shipped with this build (prisma/migrations relative to the working directory). */
