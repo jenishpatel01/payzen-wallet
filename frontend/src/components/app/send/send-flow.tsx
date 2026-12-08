@@ -284,7 +284,7 @@ export function SendFlow() {
 
       <div>
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-[14px] font-medium text-ink">Contacts</h3>
+          <h2 className="text-[14px] font-medium text-ink">Contacts</h2>
           <label className="relative w-44">
             <span className="sr-only">Search contacts</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ink-muted" />
