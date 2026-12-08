@@ -12,7 +12,7 @@ mobile/src/
     _layout.tsx            fonts + splash, providers, native stack, session restore, biometric app lock
     index.tsx              first-launch logo reveal → route by onboarding state
     welcome.tsx
-    (tabs)/                Home · Assets · Swap · Activity · Profile (custom tab bar)
+    (tabs)/                Home · Assets · Swap · Activity · Search (system tab bar)
     asset/[key].tsx        asset details
     send/                  index (asset) → recipient → amount → review → status   (full-screen modal stack)
     receive.tsx  scan.tsx  tx/[id].tsx  payments.tsx  copilot.tsx  notifications.tsx  wallets.tsx  settings.tsx
@@ -51,7 +51,9 @@ Every preview screen shows a persistent "PREVIEW · SAMPLE DATA · NOTHING CAN B
 ### Navigation
 
 - Root: native stack (`slide_from_right`). Send is a `fullScreenModal`, Receive a `modal`, Scan a `fullScreenModal`.
-- Tabs: Home, Assets, Swap, Activity, Profile. The custom tab bar has a pill active state and haptic on switch, respects safe areas, and keeps per-tab state alive (lazy, no remounts).
+- Tabs: Home, Assets, Swap, Activity and Search, using the system tab bar (`expo-router/unstable-native-tabs`): Apple's Liquid Glass on iOS 26+, icons only, with Search as the separate round button. Profile opens from the Home header.
+- Assets → Market and the Search tab list 50 coins with live prices from `GET /market/coins` (needs `MARKET_DATA_PROVIDER=coingecko` on the server). A coin opens its page: price chart, stats, description and Buy/Sell. It is information only: a listed coin is not necessarily one the wallet can hold. Logos for coins the app doesn't ship are loaded from CoinGecko's image host.
+- Buy/Sell is **practice only**: orders are recorded on the phone at the live price, no money moves and wallet balances don't change. Real buying needs a licensed payment provider.
 - Deep link scheme: `payzen://` (e.g. the identity QR encodes `payzen://pay/@username`).
 
 ## Security model (mobile)
