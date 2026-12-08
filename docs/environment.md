@@ -63,6 +63,7 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `SHUTDOWN_DRAIN_MS` | | 5000 prod, 0 otherwise | | | ≈ load-balancer health interval |
 | `SHUTDOWN_TIMEOUT_MS` | | `25000` | | below platform kill timeout | below platform kill timeout |
 | `HTTP_REQUEST_TIMEOUT_MS` / `HTTP_KEEPALIVE_TIMEOUT_MS` | | 30000 / 65000 | | | keep-alive > LB idle timeout |
+| `PASSWORD_HASH_CONCURRENCY` / `PASSWORD_HASH_MAX_WAIT_MS` | | `2` / `5000` | | | concurrency ≈ CPU cores (64 MiB per slot); past the wait, sign-ins get 503 `SERVER_BUSY` + `Retry-After` |
 | `REDIS_URL` | ✅ | — (per-instance limits) | optional | optional | **set with 2+ instances** (`rediss://`) |
 | `REDIS_COMMAND_TIMEOUT_MS` | | `250` | | | slower → local fallback for that request |
 | `RATE_LIMIT_USER_PER_MIN` | | `600` | | | per signed-in account, all routes |
