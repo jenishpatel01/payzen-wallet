@@ -22,8 +22,8 @@ export class PasswordService {
    * Hashing is CPU- and memory-bound and runs on libuv's small thread pool, which DNS lookups and
    * file I/O share. Unbounded, a burst of sign-ins queued every hash at once: memory climbed by
    * 64 MiB per running hash and every sign-in waited behind all the others until clients timed
-   * out (docs/release/performance-baselines.md). The gate caps both; beyond its wait limit a
-   * caller gets SERVER_BUSY with Retry-After at once.
+   * out (docs/release/performance-baselines.md). The gate caps both; a caller still waiting at the
+   * limit (PASSWORD_HASH_MAX_WAIT_MS) gets SERVER_BUSY with Retry-After.
    */
   private readonly gate: ConcurrencyGate;
 
