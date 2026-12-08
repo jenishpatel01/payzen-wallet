@@ -47,7 +47,8 @@ export function ScrollText({
   let index = 0;
 
   return (
-    <Tag ref={ref} className={cn("relative", className)} aria-label={text}>
+    <Tag ref={ref} className={cn("relative", className)}>
+      <span className="sr-only">{text}</span>
       {words.map((word, wi) => {
         const wordNode =
           by === "word" ? (
