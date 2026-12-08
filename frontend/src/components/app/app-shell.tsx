@@ -27,11 +27,11 @@ import { useLive } from "@/lib/live/session";
 /** Mode banner: honest about what this build is. */
 function DemoStrip() {
   return (
-    <div className="bg-obsidian px-4 py-1.5 text-center text-[11.5px] tracking-snug text-paper/75">
+    <aside aria-label="About this build" className="bg-obsidian px-4 py-1.5 text-center text-[11.5px] tracking-snug text-paper/75">
       {BACKEND_ENABLED
         ? "Live wallet on testnets only: test tokens have no value. Mainnet is switched off."
         : "Demo build: sample data and simulated transactions. No real funds move."}
-    </div>
+    </aside>
   );
 }
 
