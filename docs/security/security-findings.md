@@ -138,7 +138,18 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   signing mismatches (a sign of server-side tampering) would go unnoticed by operators.
 - **Remediation:** `payzen_security_events_total{type,severity}`, alert rules with tests, and an
   incident-response runbook. Branch `phase-5/security-monitoring`.
-- **Status:** Open.
+- **Status:** Fixed in code on `phase-5/security-monitoring`; **not connected to anyone**.
+  - Metrics:
+    - `payzen_security_events_total{type,severity}`
+    - `payzen_security_event_write_failures_total`
+    - `payzen_security_rejections_total{code}`, which also covers sign-in attempts with unknown
+      emails
+    - `payzen_rpc_disagreements{network}`
+  - Alert rules: 9, in the `payzen-security` group, each tested firing and not firing with
+    `promtool`.
+  - Runbooks: [incident-response.md](incident-response.md).
+  - **Still open:** no alert receiver is configured or verified, and there is no on-call rota.
+    Both are manual, external steps.
 
 #### F-07 The web vault is protected by a password, not by hardware
 

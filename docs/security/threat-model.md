@@ -67,7 +67,7 @@ and operations tooling. Reviewed 2026-12-07 for Phase 5. Findings referenced as 
 | API | SSRF | No user-supplied URL is fetched | F-16 |
 | Chain data | Dishonest provider | Endpoint identity pinning, failover, two-provider agreement on confirmations when 2+ endpoints are configured | F-09 (partial) |
 | Supply chain | Malicious package | Lockfiles, `npm ci`, pinned actions and images, npm audit, gitleaks | F-12, F-14 |
-| Operations | Undetected attack | Security-event metrics and alerts, runbooks | F-06 |
+| Operations | Undetected attack | Security-event metrics and alerts, runbooks | F-06 fixed in code; no receiver connected |
 | Backups | Leaked dump | Encrypted before upload, separate key, restore drill | — |
 
 ## Out of scope
