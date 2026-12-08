@@ -6,6 +6,22 @@ import type { Response } from "express";
 import { AppError, ErrorCode } from "./errors.js";
 import type { AppRequest } from "./http.js";
 
+/** Error codes counted in payzen_security_rejections_total (a fixed set, so the label stays bounded). */
+export const SECURITY_REJECTION_CODES: ReadonlySet<string> = new Set([
+  ErrorCode.UNAUTHENTICATED,
+  ErrorCode.SESSION_EXPIRED,
+  ErrorCode.FORBIDDEN,
+  ErrorCode.CSRF_FAILED,
+  ErrorCode.RATE_LIMITED,
+  ErrorCode.INVALID_CREDENTIALS,
+  ErrorCode.ACCOUNT_LOCKED,
+  ErrorCode.ACCOUNT_SUSPENDED,
+  ErrorCode.INVALID_CODE,
+  ErrorCode.MFA_LOCKED,
+  ErrorCode.REAUTHENTICATION_REQUIRED,
+  ErrorCode.SIGNED_TX_MISMATCH,
+]);
+
 /**
  * Standard error envelope:
  *   { "error": { "code": "VALIDATION_FAILED", "message": "...", "details": [...], "requestId": "..." } }
@@ -25,6 +41,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const res = ctx.getResponse<Response>();
     const req = ctx.getRequest<AppRequest>();
     const { status, code, message, details } = this.map(exception);
+    if (SECURITY_REJECTION_CODES.has(code)) this.metrics.securityRejections.inc({ code });
     if (status >= 500) {
       this.log.error({ err: exception, requestId: req.id }, "Unhandled error");
       this.metrics.serverErrors.inc({ code });
