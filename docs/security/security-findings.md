@@ -52,7 +52,14 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   own input.
 - **Remediation:** port the mobile intent checks to the web signer and pass the user's typed
   intent from send, swap and revoke into `SignAndSubmit`. Branch `phase-5/wallet-signing-protection`.
-- **Status:** Open.
+- **Status:** Fixed in `phase-5/wallet-signing-protection`. `frontend/src/lib/wallet/intent.ts`
+  checks every prepared transaction against the user's input before the vault is decrypted; the
+  chain id is pinned per network in the build. Limits that remain: swap calldata comes from the
+  provider and can't be rebuilt on the device (the router, value, chain and fee are pinned), and a
+  `@username` or payment-request recipient is resolved by the server (the full address is shown on
+  the review screen). Details: [wallet-security.md](wallet-security.md#signing-intent-verification).
+  The same branch pins the web wallet's only message signature (ownership proof) to PAYZEN's
+  challenge template; before, it signed any text the API returned.
 
 ### MEDIUM
 
@@ -156,6 +163,20 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
 - **Remediation:** quorum reads for confirmations; tracked in [blockchain-integrations.md](blockchain-integrations.md).
 - **Status:** Open.
 
+#### F-20 Mobile signer took the chain id from the API's network list
+
+- **Type:** Control gap (found while fixing F-01; precondition: a compromised API response)
+- **Where:** `mobile/src/lib/wallet/chains/evm.ts` (`checkEvmIntent`, `checkEvmCall`, `checkEvmSwap`)
+- **What:** the expected chain id came from `GET /networks`, and the check was skipped when it was
+  null. An API that reported mainnet's chain id for a testnet would get a mainnet signature for the
+  recipient and amount the user typed.
+- **Impact:** the recipient and amount stay the user's own (still checked), so the loss is limited
+  to sending real funds where the user meant to send test funds.
+- **Remediation:** a fixed allow-list of the supported testnet chain ids in the app; anything else
+  is refused, whatever the API says.
+- **Status:** Fixed in `phase-5/wallet-signing-protection`. Substituting one supported testnet for
+  another is still caught only by the API-provided chain id (testnet funds only).
+
 ### LOW
 
 #### F-10 No cap on concurrent sessions
@@ -255,5 +276,5 @@ vulnerability.
 Reviewed and found sound: password hashing (Argon2id), session token generation and hashing,
 cookie flags, CSRF token binding and Origin checks, challenge attempt counting (atomic), login
 lockout, ownership scoping in wallets, transactions, payments, notifications, security, swaps; the
-mobile app's intent verification; the backend's signed-transaction verification and single-use intents;
+mobile app's intent verification (apart from F-20); the backend's signed-transaction verification and single-use intents;
 log redaction.
