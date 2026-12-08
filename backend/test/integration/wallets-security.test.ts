@@ -1,5 +1,6 @@
 import request from "supertest";
 import { decodeFunctionData, erc20Abi } from "viem";
+import { nftOperatorAbi, permit2Abi, PERMIT2_ADDRESS } from "../../src/modules/chains/approvals-abi.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { TxMonitorService } from "../../src/modules/transactions/tx-monitor.service.js";
 import { api, createTestApp, PASSWORD, resetDb, signUp, type Session, type TestContext } from "../helpers/app.js";
@@ -25,6 +26,11 @@ beforeEach(async () => {
   fake.nonces.clear();
   fake.approvalLogs = [];
   fake.allowances.clear();
+  fake.nftTokenApprovalLogs = [];
+  fake.operatorLogs = [];
+  fake.operatorApprovals.clear();
+  fake.permit2Logs = [];
+  fake.permit2Allowances.clear();
   alice = await signUp(ctx, "alice@example.com", "Alice");
   signer = newSigner();
 });
@@ -166,6 +172,122 @@ describe("security center", () => {
     fake.allowances.set(`${usdc}:${signer.address.toLowerCase()}:${spender}`, 0n);
     await ctx.app.get(TxMonitorService).checkOne(tx.id);
     expect((await api(alice).get("/security/approvals")).body.data[0]).toMatchObject({ status: "revoked", allowance: { base: "0", unlimited: false } });
+  });
+});
+
+describe("approval firewall: NFT operators and Permit2", () => {
+  const COLLECTION = "0x00000000000000000000000000000000000c0113";
+  const OPERATOR = "0x00000000000000000000000000000000000000be";
+  const SPENDER = "0x00000000000000000000000000000000000000ab";
+  const owner = () => signer.address.toLowerCase();
+
+  /** Signs and submits a prepared revoke, then confirms it after `onChain` changes the chain state. */
+  async function revoke(id: string, onChain: () => void) {
+    const fake = ctx.evm[NET]!;
+    const prep = (await api(alice).post(`/security/approvals/${id}/revoke`, {})).body.data;
+    const signed = await signUnsigned(signer, prep.unsignedTransaction);
+    const tx = (await api(alice).post("/transactions/submit", { intentId: prep.intentId, signedTransaction: signed })).body.data;
+    fake.include(tx.hash);
+    fake.mine(2);
+    onChain();
+    await ctx.app.get(TxMonitorService).checkOne(tx.id);
+    return (await api(alice).get("/security/approvals")).body.data.find((a: { id: string }) => a.id === id);
+  }
+
+  it("discovers an NFT operator approval and revokes it with setApprovalForAll(operator, false)", async () => {
+    const { accountId } = await addEvmWallet(alice, signer.address);
+    const fake = ctx.evm[NET]!;
+    fake.setNative(signer.address, ETH);
+    fake.code.add(COLLECTION);
+    fake.operatorLogs.push({ collection: COLLECTION, owner: owner(), operator: OPERATOR, approved: true, block: 49_500n });
+    fake.operatorApprovals.add(`${COLLECTION}:${owner()}:${OPERATOR}`);
+
+    const scan = (await api(alice).post("/security/approvals/scan", { accountId, networkId: NET, blocks: 5000 })).body.data;
+    expect(scan.discovered).toBe(1);
+    const appr = scan.approvals[0];
+    expect(appr).toMatchObject({ kind: "nft_operator", status: "active", allowance: { formatted: "all items", unlimited: true }, token: { symbol: null } });
+    expect(appr.revokeTarget.toLowerCase()).toBe(COLLECTION);
+    expect(appr.riskIndicators.map((i: { code: string }) => i.code)).toEqual(["NFT_OPERATOR_ALL", "UNLABELLED_SPENDER"]);
+
+    const prep = (await api(alice).post(`/security/approvals/${appr.id}/revoke`, {})).body.data;
+    expect(prep.unsignedTransaction.to.toLowerCase()).toBe(COLLECTION);
+    expect(decodeFunctionData({ abi: nftOperatorAbi, data: prep.unsignedTransaction.data })).toMatchObject({ functionName: "setApprovalForAll", args: [expect.stringMatching(/be$/i), false] });
+    expect(prep.analysis.riskIndicators.map((i: { code: string }) => i.code)).toContain("APPROVAL_REVOCATION");
+
+    const after = await revoke(appr.id, () => fake.operatorApprovals.delete(`${COLLECTION}:${owner()}:${OPERATOR}`));
+    expect(after).toMatchObject({ status: "revoked", allowance: { base: "0", unlimited: false } });
+    expect(await ctx.prisma.securityEvent.count({ where: { userId: alice.userId, type: "APPROVAL_REVOKED" } })).toBe(1);
+  });
+
+  it("stays active when the operator approval is still set on-chain after the revoke confirms", async () => {
+    const { accountId } = await addEvmWallet(alice, signer.address);
+    const fake = ctx.evm[NET]!;
+    fake.setNative(signer.address, ETH);
+    fake.code.add(COLLECTION);
+    fake.operatorLogs.push({ collection: COLLECTION, owner: owner(), operator: OPERATOR, approved: true, block: 49_500n });
+    fake.operatorApprovals.add(`${COLLECTION}:${owner()}:${OPERATOR}`);
+    const appr = (await api(alice).post("/security/approvals/scan", { accountId, networkId: NET, blocks: 5000 })).body.data.approvals[0];
+    const after = await revoke(appr.id, () => undefined); // the chain still reports approved
+    expect(after.status).toBe("active");
+    expect(await ctx.prisma.securityEvent.count({ where: { userId: alice.userId, type: "APPROVAL_REVOKED" } })).toBe(0);
+  });
+
+  it("labels Permit2, discovers Permit2 allowances, and revokes them with lockdown", async () => {
+    const { accountId } = await addEvmWallet(alice, signer.address);
+    const fake = ctx.evm[NET]!;
+    fake.setNative(signer.address, ETH);
+    const usdc = (await ctx.prisma.supportedAsset.findFirstOrThrow({ where: { networkId: NET, symbol: "USDC" } })).contractAddress!;
+    fake.code.add(usdc);
+    fake.code.add(PERMIT2_ADDRESS);
+    // The token is approved to Permit2, and Permit2 holds an allowance for SPENDER.
+    fake.approvalLogs.push({ token: usdc, owner: owner(), spender: PERMIT2_ADDRESS, block: 49_000n });
+    fake.allowances.set(`${usdc}:${owner()}:${PERMIT2_ADDRESS}`, (1n << 160n) - 1n);
+    const expiry = Math.floor(Date.now() / 1000) + 86_400;
+    fake.permit2Logs.push({ owner: owner(), token: usdc, spender: SPENDER, amount: (1n << 160n) - 1n, expiration: expiry, block: 49_100n });
+    fake.permit2Allowances.set(`${owner()}:${usdc}:${SPENDER}`, { amount: (1n << 160n) - 1n, expiration: expiry });
+
+    const scan = (await api(alice).post("/security/approvals/scan", { accountId, networkId: NET, blocks: 5000 })).body.data;
+    expect(scan.discovered).toBe(2);
+    const toPermit2 = scan.approvals.find((a: { kind: string }) => a.kind === "erc20");
+    const inPermit2 = scan.approvals.find((a: { kind: string }) => a.kind === "permit2");
+    // max uint160 counts as unlimited.
+    expect(toPermit2).toMatchObject({ spender: { label: "Permit2 (Uniswap)" }, allowance: { unlimited: true } });
+    expect(toPermit2.riskIndicators.map((i: { code: string }) => i.code)).toEqual(["UNLIMITED", "PERMIT2_SPENDER"]);
+    expect(inPermit2).toMatchObject({ status: "active", token: { symbol: "USDC" }, allowance: { unlimited: true }, expiresAt: new Date(expiry * 1000).toISOString() });
+    expect(inPermit2.revokeTarget.toLowerCase()).toBe(PERMIT2_ADDRESS);
+    expect(inPermit2.riskIndicators.map((i: { code: string }) => i.code)).toEqual(["UNLIMITED", "PERMIT2_ALLOWANCE", "UNLABELLED_SPENDER"]);
+
+    const prep = (await api(alice).post(`/security/approvals/${inPermit2.id}/revoke`, {})).body.data;
+    expect(prep.unsignedTransaction.to.toLowerCase()).toBe(PERMIT2_ADDRESS);
+    const call = decodeFunctionData({ abi: permit2Abi, data: prep.unsignedTransaction.data });
+    expect(call.functionName).toBe("lockdown");
+    expect(JSON.stringify(call.args).toLowerCase()).toContain(SPENDER.slice(2));
+    expect(prep.analysis.riskIndicators.map((i: { code: string }) => i.code)).toContain("APPROVAL_REVOCATION");
+
+    const after = await revoke(inPermit2.id, () => fake.permit2Allowances.set(`${owner()}:${usdc}:${SPENDER}`, { amount: 0n, expiration: expiry }));
+    expect(after.status).toBe("revoked");
+  });
+
+  it("marks an expired Permit2 allowance as expired, not active or revoked", async () => {
+    const { accountId } = await addEvmWallet(alice, signer.address);
+    const fake = ctx.evm[NET]!;
+    const token = "0x00000000000000000000000000000000000070c0";
+    const past = Math.floor(Date.now() / 1000) - 60;
+    fake.permit2Logs.push({ owner: owner(), token, spender: SPENDER, amount: 5n, expiration: past, block: 49_100n });
+    fake.permit2Allowances.set(`${owner()}:${token}:${SPENDER}`, { amount: 5n, expiration: past });
+    const appr = (await api(alice).post("/security/approvals/scan", { accountId, networkId: NET, blocks: 5000 })).body.data.approvals[0];
+    expect(appr).toMatchObject({ kind: "permit2", status: "expired", allowance: { base: "5", unlimited: false } });
+    const o = (await api(alice).get("/security/overview")).body.data;
+    expect(o.checklist.find((c: { id: string }) => c.id === "unlimited_approvals").ok).toBe(true);
+  });
+
+  it("doesn't read an ERC-721 single-token Approval log as an ERC-20 allowance", async () => {
+    const { accountId } = await addEvmWallet(alice, signer.address);
+    const fake = ctx.evm[NET]!;
+    fake.nftTokenApprovalLogs.push({ collection: COLLECTION, owner: owner(), approved: OPERATOR, tokenId: 7n, block: 49_000n });
+    const scan = (await api(alice).post("/security/approvals/scan", { accountId, networkId: NET, blocks: 5000 })).body.data;
+    expect(scan.discovered).toBe(0);
+    expect(scan.approvals).toEqual([]);
   });
 });
 

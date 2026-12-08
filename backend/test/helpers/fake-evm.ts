@@ -4,6 +4,7 @@ import {
   decodeFunctionData,
   encodeAbiParameters,
   encodeEventTopics,
+  toFunctionSelector as encodeFunctionSelector,
   erc20Abi,
   HttpRequestError,
   keccak256,
@@ -15,6 +16,7 @@ import {
   type PublicClient,
 } from "viem";
 import { sepolia, baseSepolia } from "viem/chains";
+import { nftOperatorAbi, permit2Abi, PERMIT2_ADDRESS } from "../../src/modules/chains/approvals-abi.js";
 import type { NetworkRef } from "../../src/modules/chains/chain.types.js";
 
 interface StoredTx {
@@ -44,6 +46,12 @@ export class FakeEvm {
   code = new Set<string>();
   txs = new Map<string, StoredTx>();
   approvalLogs: { token: string; owner: string; spender: string; block: bigint }[] = [];
+  /** ERC-721 single-token Approval logs (4 topics): must not be read as ERC-20 allowances. */
+  nftTokenApprovalLogs: { collection: string; owner: string; approved: string; tokenId: bigint; block: bigint }[] = [];
+  operatorLogs: { collection: string; owner: string; operator: string; approved: boolean; block: bigint }[] = [];
+  operatorApprovals = new Set<string>(); // collection:owner:operator
+  permit2Logs: { owner: string; token: string; spender: string; amount: bigint; expiration: number; block: bigint }[] = [];
+  permit2Allowances = new Map<string, { amount: bigint; expiration: number }>(); // owner:token:spender
   tokenMeta = new Map<string, { symbol: string; name: string; decimals: number }>();
   /** Per-height block hashes; replace one to simulate a reorganisation. */
   blockHashes = new Map<bigint, Hex>();
@@ -191,6 +199,19 @@ export class FakeEvm {
       case "eth_call": {
         const call = p[0] as { to: string; data: Hex };
         const token = call.to.toLowerCase();
+        const selector = call.data.slice(0, 10);
+        if (token === PERMIT2_ADDRESS) {
+          const d = decodeFunctionData({ abi: permit2Abi, data: call.data });
+          if (d.functionName !== "allowance") throw Object.assign(new Error("execution reverted"), { code: 3 });
+          const [owner, tok, spender] = (d.args as readonly string[]).map((x) => x.toLowerCase());
+          const a = this.permit2Allowances.get(`${owner}:${tok}:${spender}`) ?? { amount: 0n, expiration: 0 };
+          return encodeAbiParameters([{ type: "uint160" }, { type: "uint48" }, { type: "uint48" }], [a.amount, a.expiration, 0]);
+        }
+        if (selector === encodeFunctionSelector("isApprovedForAll(address,address)")) {
+          const d = decodeFunctionData({ abi: nftOperatorAbi, data: call.data });
+          const [owner, operator] = (d.args as readonly string[]).map((x) => x.toLowerCase());
+          return encodeAbiParameters([{ type: "bool" }], [this.operatorApprovals.has(`${token}:${owner}:${operator}`)]);
+        }
         const d = decodeFunctionData({ abi: erc20Abi, data: call.data });
         if (d.functionName === "balanceOf") {
           const owner = String(d.args[0]).toLowerCase();
@@ -231,12 +252,43 @@ export class FakeEvm {
             .filter((l) => !toTopics.length || toTopics.includes(String(l.topics[2]).toLowerCase()));
         }
         const ownerTopic = (filter.topics?.[1] as Hex | null | undefined)?.toLowerCase();
-        return this.approvalLogs
+        const topic0 = String(filter.topics?.[0] ?? "").toLowerCase();
+        const logMeta = (block: bigint, i: number) => ({ blockNumber: numberToHex(block), transactionHash: `0x${"55".repeat(32)}`, transactionIndex: "0x0", blockHash: `0x${"66".repeat(32)}`, logIndex: numberToHex(i), removed: false });
+        const [operatorTopic] = encodeEventTopics({ abi: nftOperatorAbi, eventName: "ApprovalForAll" });
+        if (topic0 === operatorTopic) {
+          return this.operatorLogs
+            .filter((l) => l.block >= from && l.block <= to)
+            .map((l, i) => ({ address: l.collection, topics: encodeEventTopics({ abi: nftOperatorAbi, eventName: "ApprovalForAll", args: { owner: l.owner as Hex, operator: l.operator as Hex } }), data: encodeAbiParameters([{ type: "bool" }], [l.approved]), ...logMeta(l.block, i) }))
+            .filter((l) => !ownerTopic || String(l.topics[1] ?? "").toLowerCase() === ownerTopic);
+        }
+        const [p2Approval] = encodeEventTopics({ abi: permit2Abi, eventName: "Approval" });
+        const [p2Permit] = encodeEventTopics({ abi: permit2Abi, eventName: "Permit" });
+        if (topic0 === p2Approval || topic0 === p2Permit) {
+          const addrs = ([] as Hex[]).concat(filter.address ?? []).map((a) => a.toLowerCase());
+          if (addrs.length && !addrs.includes(PERMIT2_ADDRESS)) return [];
+          return this.permit2Logs
+            .filter((l) => l.block >= from && l.block <= to)
+            .map((l, i) =>
+              topic0 === p2Approval
+                ? { address: PERMIT2_ADDRESS, topics: encodeEventTopics({ abi: permit2Abi, eventName: "Approval", args: { owner: l.owner as Hex, token: l.token as Hex, spender: l.spender as Hex } }), data: encodeAbiParameters([{ type: "uint160" }, { type: "uint48" }], [l.amount, l.expiration]), ...logMeta(l.block, i) }
+                : null,
+            )
+            .filter((l): l is NonNullable<typeof l> => l !== null && (!ownerTopic || String(l.topics[1] ?? "").toLowerCase() === ownerTopic));
+        }
+        const nftApprovals = this.nftTokenApprovalLogs
+          .filter((l) => l.block >= from && l.block <= to)
+          .map((l, i) => ({
+            address: l.collection,
+            topics: [...encodeEventTopics({ abi: erc20Abi, eventName: "Approval", args: { owner: l.owner as Hex, spender: l.approved as Hex } }), numberToHex(l.tokenId, { size: 32 })],
+            data: "0x",
+            ...logMeta(l.block, 100 + i),
+          }));
+        return [...this.approvalLogs
           .filter((l) => l.block >= from && l.block <= to)
           .map((l, i) => {
             const topics = encodeEventTopics({ abi: erc20Abi, eventName: "Approval", args: { owner: l.owner as Hex, spender: l.spender as Hex } });
             return { address: l.token, topics, data: encodeAbiParameters([{ type: "uint256" }], [1n]), blockNumber: numberToHex(l.block), transactionHash: `0x${"55".repeat(32)}`, transactionIndex: "0x0", blockHash: `0x${"66".repeat(32)}`, logIndex: numberToHex(i), removed: false };
-          })
+          }), ...nftApprovals]
           .filter((l) => !ownerTopic || String(l.topics[1] ?? "").toLowerCase() === ownerTopic);
       }
       case "eth_sendRawTransaction": {
