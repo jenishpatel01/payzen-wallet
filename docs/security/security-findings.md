@@ -244,6 +244,10 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
 - **Status:** Partly fixed on `phase-5/security-foundation`: frontend `cross-spawn` 7.1.2 and
   `minimatch` 11.0.10 (`npm audit`: 0 vulnerabilities; web typecheck, lint and tests pass).
   Backend `effect` and the mobile advisories remain as described.
+  **SCA added on `phase-5/audit-readiness`:** OSV-Scanner checks all three lockfiles in CI and
+  weekly. The remaining advisories are listed as exceptions with these reasons and expire
+  2027-03-31. The scan reports nothing else. See
+  [security-testing.md](security-testing.md#dependency-advisories-accepted-for-now).
 
 #### F-13 No IDOR regression tests
 
@@ -264,7 +268,27 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   skipped there and says why); CodeQL and secret push protection are unavailable on the plan.
   There is no SAST and no license check.
 - **Remediation:** Semgrep, OSV-Scanner and a license allow-list in CI. Branch `phase-5/audit-readiness`.
-- **Status:** Open.
+- **Status:** Fixed on `phase-5/audit-readiness`: `.github/workflows/security-scan.yml` runs on
+  pull requests, `main` and weekly:
+  - **Semgrep:** blocks on ERROR. The first run found one real issue (F-22) and two false
+    positives marked inline; WARNING/INFO results are triaged.
+  - **OSV-Scanner:** all lockfiles.
+  - **License policy:** found F-21.
+  
+  CodeQL, dependency review and push protection remain unavailable on this plan.
+
+#### F-22 TOTP-secret decryption accepted truncated GCM tags
+
+- **Type:** Confirmed vulnerability (precondition: write access to the database)
+- **Where:** `backend/src/modules/auth/totp.ts` `decryptSecret`
+- **What:** the decipher was created without `authTagLength`, and the tag comes from the stored
+  string. Node accepts GCM tags from 4 to 16 bytes, and a prefix of the real tag verifies. Someone
+  able to write `user_mfa.totp_secret_enc` could therefore aim for a 32-bit tag instead of a 128-bit
+  one. With that much access they could already delete the row, so the practical impact is low.
+- **Found by:** Semgrep (`gcm-no-tag-length`) on `phase-5/audit-readiness`.
+- **Status:** Fixed on `phase-5/audit-readiness`: `authTagLength: 16`. A new test shows a 4-byte
+  tag prefix was accepted before the fix and is refused after it. Backup archives were not
+  affected: their tag is always read as 16 bytes.
 
 ### INFORMATIONAL
 
@@ -314,6 +338,29 @@ reaches it. The test helper's `$executeRawUnsafe` reads table names from `pg_tab
 Passkeys need a stable relying-party domain (none is deployed) and native platform integration in
 the mobile app. Deferred with reasons in [authentication.md](authentication.md); not counted as a
 vulnerability.
+
+#### F-21 The mobile app depends on WalletConnect packages under a commercial license
+
+Not a security vulnerability, but a licensing obligation found by the license check.
+- **Packages:** `@walletconnect/core`, `sign-client`, `utils`, `types`, `pay`,
+  `react-native-compat` (2.26.1) and `@reown/walletkit` (1.7.0), all in `mobile/package-lock.json`.
+- **License:** the "WalletConnect Community License Agreement" (release date 20 August 2025). It is
+  source-available, not open source.
+  - Use is royalty-free for development and non-commercial research.
+  - Above **500 monthly active users or 2,500,000 RPC calls a month**, a paid commercial license
+    with Reown is required. Reown determines this and can change the thresholds.
+  - Rights in modifications or derivative works are assigned to Reown.
+
+PAYZEN doesn't modify these packages.
+
+- **Status:** Open. Needs a decision by the project owner, with legal advice, before any public
+  launch:
+  - accept the terms and track usage against the thresholds,
+  - obtain a commercial license, or
+  - replace WalletConnect in the mobile app.
+  
+  The license check allows these packages only through a documented exception that names this
+  finding. This is not legal advice.
 
 ## Not findings
 
