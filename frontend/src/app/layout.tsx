@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Outfit } from "next/font/google";
+import { headers } from "next/headers";
 import { Providers } from "@/components/providers";
 import { introBootScript } from "@/lib/intro";
 import "./globals.css";
@@ -26,7 +27,9 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Reading the request makes every page render per request, so each one carries a fresh CSP nonce.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
       lang="en"
@@ -35,7 +38,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: introBootScript }} />
+        {/* The browser hides nonce attributes after parsing, so hydration can't compare them. */}
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: introBootScript }} />
       </head>
       <body className="min-h-dvh">
         <Providers>{children}</Providers>
