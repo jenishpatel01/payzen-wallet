@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react-native";
+import { ArrowDownRight, ArrowUpRight } from "@/components/icons";
 import { fiat, isNegative, pct, token } from "@/lib/format";
 import { useApp } from "@/store/app";
 import { useTheme, type TypeVariant } from "@/theme";

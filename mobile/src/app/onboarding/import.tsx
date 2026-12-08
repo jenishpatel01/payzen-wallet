@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { useScreenGuard } from "@/lib/screen-guard";
-import { ClipboardPaste } from "lucide-react-native";
+import { ClipboardPaste } from "@/components/icons";
 import { isValidPhrase, keyringSupported, normalisePhrase } from "@/lib/wallet/keyring";
 import { useOnboarding } from "@/store/session";
 import { space, useTheme } from "@/theme";

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Switch, View } from "react-native";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { Fingerprint } from "lucide-react-native";
+import { Fingerprint } from "@/components/icons";
 import { ApiError, errorMessage, idempotencyKey } from "@/lib/api/client";
 import { chain, txs } from "@/lib/api/endpoints";
 import type { PreparedCall } from "@/lib/api/types";

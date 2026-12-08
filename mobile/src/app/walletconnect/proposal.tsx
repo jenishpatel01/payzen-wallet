@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Image, View } from "react-native";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { BadgeCheck, Link2, ShieldAlert } from "lucide-react-native";
+import { BadgeCheck, Link2, ShieldAlert } from "@/components/icons";
 import { chain, security } from "@/lib/api/endpoints";
 import { shortAddress } from "@/lib/format";
 import { haptic } from "@/lib/haptics";

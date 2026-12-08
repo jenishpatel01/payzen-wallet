@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { useMutation } from "@tanstack/react-query";
-import { BadgeCheck, CircleHelp, FileCode2, ShieldAlert, Sparkles } from "lucide-react-native";
+import { BadgeCheck, CircleHelp, FileCode2, ShieldAlert, Sparkles } from "@/components/icons";
 import { errorMessage } from "@/lib/api/client";
 import { copilot } from "@/lib/api/endpoints";
 import type { CopilotAnalysis } from "@/lib/api/types";

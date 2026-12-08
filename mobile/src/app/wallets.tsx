@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Platform, View } from "react-native";
 import { router } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Eye, Layers, Plus, Trash2 } from "lucide-react-native";
+import { Download, Eye, Layers, Plus, Trash2 } from "@/components/icons";
 import { errorMessage } from "@/lib/api/client";
 import { shortAddress } from "@/lib/format";
 import { addMissingAccounts, FAMILIES } from "@/lib/wallet/accounts";

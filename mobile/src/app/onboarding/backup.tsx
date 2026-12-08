@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Redirect, router } from "expo-router";
 import { useScreenGuard } from "@/lib/screen-guard";
-import { Eye } from "lucide-react-native";
+import { Eye } from "@/components/icons";
 import { haptic } from "@/lib/haptics";
 import { useOnboarding } from "@/store/session";
 import { radius, space, useTheme } from "@/theme";

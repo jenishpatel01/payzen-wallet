@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Linking, Platform, StyleSheet, View } from "react-native";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { X } from "lucide-react-native";
+import { X } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptic } from "@/lib/haptics";
 import { parsePaymentQr } from "@/lib/qr";

@@ -3,7 +3,7 @@ import { Alert, Linking, Platform, StyleSheet, Switch, View } from "react-native
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, Bell, Cable, Eye, Fingerprint, HelpCircle, Info, LogOut, Palette, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Vibrate, Wallet } from "lucide-react-native";
+import { AtSign, Bell, Cable, Eye, Fingerprint, HelpCircle, Info, LogOut, Palette, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Vibrate, Wallet } from "@/components/icons";
 import { auth } from "@/lib/api/endpoints";
 import { unregisterPush } from "@/lib/push";
 import { biometricLabel, biometricSupport, confirmWithDevice, type BiometricSupport } from "@/lib/wallet/biometrics";

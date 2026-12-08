@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { onlineManager } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from "react-native";
-import { AlertTriangle, CircleAlert, Info, RefreshCw, WifiOff } from "lucide-react-native";
+import { AlertTriangle, CircleAlert, Info, RefreshCw, WifiOff } from "@/components/icons";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { radius, space, useTheme } from "@/theme";
 import { ApiError } from "@/lib/api/client";

@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { BadgeCheck, CircleHelp, Sparkles } from "lucide-react-native";
+import { BadgeCheck, CircleHelp, Sparkles } from "@/components/icons";
 import { radius, space, useTheme } from "@/theme";
 import { Pill } from "@/components/ui/Surface";
 import { Txt } from "@/components/ui/Text";

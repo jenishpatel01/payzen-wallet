@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Star } from "lucide-react-native";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Star } from "@/components/icons";
 import { fiat, sumMoney } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { useApp } from "@/store/app";

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { FlatList, Image, StyleSheet, View } from "react-native";
-import { Check, ChevronDown, Search } from "lucide-react-native";
+import { Check, ChevronDown, Search } from "@/components/icons";
 import { networkLogo } from "@/lib/logos";
 import { radius, space, useTheme } from "@/theme";
 import { Field } from "@/components/ui/Field";

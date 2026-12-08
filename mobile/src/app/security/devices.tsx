@@ -1,6 +1,6 @@
 import { Alert, Platform, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Laptop, Smartphone } from "lucide-react-native";
+import { Laptop, Smartphone } from "@/components/icons";
 import { errorMessage } from "@/lib/api/client";
 import { security } from "@/lib/api/endpoints";
 import { timeAgo } from "@/lib/format";

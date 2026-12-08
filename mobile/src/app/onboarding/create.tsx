@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Switch, View } from "react-native";
 import { router } from "expo-router";
-import { KeyRound, ShieldCheck, Smartphone } from "lucide-react-native";
+import { KeyRound, ShieldCheck, Smartphone } from "@/components/icons";
 import { createPhrase, keyringSupported } from "@/lib/wallet/keyring";
 import { useOnboarding } from "@/store/session";
 import { space, useTheme } from "@/theme";

@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { ClipboardPaste, ScanLine } from "lucide-react-native";
+import { ClipboardPaste, ScanLine } from "@/components/icons";
 import { StyleSheet, TextInput, View } from "react-native";
 import { fiat, fraction, isValidAmountInput, mulDecimal } from "@/lib/format";
 import { haptic } from "@/lib/haptics";

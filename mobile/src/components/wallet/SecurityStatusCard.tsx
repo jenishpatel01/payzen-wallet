@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { ChevronRight, ShieldAlert, ShieldCheck } from "lucide-react-native";
+import { ChevronRight, ShieldAlert, ShieldCheck } from "@/components/icons";
 import { radius, space, useTheme } from "@/theme";
 import { PressScale } from "@/components/ui/Pressable";
 import { Txt } from "@/components/ui/Text";

@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { Check, X } from "lucide-react-native";
+import { Check, X } from "@/components/icons";
 import Animated, { useAnimatedStyle, useReducedMotion, withRepeat, withSequence, withTiming, useSharedValue } from "react-native-reanimated";
 import { useEffect } from "react";
 import { space, useTheme } from "@/theme";

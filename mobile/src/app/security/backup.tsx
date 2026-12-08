@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { EyeOff, KeyRound, ShieldAlert } from "lucide-react-native";
+import { EyeOff, KeyRound, ShieldAlert } from "@/components/icons";
 import { wallets as walletsApi } from "@/lib/api/endpoints";
 import { haptic } from "@/lib/haptics";
 import { KeyringError, keyringSupported, revealPhrase } from "@/lib/wallet/keyring";

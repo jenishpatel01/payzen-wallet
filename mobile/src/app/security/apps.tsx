@@ -1,7 +1,7 @@
 import { View } from "react-native";
 import { router } from "expo-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AppWindow } from "lucide-react-native";
+import { AppWindow } from "@/components/icons";
 import { security } from "@/lib/api/endpoints";
 import { timeAgo } from "@/lib/format";
 import { useApp } from "@/store/app";

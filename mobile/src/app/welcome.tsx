@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { Download, Eye, Plus } from "lucide-react-native";
+import { Download, Eye, Plus } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
 import { apiConfigured } from "@/lib/api/client";

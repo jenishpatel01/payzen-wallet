@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { StyleSheet, Switch, View } from "react-native";
 import { router } from "expo-router";
-import { Eye, EyeOff, Network, Search, SlidersHorizontal, Star } from "lucide-react-native";
+import { Eye, EyeOff, Network, Search, SlidersHorizontal, Star } from "@/components/icons";
 import { useApp } from "@/store/app";
 import { radius, space, useTheme } from "@/theme";
 import { EmptyState, ErrorState, Field, ListSkeleton, PressScale, Screen, Segmented, Sheet, Txt } from "@/components/ui";
