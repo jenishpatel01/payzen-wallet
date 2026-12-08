@@ -1,6 +1,9 @@
 /**
  * PAYZEN live-mode end-to-end check (browser → web app → real backend).
  *
+ * For the Content-Security-Policy checks the web app must be a production build (`npm run build`
+ * then `npx next start -p 6969`, same env); against `next dev` those checks are skipped.
+ *
  * Runs against a web app started in backend mode and a running backend:
  *   NEXT_PUBLIC_PAYZEN_BACKEND=1 PAYZEN_API_ORIGIN=http://127.0.0.1:4000 npx next dev -p 6969
  *   (backend) npm run dev   with EMAIL_PROVIDER=log, NODE_ENV=development
@@ -13,6 +16,7 @@
  * No real funds are involved: a fresh wallet has no balance, so the send test
  * checks that PAYZEN refuses an unfunded transfer instead of faking success.
  */
+import { createHmac } from "node:crypto";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
@@ -49,6 +53,17 @@ async function codeFor(email, sinceBytes) {
   throw new Error(`No email code for ${email} in the backend log`);
 }
 
+/** RFC 6238 code from the base32 setup key, as an authenticator app would compute it. */
+function totp(secret) {
+  const bits = [...secret.replace(/\s/g, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const h = createHmac("sha1", key).update(counter).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
 const email = `e2e+${Date.now()}@payzen.test`;
 const accountPassword = "Payzen-E2E-2026!";
 const walletPassword = "Wallet-E2E-2026#";
@@ -59,6 +74,12 @@ await ctx.addInitScript(() => {
   try {
     sessionStorage.setItem("pz-intro-seen", "1");
   } catch {}
+});
+// Every blocked script, style or request is recorded; the flows below must cause none.
+const violations = [];
+await ctx.exposeBinding("__cspViolation", (_source, v) => violations.push(v));
+await ctx.addInitScript(() => {
+  document.addEventListener("securitypolicyviolation", (e) => window.__cspViolation(`${e.violatedDirective} ${e.blockedURI}`));
 });
 const page = await ctx.newPage();
 const consoleErrors = [];
@@ -74,6 +95,21 @@ try {
   await page.goto(`${BASE}/dashboard`);
   await page.waitForURL(/\/login/, { timeout: 30_000 });
   check("protected route redirects to sign-in", /next=%2Fdashboard/.test(page.url()), page.url());
+
+  // 1b. Content-Security-Policy: per-request nonce, no inline scripts (production builds only)
+  const first = await page.request.get(`${BASE}/login`);
+  const second = await page.request.get(`${BASE}/login`);
+  const csp = first.headers()["content-security-policy"] ?? "";
+  const production = csp !== "";
+  if (production) {
+    const scriptSrc = csp.split("; ").find((d) => d.startsWith("script-src")) ?? "";
+    const nonceOf = (r) => /'nonce-([^']+)'/.exec(r.headers()["content-security-policy"])?.[1];
+    check("script policy has a nonce and no unsafe-inline or unsafe-eval", !!nonceOf(first) && !/unsafe/.test(scriptSrc), scriptSrc.replace(/nonce-[^']+/, "nonce-…"));
+    check("each request gets a new nonce", nonceOf(first) !== nonceOf(second));
+    const untagged = (await first.text()).match(/<script(?![^>]*\snonce=)[^>]*>/g) ?? [];
+    check("every script in the page carries the nonce", untagged.length === 0, untagged.slice(0, 2).join(" "));
+    check("the boot script still runs", !!(await page.evaluate(() => document.documentElement.dataset.intro)));
+  } else console.log("SKIP  Content-Security-Policy checks (not a production build)");
 
   // 2. Sign up and verify the email with the real code
   const logStart = fs.statSync(LOG).size;
@@ -221,6 +257,53 @@ try {
   const proven = (await apiCall("GET", "/wallets")).json.data[0].accounts[0].ownershipVerified;
   check("vault signature verified by the backend (ownership proof)", proven === true);
   await shot("07-ownership");
+
+  // 9c. Two-step verification: enroll with the shown setup key, get one-time backup codes
+  await page.goto(`${BASE}/security`);
+  await page.waitForLoadState("networkidle");
+  const setUp = page.getByRole("button", { name: /set up authenticator app/i });
+  if (await setUp.count()) {
+    await setUp.click();
+    const dialog = page.getByRole("dialog");
+    const secret = (await dialog.locator("p.break-all").innerText()).replace(/\s/g, "");
+    await page.locator("#mfa-code").fill(totp(secret));
+    await dialog.getByRole("button", { name: /^turn on$/i }).click();
+    await dialog.locator("ul > li").first().waitFor({ timeout: 30_000 });
+    const codes = await dialog.locator("ul > li").allInnerTexts();
+    await shot("08-backup-codes");
+    await dialog.getByRole("button", { name: /saved them/i }).click();
+    const mfa = (await apiCall("GET", "/auth/mfa")).json?.data;
+    check("two-step verification turned on with backup codes", codes.length >= 8 && mfa?.enabled === true, `${codes.length} codes`);
+  } else check("two-step verification is offered (set MFA_ENCRYPTION_KEY on the backend)", false);
+
+  // 9d. Approvals: a scan that couldn't reach the chain must not read as "nothing found"
+  await page.goto(`${BASE}/security?tab=approvals`);
+  await page.waitForLoadState("networkidle");
+  const scans = [];
+  page.on("response", (r) => r.url().includes("/security/approvals/scan") && scans.push(r.status()));
+  await page.getByRole("button", { name: /scan for approvals/i }).click();
+  await page.getByText(/^Scan (finished|incomplete|failed)$/).waitFor({ timeout: 60_000 });
+  const toastText = await page.locator("body").innerText();
+  const unreachable = scans.filter((s) => s >= 300).length;
+  // 503 is the documented answer when a provider can't serve the scan; anything else is a bug.
+  check("a provider that can't serve a scan is reported as unavailable", scans.length > 0 && scans.every((s) => s < 300 || s === 503), scans.join(","));
+  check("approval scan reports networks it couldn't check", unreachable === 0 || (/couldn't be checked|couldn't check/i.test(toastText) && !/No token approvals found across/.test(toastText)), `${unreachable} of ${scans.length} networks unreachable`);
+  await shot("09-approvals");
+
+  // 9e. Swap says plainly when no provider is configured
+  await page.goto(`${BASE}/swap`);
+  await page.waitForLoadState("networkidle");
+  check("swap page renders", (await page.locator("main").innerText()).length > 40);
+  await shot("10-swap");
+
+  // 9f. Injected markup can't run script (the policy's purpose)
+  if (production) {
+    const before = violations.length;
+    check("no policy violations during the flows", before === 0, violations.slice(0, 3).join(" | "));
+    await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="window.__injected=1">'));
+    await page.waitForTimeout(800);
+    check("an injected event handler is blocked", (await page.evaluate(() => window.__injected)) === undefined && violations.length > before);
+  }
 
   // 10. Settings persist to the account
   await page.goto(`${BASE}/settings`);
