@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { MetricsService } from "../../infra/metrics.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { ClientInfo } from "../../common/http.js";
 import { redact } from "../../common/redact.js";
@@ -47,9 +48,14 @@ export type SecurityEventType =
 @Injectable()
 export class SecurityEventsService {
   private readonly log = new Logger("SecurityEvents");
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly metrics: MetricsService,
+  ) {}
 
   async record(userId: string, type: SecurityEventType, opts: { severity?: Severity; client?: ClientInfo; metadata?: Record<string, unknown> } = {}) {
+    // Counted whether or not the row is stored: the event happened either way.
+    this.metrics.securityEvents.inc({ type, severity: opts.severity ?? "INFO" });
     try {
       await this.prisma.securityEvent.create({
         data: {
@@ -62,6 +68,7 @@ export class SecurityEventsService {
         },
       });
     } catch (err) {
+      this.metrics.securityEventWriteFailures.inc();
       this.log.error({ err, type }, "Failed to record security event");
     }
   }
