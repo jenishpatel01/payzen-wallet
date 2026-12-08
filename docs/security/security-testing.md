@@ -71,6 +71,66 @@ Reviewed on `phase-5/api-security-hardening`, 2026-12-08, by reading the code.
 | **RPC responses** | Each endpoint's `eth_chainId` must match the network before it is used; one that doesn't is marked misconfigured and skipped. With two or more endpoints, transaction receipts and canonical block hashes need two agreeing answers; a disagreement raises `InconsistentRpcError` and is logged rather than resolved by picking one (`provider-pool.ts`). Other reads, balances included, use one healthy endpoint with failover; with a single endpoint configured, `health()` reports `quorumCapable: false`. A signed transaction is decoded and compared with the prepared one (chain id, to, value, data, nonce) before broadcast. |
 | **Request limits** | JSON bodies only, max 64 KB; ids validated as UUIDs; rate limits on authentication, MFA and transaction-submit routes (see [authentication.md](authentication.md)). |
 
+## Security CI
+
+| Check | Where | Blocks a merge when |
+| --- | --- | --- |
+| Backend, web, mobile tests (including everything above) | `ci.yml` | any test fails |
+| `npm audit --omit=dev` per package | `ci.yml` | a critical advisory in production dependencies |
+| Trivy, API and web images | `ci.yml` | a fixable critical OS or library vulnerability |
+| gitleaks, full history | `secret-scan.yml` | a possible secret in any commit |
+| promtool, amtool | `ci.yml` | alert rules or their tests fail, including the security alerts |
+| **Semgrep** (`p/javascript`, `p/typescript`, `p/react`, `p/nodejsscan`) | `security-scan.yml` | an ERROR-severity finding in `backend/src`, `frontend/src` or `mobile/src` |
+| **OSV-Scanner**, all three lockfiles, dev dependencies included | `security-scan.yml` | an advisory not listed in `backend/osv-scanner.toml` or `mobile/osv-scanner.toml` |
+| **License policy** | `security-scan.yml` | a package whose license isn't allowed by `ops/security/license-policy.json` and has no documented exception, or an exception that no longer matches anything |
+
+`security-scan.yml` also runs every Monday, because new advisories appear without any code change.
+The scanner images are pinned by digest. Semgrep runs with `--metrics=off` and uploads nothing.
+
+GitHub's dependency review needs Advanced Security, which this private repository doesn't have.
+That job is skipped and says why. CodeQL and push protection are unavailable for the same reason
+(F-14).
+
+### Semgrep triage
+
+First run on `phase-5/audit-readiness`, 2026-12-08, Semgrep 1.187.0: 419 files, 42 results.
+
+| Rule | Count | Verdict |
+| --- | --- | --- |
+| `gcm-no-tag-length` (ERROR) | 1 | **Real.** TOTP-secret decryption accepted truncated GCM tags. Fixed: `authTagLength: 16` plus a test (F-22). |
+| `node_secret`, `node_password` (ERROR) | 2 | False positives: the two-factor setup screen copying the user's own setup key, and a password-rule validation message. Marked inline with `nosemgrep` and the reason. |
+| `node_insecure_random_generator` (WARNING) | 28 | Not security-relevant. `Math.random()` drives animations (glyph matrix, speed warp), local UI ids (toasts, chat messages, demo stores) and demo-mode placeholder data. The idempotency key and the money card use `crypto.randomUUID()`, with `Math.random()` only as a fallback where it's missing; an idempotency key is a per-user deduplication key, not a secret. |
+| `regex_dos` (WARNING) | 9 | False positives: every flagged regex is anchored and built from character classes without nested quantifiers (linear time). |
+| `helmet_header_check_csp`, `helmet_header_referrer_policy` (INFO) | 2 | Both headers are set explicitly in `bootstrap.ts`. |
+
+Some rules hit the per-file timeout on a few large React files (`live-send-flow.tsx`, `swap-view.tsx`).
+CI raises the timeout to 30 s. Any timeouts that remain are listed in the job log, and those files
+aren't fully covered by the affected rules.
+
+### Dependency advisories accepted for now
+
+Recorded in F-12. Every OSV-Scanner exception has a reason and expires on **2027-03-31**. After that
+date the scan fails again until someone re-reviews it.
+
+| Lockfile | Advisories | Why not fixed now |
+| --- | --- | --- |
+| backend | `effect` GHSA-7589-6fvf-x4pw | Dev only (Prisma CLI config loader), not in the API runtime; accepted in Phase 4 |
+| mobile | `ws` GHSA-37g9-w4hg-h9qr | Via viem; React Native uses its native WebSocket, so the Node package is never loaded |
+| mobile | `glob` ×3, `minimatch` ×3 | Expo CLI, `@expo/fingerprint` and Jest tooling, not in the app bundle; fixed by the next Expo SDK upgrade |
+
+### License exceptions
+
+`ops/security/license-policy.json` allows permissive licenses, plus MPL-2.0, which is file-level
+copyleft and fine for unmodified use. Documented exceptions:
+- `busboy`, `streamsearch`: MIT, but missing from the lockfile's license field
+- `elkjs`: EPL-2.0, dev only, through Prisma Studio
+- the `@img/sharp-*` libvips binaries: LGPL-3.0-or-later, dynamically loaded by Next.js image
+  optimization; their notices must ship with the web image
+- the WalletConnect / Reown WalletKit packages: a source-available commercial license, open as
+  **F-21**
+
+This is an engineering policy, not legal advice.
+
 ## Not covered
 
 - No dynamic scanning (DAST) or fuzzing.
