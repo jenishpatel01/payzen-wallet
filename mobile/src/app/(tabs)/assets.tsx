@@ -5,8 +5,8 @@ import { Eye, EyeOff, Network, Search, SlidersHorizontal, Star } from "@/compone
 import { useApp } from "@/store/app";
 import { radius, space, useTheme } from "@/theme";
 import { EmptyState, ErrorState, Field, ListSkeleton, PressScale, Screen, Segmented, Sheet, Txt } from "@/components/ui";
-import { AssetIcon, AssetListItem, Money, NetworkSelectorSheet, PrivacyToggle } from "@/components/wallet";
-import { useNetworks, useOverview } from "@/data/hooks";
+import { AssetIcon, AssetListItem, MarketList, Money, NetworkSelectorSheet, PrivacyToggle } from "@/components/wallet";
+import { useMarket, useNetworks, useOverview } from "@/data/hooks";
 import { fiat } from "@/lib/format";
 
 type Filter = "all" | "favorites";
@@ -21,6 +21,8 @@ export default function Assets() {
   const [network, setNetwork] = useState<string | null>(null);
   const [netOpen, setNetOpen] = useState(false);
   const [manage, setManage] = useState(false);
+  const [view, setView] = useState<"mine" | "market">("mine");
+  const market = useMarket(view === "market");
 
   const all = useMemo(() => overview.data?.holdings ?? [], [overview.data]);
   const list = useMemo(() => {
@@ -36,7 +38,31 @@ export default function Assets() {
   const netName = network ? networks.data?.find((n) => n.id === network)?.name ?? network : "All networks";
 
   return (
-    <Screen nav="none" title="Assets" tabRoot right={<PrivacyToggle />} refreshing={overview.isRefetching} onRefresh={() => overview.refetch()}>
+    <Screen
+      nav="none"
+      title="Assets"
+      tabRoot
+      right={<PrivacyToggle />}
+      refreshing={view === "mine" ? overview.isRefetching : market.isRefetching}
+      onRefresh={() => (view === "mine" ? overview.refetch() : market.refetch())}
+    >
+      <View style={{ marginBottom: space.lg }}>
+        <Segmented
+          variant="underline"
+          value={view}
+          onChange={setView}
+          label="Assets view"
+          options={[
+            { value: "mine", label: "Your assets" },
+            { value: "market", label: "Market" },
+          ]}
+        />
+      </View>
+
+      {view === "market" ? (
+        <MarketList query={market} />
+      ) : (
+        <>
       <View style={styles.total}>
         <Txt v="small" c="textSecondary">
           Portfolio value
@@ -83,6 +109,8 @@ export default function Assets() {
           title={filter === "favorites" ? "No favorites yet" : all.length ? "No matching assets" : "No assets yet"}
           body={filter === "favorites" ? "Open an asset and tap the star to pin it here." : all.length ? "Try another search or network." : "Receive crypto to see it here."}
         />
+      )}
+        </>
       )}
 
       <NetworkSelectorSheet visible={netOpen} onClose={() => setNetOpen(false)} networks={networks.data ?? []} selectedId={network} onSelect={setNetwork} />
