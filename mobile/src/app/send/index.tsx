@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
-import { Search } from "lucide-react-native";
+import { Search } from "@/components/icons";
 import { useSend } from "@/store/session";
 import { space, useTheme } from "@/theme";
 import { EmptyState, ErrorState, Field, ListSkeleton, Screen, Txt } from "@/components/ui";

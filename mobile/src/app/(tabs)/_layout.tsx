@@ -1,7 +1,7 @@
 import { Tabs } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import type { BottomTabBarProps } from "expo-router/tabs";
-import { ArrowLeftRight, CircleUserRound, History, House, WalletCards } from "lucide-react-native";
+import { ArrowLeftRight, CircleUserRound, History, House, WalletCards } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptic } from "@/lib/haptics";
 import { space, useTheme } from "@/theme";

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, AtSign, CalendarClock, Lightbulb, QrCode } from "lucide-react-native";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, AtSign, CalendarClock, Lightbulb, QrCode } from "@/components/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { fiat, sumMoney } from "@/lib/format";
 import { useApp } from "@/store/app";

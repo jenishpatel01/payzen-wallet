@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Cable, Eye, HardDrive } from "lucide-react-native";
+import { Cable, Eye, HardDrive } from "@/components/icons";
 import { errorMessage } from "@/lib/api/client";
 import { wallets as walletsApi } from "@/lib/api/endpoints";
 import { useApp } from "@/store/app";

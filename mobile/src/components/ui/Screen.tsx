@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { router } from "expo-router";
-import { ChevronLeft, X } from "lucide-react-native";
+import { ChevronLeft, X } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HIT, space, useTheme } from "@/theme";
 import { useApp } from "@/store/app";

@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { Link2Off, QrCode } from "lucide-react-native";
+import { Link2Off, QrCode } from "@/components/icons";
 import { activeSessions, disconnect, pair, wcAvailable, type WcSession } from "@/lib/walletconnect/client";
 import { chainLabel, isPairingUri } from "@/lib/walletconnect/policy";
 import { forgetAppRecord } from "@/lib/walletconnect/records";

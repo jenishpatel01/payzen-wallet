@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { Star } from "lucide-react-native";
+import { Star } from "@/components/icons";
 import { fiat } from "@/lib/format";
 import { useApp } from "@/store/app";
 import { space, useTheme } from "@/theme";

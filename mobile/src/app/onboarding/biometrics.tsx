@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Redirect, router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fingerprint } from "lucide-react-native";
+import { Fingerprint } from "@/components/icons";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { registerPhoneWallet } from "@/lib/wallet/accounts";
 import { haptic } from "@/lib/haptics";

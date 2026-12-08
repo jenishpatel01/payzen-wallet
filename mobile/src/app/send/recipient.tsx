@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { Redirect, router } from "expo-router";
-import { BadgeCheck } from "lucide-react-native";
+import { BadgeCheck } from "@/components/icons";
 import { ApiError } from "@/lib/api/client";
 import { payments } from "@/lib/api/endpoints";
 import { shortAddress } from "@/lib/format";

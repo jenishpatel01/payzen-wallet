@@ -3,7 +3,7 @@ import { Share, StyleSheet, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { useMutation } from "@tanstack/react-query";
-import { Copy, Share2 } from "lucide-react-native";
+import { Copy, Share2 } from "@/components/icons";
 import { errorMessage, idempotencyKey } from "@/lib/api/client";
 import { payments } from "@/lib/api/endpoints";
 import { token } from "@/lib/format";

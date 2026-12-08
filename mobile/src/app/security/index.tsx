@@ -1,6 +1,6 @@
 import { StyleSheet, Switch, View } from "react-native";
 import { router } from "expo-router";
-import { AppWindow, CheckCircle2, CircleAlert, KeyRound, ShieldCheck, Smartphone, Stamp } from "lucide-react-native";
+import { AppWindow, CheckCircle2, CircleAlert, KeyRound, ShieldCheck, Smartphone, Stamp } from "@/components/icons";
 import { useApp } from "@/store/app";
 import { space, useTheme } from "@/theme";
 import { Button, Card, Divider, ErrorState, ListSkeleton, Row, Screen, Txt } from "@/components/ui";

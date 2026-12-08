@@ -1,7 +1,7 @@
 import { Linking, Share, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { Copy, ExternalLink } from "lucide-react-native";
+import { Copy, ExternalLink } from "@/components/icons";
 import { clockTime, dayLabel, shortAddress, token } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { useApp } from "@/store/app";

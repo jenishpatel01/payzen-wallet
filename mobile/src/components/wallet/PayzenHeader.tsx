@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { Bell, Check, ChevronDown, ScanLine, Settings2 } from "lucide-react-native";
+import { Bell, Check, ChevronDown, ScanLine, Settings2 } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { shortAddress } from "@/lib/format";
 import { useApp } from "@/store/app";

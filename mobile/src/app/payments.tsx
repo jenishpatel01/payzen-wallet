@@ -3,7 +3,7 @@ import { Alert, Platform, Share, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AtSign, CalendarClock, Link2, QrCode, Users } from "lucide-react-native";
+import { AtSign, CalendarClock, Link2, QrCode, Users } from "@/components/icons";
 import { errorMessage } from "@/lib/api/client";
 import { payments, users } from "@/lib/api/endpoints";
 import { shortAddress, timeAgo, token } from "@/lib/format";

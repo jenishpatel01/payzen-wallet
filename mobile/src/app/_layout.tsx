@@ -16,7 +16,7 @@ import { QueryClient, QueryClientProvider, focusManager, onlineManager } from "@
 import NetInfo from "@react-native-community/netinfo";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { Lock } from "lucide-react-native";
+import { Lock } from "@/components/icons";
 import { ThemeProvider, space, useTheme } from "@/theme";
 import { useApp } from "@/store/app";
 import { useSession } from "@/store/session";

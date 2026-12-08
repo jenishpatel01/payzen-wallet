@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "@/components/icons";
 import { HIT, radius, space, useTheme } from "@/theme";
 import { PressScale } from "./Pressable";
 import { Txt } from "./Text";

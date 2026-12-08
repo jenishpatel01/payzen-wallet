@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Switch, View } from "react-native";
 import { Redirect, router } from "expo-router";
-import { Fingerprint, RefreshCw } from "lucide-react-native";
+import { Fingerprint, RefreshCw } from "@/components/icons";
 import { ApiError, errorMessage, idempotencyKey } from "@/lib/api/client";
 import { chain, txs } from "@/lib/api/endpoints";
 import { fiat, mulDecimal, shortAddress, sumMoney, token } from "@/lib/format";

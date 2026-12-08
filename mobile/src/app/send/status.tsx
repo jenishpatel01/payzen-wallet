@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { CheckCircle2, Clock3, XCircle } from "lucide-react-native";
+import { CheckCircle2, Clock3, XCircle } from "@/components/icons";
 import Animated, { ZoomIn, useReducedMotion } from "react-native-reanimated";
 import { token } from "@/lib/format";
 import { haptic } from "@/lib/haptics";

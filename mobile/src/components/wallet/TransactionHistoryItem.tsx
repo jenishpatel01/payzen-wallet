@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, FileCode2, ShieldCheck } from "lucide-react-native";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, FileCode2, ShieldCheck } from "@/components/icons";
 import { clockTime, shortAddress } from "@/lib/format";
 import { space, useTheme } from "@/theme";
 import { PressScale } from "@/components/ui/Pressable";

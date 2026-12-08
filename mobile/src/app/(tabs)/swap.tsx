@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { ArrowDownUp, ChevronDown, Settings2 } from "lucide-react-native";
+import { ArrowDownUp, ChevronDown, Settings2 } from "@/components/icons";
 import { ApiError, idempotencyKey } from "@/lib/api/client";
 import { chain, swaps, txs } from "@/lib/api/endpoints";
 import type { SwapExecution, SwapQuoteDto } from "@/lib/api/types";

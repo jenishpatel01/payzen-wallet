@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { Eye, EyeOff } from "lucide-react-native";
+import { Eye, EyeOff } from "@/components/icons";
 import Animated, { FadeIn, FadeOut, useReducedMotion } from "react-native-reanimated";
 import { fiat, isNegative, pct } from "@/lib/format";
 import { haptic } from "@/lib/haptics";

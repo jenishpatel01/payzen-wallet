@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ActivityIndicator, SectionList, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { History, Network, Search } from "lucide-react-native";
+import { History, Network, Search } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dayLabel } from "@/lib/format";
 import { radius, space, useTheme } from "@/theme";
