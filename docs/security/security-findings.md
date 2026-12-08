@@ -169,9 +169,27 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
 - **Where:** `frontend/next.config.ts`
 - **What:** `script-src 'self' 'unsafe-inline'`. An HTML injection would execute; that matters more
   for a page that handles the wallet password.
-- **Remediation:** nonce-based CSP (requires dynamic rendering). Open; recorded in
-  [audit-readiness.md](audit-readiness.md).
-- **Status:** Open.
+- **Remediation:** nonce-based CSP (requires dynamic rendering).
+- **Status:** Fixed on `phase-5/web-hardening`: `frontend/src/proxy.ts` sends
+  `script-src 'self' 'nonce-…' 'strict-dynamic'` with a new nonce per request, in production builds.
+  Every page is now rendered per request instead of prerendered. Checked in a browser against the
+  production build: all scripts carry the nonce, the flows raise no violations, and an injected
+  event handler is blocked. `style-src` still allows inline styles.
+
+#### F-23 An approval scan that failed was shown as finding nothing
+
+- **Type:** Confirmed vulnerability (precondition: a provider that refuses the log query)
+- **Where:** `frontend/src/components/app/security/live-security.tsx`, `evm.adapter.ts`,
+  `exception.filter.ts`
+- **What:** the web screen ignored per-network errors and reported "No token approvals found" for
+  networks it never read. Two of the default testnet providers in `.env.example` refuse the query:
+  the API answered 500 for one and 413 "Malformed request body" for the other.
+- **Impact:** a user could believe a wallet had no open approvals when nothing had been checked.
+- **Found by:** the browser test, on `phase-5/web-hardening`.
+- **Status:** Fixed on `phase-5/web-hardening`: a refused log query is 503 `RPC_UNAVAILABLE`; only
+  body-parser errors are reported as a malformed body; the screen says "Scan incomplete" or "Scan
+  failed" and names the unchecked networks. The providers' limits remain, see
+  [blockchain-integrations.md](blockchain-integrations.md#provider-requirements-for-scanning).
 
 #### F-09 One RPC provider can lie about chain state
 

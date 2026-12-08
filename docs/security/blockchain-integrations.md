@@ -54,6 +54,22 @@ ERC-721's single-token `Approval` has the same event signature as ERC-20's but 4
 are dropped, not read as allowances (tested). A single-token NFT approval is cleared when the
 token moves; these are not listed.
 
+### Provider requirements for scanning
+
+A scan asks `eth_getLogs` for up to 10,000 blocks at a time, filtered by event and owner but not by
+contract address (the point is to find contracts the wallet doesn't know about). Public endpoints
+often refuse this. Observed on 2026-12-08 with the defaults in `backend/.env.example`:
+
+| Network | Default endpoint | Result |
+| --- | --- | --- |
+| Arbitrum Sepolia, Optimism Sepolia | public rollup endpoints | Served |
+| Ethereum Sepolia | publicnode | Refused: a contract address is required |
+| Base Sepolia | `sepolia.base.org` | Refused: 200-block limit |
+
+The other networks' defaults were not checked. A refused scan returns 503 `RPC_UNAVAILABLE` and the
+app lists the network as not checked (F-23). Configure a provider that allows the query before
+relying on the Approval Firewall on a network.
+
 ### Labels and indicators
 
 PAYZEN labels exactly one spender: Permit2 at its canonical address
