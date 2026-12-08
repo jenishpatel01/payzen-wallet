@@ -412,6 +412,23 @@ export class TransactionsService {
     return this.get(userId, tx.id);
   }
 
+  /**
+   * Applies a change to a transaction only if the row is still as it was read (same `updatedAt`),
+   * and records its events in the same database transaction. Returns false when something else
+   * (another instance's monitor, the submit path) changed it first: the caller then does nothing,
+   * so events, notifications and follow-up bookkeeping happen once. On success returns the row's
+   * new `updatedAt`, for a caller that changes it again.
+   */
+  async transition(tx: { id: string; updatedAt: Date }, data: Prisma.TransactionUpdateManyMutationInput, events: { type: string; data?: Prisma.InputJsonValue }[] = []): Promise<Date | null> {
+    const stamp = new Date(Math.max(Date.now(), tx.updatedAt.getTime() + 1));
+    return this.prisma.$transaction(async (db) => {
+      const { count } = await db.transaction.updateMany({ where: { id: tx.id, updatedAt: tx.updatedAt }, data: { ...data, updatedAt: stamp } });
+      if (!count) return null;
+      if (events.length) await db.transactionEvent.createMany({ data: events.map((e) => ({ transactionId: tx.id, type: e.type, data: e.data })) });
+      return stamp;
+    });
+  }
+
   /** Broadcasts a stored signed payload. RPC outages leave it SUBMITTED for the monitor to retry. */
   async broadcast(transactionId: string) {
     const tx = await this.prisma.transaction.findUniqueOrThrow({ where: { id: transactionId }, include: { network: true } });
@@ -419,26 +436,19 @@ export class TransactionsService {
     const adapter = this.chains.adapter(tx.network.family);
     try {
       const hash = await adapter.broadcast(toNetworkRef(tx.network), tx.signedPayload);
-      await this.prisma.transaction.update({
-        where: { id: tx.id },
-        data: { status: "PENDING", events: { create: { type: "BROADCAST_ACCEPTED", data: { hashMatches: hash.toLowerCase() === tx.hash.toLowerCase() } } } },
-      });
+      await this.transition(tx, { status: "PENDING" }, [{ type: "BROADCAST_ACCEPTED", data: { hashMatches: hash.toLowerCase() === tx.hash.toLowerCase() } }]);
     } catch (err) {
       if (err instanceof RpcUnavailableError) {
-        await this.prisma.transaction.update({ where: { id: tx.id }, data: { events: { create: { type: "BROADCAST_DEFERRED", data: { reason: "rpc_unavailable" } } } } });
+        await this.prisma.transactionEvent.create({ data: { transactionId: tx.id, type: "BROADCAST_DEFERRED", data: { reason: "rpc_unavailable" } } });
         return;
       }
       if (err instanceof BroadcastRejectedError) {
-        await this.prisma.transaction.update({
-          where: { id: tx.id },
-          data: {
-            status: "FAILED",
-            failureCode: err.reasonCode,
-            failureReason: rejectionText(err.reasonCode, tx.network.name),
-            events: { create: { type: "BROADCAST_REJECTED", data: { reason: err.reasonCode } } },
-          },
-        });
-        await this.notifications.notify(tx.userId, { kind: "TRANSACTION", title: "Transaction failed", body: rejectionText(err.reasonCode, tx.network.name), data: { transactionId: tx.id } });
+        const failed = await this.transition(
+          tx,
+          { status: "FAILED", failureCode: err.reasonCode, failureReason: rejectionText(err.reasonCode, tx.network.name) },
+          [{ type: "BROADCAST_REJECTED", data: { reason: err.reasonCode } }],
+        );
+        if (failed !== null) await this.notifications.notify(tx.userId, { kind: "TRANSACTION", title: "Transaction failed", body: rejectionText(err.reasonCode, tx.network.name), data: { transactionId: tx.id } });
         return;
       }
       throw err;

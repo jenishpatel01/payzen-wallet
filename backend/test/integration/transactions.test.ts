@@ -238,6 +238,19 @@ describe("submit + confirmation", () => {
     expect(ctx.evm[NET]!.txs.has(keccak256(signed))).toBe(true);
   });
 
+  it("applies a confirmation once when two monitors check the same transaction together", async () => {
+    // Two API instances (or a slow check overlapping the next claim) can hold the same row.
+    const { intentId, unsigned } = await prepared();
+    const tx = (await api(alice).post("/transactions/submit", { intentId, signedTransaction: await signUnsigned(signer, unsigned) })).body.data;
+    ctx.evm[NET]!.include(tx.hash);
+    ctx.evm[NET]!.mine(5);
+    await Promise.all([monitor.checkOne(tx.id), monitor.checkOne(tx.id), monitor.checkOne(tx.id)]);
+    const events = await ctx.prisma.transactionEvent.groupBy({ by: ["type"], where: { transactionId: tx.id }, _count: true });
+    expect(Object.fromEntries(events.map((e) => [e.type, e._count]))).toMatchObject({ INCLUDED: 1, CONFIRMED: 1 });
+    const confirmed = await ctx.prisma.notification.count({ where: { userId: alice.userId, title: "Transaction confirmed" } });
+    expect(confirmed).toBe(1);
+  });
+
   it("accepts wallet-broadcast hashes only when the chain transaction matches the intent", async () => {
     const { intentId, unsigned } = await prepared();
     const signed = await signUnsigned(signer, unsigned);
