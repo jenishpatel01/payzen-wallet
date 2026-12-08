@@ -41,7 +41,7 @@ Status legend: ✅ done · 🟡 partial · ❌ not done. **PAYZEN is not ready t
 | Security | Frontend CSP | 🟡 production CSP (no third-party scripts, `connect-src 'self'`); `script-src` still needs `'unsafe-inline'` for static pages |
 | Security | Shared rate limiting across instances (Redis) | 🟡 implemented and tested (two instances, live outage fallback); needs `REDIS_URL` in each multi-instance environment |
 | Security | Secret scanning | 🟡 gitleaks full-history scan in CI (history clean locally); GitHub push protection unavailable on the current plan |
-| Security | Dependency audit | 🟡 backend: one accepted CLI-only advisory; web: 0; mobile: 2 high / 20 moderate to review with the next Expo SDK ([security.md](security.md#known-findings)); CI audits and reviews new dependencies |
+| Security | Dependency audit | 🟢 0 known advisories in all three lockfiles (2026-12-08); CI runs npm audit and OSV-Scanner, weekly too ([security-testing.md](security/security-testing.md#security-ci)) |
 | Ops | Health/readiness, graceful shutdown, structured logs | ✅ readiness also gates on applied migrations and drains on shutdown; shutdown order fixed (Phase 4) |
 | Ops | Error monitoring, metrics, alerting | 🟡 metrics, 19 tested alert rules, Grafana dashboard, Alertmanager routing example, optional Sentry with scrubbing, log shipping config; all verified locally. No monitoring, log or Sentry account connected ([monitoring.md](monitoring.md)) |
 | Ops | Background-job supervision | ✅ no job can crash the process; failures counted and surfaced (Phase 4) |
