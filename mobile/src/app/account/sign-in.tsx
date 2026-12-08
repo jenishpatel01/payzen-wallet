@@ -24,6 +24,7 @@ export default function SignIn() {
     try {
       const r = await auth.login({ email: email.trim(), password });
       if (r.status === "OTP_REQUIRED") return router.push({ pathname: "/account/verify", params: { email: email.trim(), challenge: r.challengeId, next: next ?? "" } });
+      if (r.status === "MFA_REQUIRED") return router.push({ pathname: "/account/verify", params: { mode: "mfa", challenge: r.challengeId, next: next ?? "" } });
       await auth.session();
       setSignedIn(r.user.email);
       if (next) return router.replace(next as never);

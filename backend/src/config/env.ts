@@ -77,6 +77,19 @@ const EnvSchema = z
     COOKIE_SECURE: bool(true),
     /** Require an emailed code when signing in from an unrecognised device */
     LOGIN_OTP_NEW_DEVICE: bool(true),
+    /**
+     * Encrypts authenticator-app (TOTP) secrets at rest and keys backup-code hashes. 32 random bytes,
+     * base64url. Unset = two-factor enrollment is unavailable (accounts that already use it can't
+     * sign in until it is restored, so never remove it once set).
+     */
+    MFA_ENCRYPTION_KEY: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43}$/, "must be 32 random bytes, base64url (43 characters)")
+      .optional(),
+    /** How long a sign-in or reauthentication counts as recent for sensitive actions. */
+    REAUTH_WINDOW_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
+    /** Most live sessions one account may hold; signing in beyond it signs out the least recently used. */
+    MAX_SESSIONS_PER_USER: z.coerce.number().int().min(1).max(200).default(20),
 
     /** Mainnet broadcasting is blocked unless explicitly enabled (after audit). */
     ALLOW_MAINNET: bool(false),
@@ -134,6 +147,8 @@ const EnvSchema = z
         ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER"], message: "'log' is development-only; configure a real provider" });
       if (env.CORS_ORIGINS.length === 0) ctx.addIssue({ code: "custom", path: ["CORS_ORIGINS"], message: "required in production" });
     }
+    if (env.MFA_ENCRYPTION_KEY && env.MFA_ENCRYPTION_KEY === env.SESSION_SECRET)
+      ctx.addIssue({ code: "custom", path: ["MFA_ENCRYPTION_KEY"], message: "must differ from SESSION_SECRET" });
     if (env.EMAIL_PROVIDER !== "log" && !env.EMAIL_PROVIDER_KEY)
       ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER_KEY"], message: "required for the selected EMAIL_PROVIDER" });
     if (env.MARKET_DATA_PROVIDER === "coingecko" && !env.MARKET_DATA_API_KEY)

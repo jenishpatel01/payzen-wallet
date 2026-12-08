@@ -60,6 +60,7 @@ export function LoginScreen() {
       try {
         const r = await authApi.login({ email, password });
         if (r.status === "AUTHENTICATED") return router.push(next);
+        if (r.status === "MFA_REQUIRED") return router.push(`/verify-otp?mode=mfa&next=${encodeURIComponent(next)}&challenge=${r.challengeId}`);
         return router.push(`/verify-otp?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}&challenge=${r.challengeId}`);
       } catch (err) {
         setLoading(false);
@@ -135,6 +136,7 @@ export function SignupScreen() {
     const next: Record<string, string> = {};
     if (!name.trim()) next.name = "Tell us your name.";
     if (!EMAIL.test(email)) next.email = "Enter a valid email address.";
+    // nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_password -- a validation message, not a password
     if (password.length < 10 || s < 3) next.password = "Use 10+ characters with upper and lower case, a number and a symbol.";
     if (!agree) next.agree = "Please accept the terms to continue.";
     setErrors(next);
@@ -321,8 +323,11 @@ export function OtpScreen() {
   const params = useSearchParams();
   const next = params.get("next") ?? "/dashboard";
   const email = params.get("email") ?? "you";
-  /** Backend mode: "email" = sign-up verification; otherwise a new-device sign-in challenge. */
+  /** Backend mode: "email" = sign-up verification; "mfa" = authenticator step of a sign-in; otherwise a new-device sign-in challenge. */
   const mode = params.get("mode");
+  const mfa = BACKEND_ENABLED && mode === "mfa";
+  const [backup, setBackup] = useState("");
+  const [useBackup, setUseBackup] = useState(false);
   const challenge = params.get("challenge");
   const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
   const [error, setError] = useState<string | null>(null);
@@ -342,6 +347,7 @@ export function OtpScreen() {
     if (BACKEND_ENABLED) {
       try {
         if (mode === "email") await authApi.verifyEmail({ email, code });
+        else if (challenge && mfa) await authApi.verifyLoginMfa({ challengeId: challenge, code });
         else if (challenge) await authApi.verifyLogin({ challengeId: challenge, code });
         else return fail("This sign-in has expired. Go back and sign in again.");
       } catch (err) {
@@ -384,38 +390,59 @@ export function OtpScreen() {
 
   return (
     <div>
-      <AuthHeading eyebrow="Two-step verification" title="Enter your code" sub={<>We sent a 6-digit code to <strong className="font-medium text-ink">{email}</strong>.</>} />
-      <fieldset>
-        <legend className="sr-only">One-time code</legend>
-        <div className="flex justify-between gap-2" onPaste={(e) => { e.preventDefault(); setAt(0, e.clipboardData.getData("text")); }}>
-          {digits.map((d, i) => (
-            <input
-              key={i}
-              ref={(el) => {
-                refs.current[i] = el;
-              }}
-              value={d}
-              inputMode="numeric"
-              autoComplete={i === 0 ? "one-time-code" : "off"}
-              maxLength={6}
-              aria-label={`Digit ${i + 1}`}
-              aria-invalid={!!error}
-              disabled={state !== "idle"}
-              onChange={(e) => setAt(i, e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Backspace" && !digits[i] && i > 0) refs.current[i - 1]?.focus();
-              }}
-              className={cn(
-                "h-14 w-full min-w-0 rounded-2xl bg-card text-center text-[24px] font-medium ring-1 outline-none transition-shadow focus:ring-2 focus:ring-emerald/60",
-                error ? "ring-danger/60" : "ring-ink/10",
-                state === "ok" && "ring-emerald",
-              )}
-            />
-          ))}
-        </div>
-      </fieldset>
+      <AuthHeading
+        eyebrow="Two-step verification"
+        title="Enter your code"
+        sub={mfa ? (useBackup ? "Enter one of the backup codes you saved when you turned on two-step verification. Each works once." : "Open your authenticator app and enter the 6-digit code for PAYZEN.") : <>We sent a 6-digit code to <strong className="font-medium text-ink">{email}</strong>.</>}
+      />
+      {mfa && useBackup ? (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (backup.trim()) void verify(backup.trim());
+          }}
+        >
+          <Field label="Backup code" htmlFor="backup-code" error={error ?? undefined}>
+            <Input id="backup-code" value={backup} onChange={(e) => setBackup(e.target.value)} placeholder="XXXXX-XXXXX" autoComplete="one-time-code" disabled={state !== "idle"} autoFocus />
+          </Field>
+          <Button type="submit" block loading={state === "checking"} disabled={!backup.trim()}>
+            Continue
+          </Button>
+        </form>
+      ) : (
+        <fieldset>
+          <legend className="sr-only">One-time code</legend>
+          <div className="flex justify-between gap-2" onPaste={(e) => { e.preventDefault(); setAt(0, e.clipboardData.getData("text")); }}>
+            {digits.map((d, i) => (
+              <input
+                key={i}
+                ref={(el) => {
+                  refs.current[i] = el;
+                }}
+                value={d}
+                inputMode="numeric"
+                autoComplete={i === 0 ? "one-time-code" : "off"}
+                maxLength={6}
+                aria-label={`Digit ${i + 1}`}
+                aria-invalid={!!error}
+                disabled={state !== "idle"}
+                onChange={(e) => setAt(i, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Backspace" && !digits[i] && i > 0) refs.current[i - 1]?.focus();
+                }}
+                className={cn(
+                  "h-14 w-full min-w-0 rounded-2xl bg-card text-center text-[24px] font-medium ring-1 outline-none transition-shadow focus:ring-2 focus:ring-emerald/60",
+                  error ? "ring-danger/60" : "ring-ink/10",
+                  state === "ok" && "ring-emerald",
+                )}
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
       <div className="mt-3 min-h-5 text-[13px]" aria-live="polite">
-        {error && <p className="text-danger">{error}</p>}
+        {error && !(mfa && useBackup) && <p className="text-danger">{error}</p>}
         {state === "checking" && <p className="text-ink-muted">Verifying…</p>}
         {state === "ok" && (
           <p className="flex items-center gap-1.5 text-emerald-deep">
@@ -423,20 +450,34 @@ export function OtpScreen() {
           </p>
         )}
       </div>
-      <Button
-        variant="ghost"
-        block
-        className="mt-4"
-        disabled={left > 0}
-        onClick={() => {
-          if (BACKEND_ENABLED && mode === "email") void authApi.resendVerification(email).catch(() => undefined);
-          // A new sign-in code needs the password again, so send the user back to sign in.
-          else if (BACKEND_ENABLED) return router.push("/login");
-          restart();
-        }}
-      >
-        {left > 0 ? `Resend code in ${left}s` : "Resend code"}
-      </Button>
+      {mfa ? (
+        <Button
+          variant="ghost"
+          block
+          className="mt-4"
+          onClick={() => {
+            setUseBackup((v) => !v);
+            setError(null);
+          }}
+        >
+          {useBackup ? "Use your authenticator app" : "Use a backup code instead"}
+        </Button>
+      ) : (
+        <Button
+          variant="ghost"
+          block
+          className="mt-4"
+          disabled={left > 0}
+          onClick={() => {
+            if (BACKEND_ENABLED && mode === "email") void authApi.resendVerification(email).catch(() => undefined);
+            // A new sign-in code needs the password again, so send the user back to sign in.
+            else if (BACKEND_ENABLED) return router.push("/login");
+            restart();
+          }}
+        >
+          {left > 0 ? `Resend code in ${left}s` : "Resend code"}
+        </Button>
+      )}
       {!BACKEND_ENABLED && <p className="mt-2 text-center text-[12px] text-ink-muted">Demo: any 6 digits work except 000000, which shows the error state.</p>}
     </div>
   );
@@ -446,6 +487,9 @@ export function ResetPasswordScreen() {
   const router = useRouter();
   const token = useSearchParams().get("token") ?? "";
   const [password, setPassword] = useState("");
+  /** Asked for only when the account uses two-step verification (the server answers MFA_REQUIRED). */
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
@@ -479,10 +523,14 @@ export function ResetPasswordScreen() {
             return setDone(true);
           }
           try {
-            await authApi.resetPassword({ token, password });
+            await authApi.resetPassword({ token, password, ...(needsCode && code.trim() ? { code: code.trim() } : {}) });
             setDone(true);
           } catch (err) {
             setLoading(false);
+            if (err instanceof ApiError && err.code === "MFA_REQUIRED") {
+              setNeedsCode(true);
+              return setError(null);
+            }
             setError(errorMessage(err));
           }
         }}
@@ -492,7 +540,12 @@ export function ResetPasswordScreen() {
         <Field label="New password" htmlFor="password" error={error ?? undefined}>
           <PasswordInput id="password" value={password} onChange={setPassword} autoComplete="new-password" invalid={!!error} />
         </Field>
-        <Button type="submit" block loading={loading}>
+        {needsCode && (
+          <Field label="Authenticator or backup code" htmlFor="reset-code" hint="Your account uses two-step verification, so resetting the password needs a code too.">
+            <Input id="reset-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" />
+          </Field>
+        )}
+        <Button type="submit" block loading={loading} disabled={needsCode && !code.trim()}>
           Update password
         </Button>
       </form>

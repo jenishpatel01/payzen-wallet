@@ -248,8 +248,8 @@ export function Pill({ className, tone = "neutral", children }: { className?: st
   );
 }
 
-export function RiskBadge({ risk, className }: { risk: RiskLevel; className?: string }) {
-  const map = { low: ["emerald", "Low risk"], medium: ["warning", "Review"], high: ["danger", "High risk"] } as const;
+export function RiskBadge({ risk, className }: { risk: RiskLevel | "critical"; className?: string }) {
+  const map = { low: ["emerald", "Low risk"], medium: ["warning", "Review"], high: ["danger", "High risk"], critical: ["danger", "Critical risk"] } as const;
   return (
     <Pill tone={map[risk][0]} className={className}>
       <span className={cn("size-1.5 rounded-full", risk === "low" ? "bg-emerald" : risk === "medium" ? "bg-warning" : "bg-danger")} />

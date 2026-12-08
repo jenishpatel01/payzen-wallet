@@ -15,6 +15,14 @@ export const ErrorCode = {
   ACCOUNT_SUSPENDED: "ACCOUNT_SUSPENDED",
   EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
   INVALID_CODE: "INVALID_CODE",
+  /** The account uses two-step verification and the request didn't include a valid second factor */
+  MFA_REQUIRED: "MFA_REQUIRED",
+  /** Too many wrong second-factor codes; try again later */
+  MFA_LOCKED: "MFA_LOCKED",
+  /** Two-step verification isn't configured on this server (MFA_ENCRYPTION_KEY unset) */
+  MFA_UNAVAILABLE: "MFA_UNAVAILABLE",
+  /** Sensitive action: confirm your password (and second factor) first via POST /auth/reauthenticate */
+  REAUTHENTICATION_REQUIRED: "REAUTHENTICATION_REQUIRED",
   WEAK_PASSWORD: "WEAK_PASSWORD",
   IDEMPOTENCY_KEY_REUSED: "IDEMPOTENCY_KEY_REUSED",
   IDEMPOTENCY_IN_PROGRESS: "IDEMPOTENCY_IN_PROGRESS",

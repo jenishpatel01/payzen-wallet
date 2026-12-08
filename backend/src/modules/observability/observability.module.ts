@@ -145,6 +145,16 @@ export class DomainMetrics implements OnModuleInit {
       },
     });
     new Gauge({
+      name: "payzen_rpc_disagreements",
+      help: "Quorum reads (receipts, block hashes) where RPC endpoints returned different answers, since process start (use increase())",
+      labelNames: ["network"] as const,
+      registers,
+      collect() {
+        this.reset();
+        for (const r of reports()) this.set({ network: r.networkId }, r.disagreements);
+      },
+    });
+    new Gauge({
       name: "payzen_rpc_quorum_capable",
       help: "1 when a network has 2+ usable RPC providers, so confirmations can be cross-checked",
       labelNames: ["network"] as const,

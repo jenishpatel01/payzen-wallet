@@ -10,10 +10,12 @@ Authentication proves who is using the PAYZEN **account**. It is completely sepa
 | Verify email | Code (30 min, 5 attempts) → account ACTIVE, the device becomes trusted, a session starts. |
 | Login | Unknown email and wrong password take the same time (a dummy Argon2 verify) and return the same `INVALID_CREDENTIALS` message. Account-state errors (`EMAIL_NOT_VERIFIED`, `ACCOUNT_SUSPENDED`) appear only after a correct password. |
 | New-device check | If the device cookie is unknown or untrusted, login returns `OTP_REQUIRED` + `challengeId` and emails a code (10 min). The code is bound to the device that started the login; a different browser can't use it. Success trusts the device and creates a "New sign-in" security notification. |
+| Two-step verification (Phase 5) | Optional authenticator app (TOTP) with 10 single-use backup codes. When on, login returns `MFA_REQUIRED` + `challengeId` on **every** sign-in (instead of the emailed new-device code) and `POST /auth/login/mfa` completes it. Details: [security/authentication.md](security/authentication.md). |
+| Reauthentication (Phase 5) | `POST /auth/reauthenticate {password, code?}` refreshes "recent sign-in" for `REAUTH_WINDOW_MINUTES` (default 10). Trusting a device, signing out other sessions and every two-step verification change answer `403 REAUTHENTICATION_REQUIRED` without it. |
 | Lockout | 5 wrong passwords → sign-in paused 15 min (still the generic error, even with the right password), security event `ACCOUNT_LOCKED`, in-app + email notice. Per-IP throttles apply on top. |
 | Logout | Revokes the session row (cookie replay stops working); `everywhere: true` revokes all. |
-| Refresh | Rotates the token, keeps the original absolute expiry (rotation can't extend a session indefinitely). |
-| Forgot / reset | Always 202. Reset link token (256-bit, 30 min, single use) → new password, all sessions revoked, notification. Resetting never affects wallets. |
+| Refresh | Rotates the token, keeps the original absolute expiry (rotation can't extend a session indefinitely). A rotated-out token used again after 30 s signs out every session of that sign-in and raises a HIGH `SESSION_TOKEN_REUSED` event ([security/session-management.md](security/session-management.md)). |
+| Forgot / reset | Always 202. Reset link token (256-bit, 30 min, single use) → new password, all sessions revoked, notification. With two-step verification on, the reset also needs an authenticator or backup code (`MFA_REQUIRED` otherwise; the link stays valid). At most 6 reset and 6 verification emails per account per hour, whichever IP asks (same 202 beyond that). Resetting never affects wallets. |
 | Change password | Needs the current password; other sessions are revoked. |
 | Deactivate | Password + explicit confirm → status DEACTIVATED, sessions revoked, username released. |
 
@@ -55,8 +57,8 @@ Argon2id, m = 64 MiB, t = 3, p = 1 (parameters live in the PHC string; `needsReh
 
 | Option | Recommendation |
 | --- | --- |
-| **Passkeys (WebAuthn)** | Recommended next step: phishing-resistant, and it fits the "Continue with a passkey" button already in the UI. Use `@simplewebauthn/server`; add `webauthn_credentials(user_id, credential_id, public_key, counter, transports)`. Until then the button shows "not available yet" in backend mode. |
-| **TOTP 2FA** | Worth adding as an opt-in second factor for users without passkeys (`otplib`, encrypted secret at rest, recovery codes). The emailed new-device code covers the main risk today. |
+| **Passkeys (WebAuthn)** | Recommended next step: phishing-resistant, and it fits the "Continue with a passkey" button already in the UI. Not built in Phase 5: see [security/authentication.md](security/authentication.md#passkeys-not-implemented). Until then the button shows "not available yet" in backend mode. |
+| **TOTP 2FA** | **Implemented in Phase 5** ([security/authentication.md](security/authentication.md)). |
 | **Social login** | Not recommended for a wallet app at this stage: it adds account-recovery and account-linking attack surface for little benefit. |
 | **SMS OTP** | Not recommended (SIM-swap risk). |
 

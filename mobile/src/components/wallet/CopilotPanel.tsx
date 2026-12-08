@@ -5,17 +5,25 @@ import { Pill } from "@/components/ui/Surface";
 import { Txt } from "@/components/ui/Text";
 import type { CopilotAnalysis, RiskIndicator } from "@/lib/api/types";
 
-const SEV_TONE = { info: "info", low: "neutral", medium: "warning", high: "negative" } as const;
+const SEV_TONE = { info: "info", low: "neutral", medium: "warning", high: "negative", critical: "negative" } as const;
 
 function IndicatorRow({ i }: { i: RiskIndicator }) {
   const { c } = useTheme();
-  const color = i.severity === "high" ? c.negative : i.severity === "medium" ? c.warning : c.textSecondary;
+  const color = i.severity === "high" || i.severity === "critical" ? c.negative : i.severity === "medium" ? c.warning : c.textSecondary;
   return (
     <View style={styles.ind}>
       <View style={[styles.bar, { backgroundColor: color }]} />
-      <Txt v="small" c="textSecondary" style={{ flex: 1 }}>
-        {i.message}
-      </Txt>
+      <View style={{ flex: 1 }}>
+        <Txt v="small" c={i.severity === "critical" ? "negative" : "textSecondary"}>
+          {i.severity === "critical" ? "Critical: " : ""}
+          {i.message}
+        </Txt>
+        {i.recommendation ? (
+          <Txt v="micro" c="textSecondary">
+            {i.recommendation}
+          </Txt>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -42,7 +50,10 @@ export function CopilotPanel({ a }: { a: CopilotAnalysis }) {
           Transaction Copilot
         </Txt>
         <View style={{ flex: 1 }} />
-        <Pill label={`${a.riskLevel === "high" ? "High" : a.riskLevel === "medium" ? "Review" : "Low"} risk signals`} tone={a.riskLevel === "high" ? "negative" : a.riskLevel === "medium" ? "warning" : "accent"} />
+        <Pill
+          label={`${a.riskSeverity === "critical" ? "Critical" : a.riskLevel === "high" ? "High" : a.riskLevel === "medium" ? "Review" : "Low"} risk signals`}
+          tone={a.riskLevel === "high" ? "negative" : a.riskLevel === "medium" ? "warning" : "accent"}
+        />
       </View>
       <Txt v="body">{a.transactionSummary}</Txt>
 
@@ -63,8 +74,8 @@ export function CopilotPanel({ a }: { a: CopilotAnalysis }) {
             · Permission: {p.kind.replace("_", " ")} for {p.spender.slice(0, 8)}… ({p.amount ?? "all"})
           </Txt>
         ))}
-        {verified.map((i) => (
-          <IndicatorRow key={i.code} i={i} />
+        {verified.map((i, n) => (
+          <IndicatorRow key={`${i.rule ?? i.code}-${n}`} i={i} />
         ))}
       </View>
 
@@ -76,8 +87,8 @@ export function CopilotPanel({ a }: { a: CopilotAnalysis }) {
               PATTERNS WORTH CHECKING (HEURISTIC)
             </Txt>
           </View>
-          {heuristic.map((i) => (
-            <IndicatorRow key={i.code} i={i} />
+          {heuristic.map((i, n) => (
+            <IndicatorRow key={`${i.rule ?? i.code}-${n}`} i={i} />
           ))}
         </View>
       ) : null}

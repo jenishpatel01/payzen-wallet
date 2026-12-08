@@ -107,6 +107,10 @@ docker compose -f docker-compose.yml -f ops/monitoring/docker-compose.monitoring
 | PayzenBackupStale | no successful backup for 26 h | page |
 | PayzenBackupNeverReported | no backup result in the Pushgateway for 26 h | ticket |
 
+Security alerts (failed sign-in and lockout surges, session-token reuse, two-factor disabled in bulk,
+CSRF refusals, signed-transaction mismatches, RPC provider disagreement, wrong-chain endpoints) are
+listed with their runbooks in [security/incident-response.md](security/incident-response.md).
+
 Not covered by metrics, set up separately:
 
 - **Uptime from outside** (DNS, TLS, the platform's edge): an external monitor (UptimeRobot,

@@ -540,7 +540,7 @@ export class TronAdapter implements ChainAdapter {
 
   /** Passive per-network provider statistics of the pools created so far (no RPC calls). */
   poolStats(): PoolReport[] {
-    return [...this.pools].map(([networkId, pool]) => ({ networkId, providers: pool.stats(), quorumCapable: pool.size >= 2 }));
+    return [...this.pools].map(([networkId, pool]) => ({ networkId, providers: pool.stats(), quorumCapable: pool.size >= 2, disagreements: pool.disagreements }));
   }
 
   private providerReport(network: NetworkRef) {

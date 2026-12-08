@@ -78,6 +78,28 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  /** Security events by type and severity. Both labels are fixed enums; no user, IP or device. */
+  readonly securityEvents = new Counter({
+    name: "payzen_security_events_total",
+    help: "Security events recorded for users' security history, by type and severity",
+    labelNames: ["type", "severity"] as const,
+    registers: [this.registry],
+  });
+
+  readonly securityEventWriteFailures = new Counter({
+    name: "payzen_security_event_write_failures_total",
+    help: "Security events that could not be stored (the user's security history has a gap)",
+    registers: [this.registry],
+  });
+
+  /** Requests refused for a security reason. Covers attempts that create no stored event (e.g. unknown email). */
+  readonly securityRejections = new Counter({
+    name: "payzen_security_rejections_total",
+    help: "Requests refused for authentication, CSRF, rate-limit or verification reasons, by error code",
+    labelNames: ["code"] as const,
+    registers: [this.registry],
+  });
+
   constructor(@Inject(ENV) env: Env) {
     this.enabled = !!env.METRICS_TOKEN;
     this.registry.setDefaultLabels({ env: env.APP_ENV });

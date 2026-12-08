@@ -24,6 +24,7 @@ when one happens. Variable-by-variable details and rotation steps: [environment.
 | `DATABASE_URL` | API | platform secret store | app role (DML only) |
 | `DIRECT_DATABASE_URL` | migrations | GitHub env `staging`/`production` (or platform job) | migration role |
 | `SESSION_SECRET` | API | platform | 32+ random bytes, unique per environment |
+| `MFA_ENCRYPTION_KEY` | API | platform | 32 random bytes; encrypts TOTP secrets, keys backup-code hashes; separate from `SESSION_SECRET` |
 | `METRICS_TOKEN` | API, scraper, deploy verification | platform, GitHub env, monitoring agent (file) | 32+ chars |
 | `REDIS_URL` | API | platform | `rediss://` with password; rate-limit counters only |
 | `SENTRY_DSN` | API | platform | write-only ingest key; still kept out of git |

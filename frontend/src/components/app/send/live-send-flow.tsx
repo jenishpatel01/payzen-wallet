@@ -18,6 +18,7 @@ import { useWallet } from "@/lib/store/wallet";
 import { usePrefs } from "@/lib/store/prefs";
 import { shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { transferIntent, type SigningIntent } from "@/lib/wallet/intent";
 
 type Step = "details" | "review" | "tracking";
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -90,6 +91,24 @@ export function LiveSendFlow() {
   };
 
   const needsTyped = safeMode && !!prepared && (prepared.analysis.riskLevel === "high" || (prepared.review.recipient.kind === "address" && !prepared.analysis.destination.knownContact && !prepared.analysis.destination.previouslyPaid));
+
+  // What this screen signs against: the user's own input, checked again inside the signer.
+  let sendIntent: SigningIntent | null = null;
+  let intentErr: unknown = null;
+  if (prepared && account) {
+    try {
+      const networkId = requestId ? prepared.review.network.id : (net?.id ?? "");
+      sendIntent = transferIntent({
+        from: account.address,
+        networkId,
+        typed: requestId ? null : { to, amount },
+        asset: assets.find((a) => a.id === prepared.review.asset.id && a.networkId === networkId) ?? null,
+        review: prepared.review,
+      });
+    } catch (e) {
+      intentErr = e;
+    }
+  }
 
   if (!wallet || !account)
     return (
@@ -288,20 +307,24 @@ export function LiveSendFlow() {
               </Field>
             )}
 
-            <SignAndSubmit
-              walletId={wallet.id}
-              from={prepared.review.from}
-              intentId={prepared.intentId}
-              unsigned={prepared.unsignedTransaction}
-              expiresAt={prepared.expiresAt}
-              label="Sign and send"
-              disabled={(needsTyped && typed !== "SEND") || preparing}
-              onSubmitted={(tx) => {
-                setSubmitted(tx);
-                setStep("tracking");
-                void useLive.getState().sync(["transactions", "notifications"]);
-              }}
-            />
+            {!sendIntent ? (
+              <ErrorNote err={intentErr} />
+            ) : (
+              <SignAndSubmit
+                walletId={wallet.id}
+                intent={sendIntent}
+                intentId={prepared.intentId}
+                unsigned={prepared.unsignedTransaction}
+                expiresAt={prepared.expiresAt}
+                label="Sign and send"
+                disabled={(needsTyped && typed !== "SEND") || preparing}
+                onSubmitted={(tx) => {
+                  setSubmitted(tx);
+                  setStep("tracking");
+                  void useLive.getState().sync(["transactions", "notifications"]);
+                }}
+              />
+            )}
             <Button variant="soft" leading={<ArrowLeft />} onClick={() => setStep("details")}>
               Edit details
             </Button>

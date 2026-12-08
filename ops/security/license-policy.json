@@ -1,0 +1,33 @@
+{
+  "$comment": "Dependency license policy, checked by ops/security/check-licenses.mjs against the three lockfiles. Engineering policy, not legal advice. Adding a license or an exception needs a reason; see docs/security/audit-readiness.md.",
+  "allowed": [
+    "MIT", "MIT-0", "ISC", "0BSD", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "BlueOak-1.0.0",
+    "Unlicense", "CC0-1.0", "Python-2.0", "PSF-2.0", "CC-BY-4.0", "OFL-1.1", "MPL-2.0"
+  ],
+  "exceptions": [
+    {
+      "package": "busboy",
+      "reason": "MIT: the lockfile has no license field because the package uses the legacy \"licenses\" array (checked in its package.json)."
+    },
+    {
+      "package": "streamsearch",
+      "reason": "MIT: the lockfile has no license field because the package uses the legacy \"licenses\" array (checked in its package.json)."
+    },
+    {
+      "package": "elkjs",
+      "reason": "EPL-2.0 (weak copyleft). Dev only, through the Prisma CLI's Studio (prisma > @prisma/studio-core); not in the API runtime and not modified."
+    },
+    {
+      "packagePrefix": "@img/sharp-",
+      "reason": "LGPL-3.0-or-later libvips binaries used by sharp (Next.js image optimization), dynamically loaded and unmodified. Optional platform packages; their licence notices must ship with the web image."
+    },
+    {
+      "packagePrefix": "@walletconnect/",
+      "reason": "WalletConnect Community License (source-available, not open source): a paid commercial license above 500 MAU or 2.5M RPC calls a month. Open finding F-21; needs an owner decision before public launch."
+    },
+    {
+      "package": "@reown/walletkit",
+      "reason": "WalletConnect Community License, as for @walletconnect/*. Finding F-21."
+    }
+  ]
+}

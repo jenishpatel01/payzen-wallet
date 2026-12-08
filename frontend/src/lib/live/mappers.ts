@@ -161,6 +161,9 @@ export function mapApproval(a: ApprovalDto, networkKeyById: Map<string, string>)
     risk: riskOf(a),
     verified: !!a.spender.label,
     reason: a.riskIndicators.map((r) => r.message).join(" ") || undefined,
+    tokenAddress: a.token.address,
+    kind: a.kind ?? "erc20",
+    liveNetworkId: a.networkId,
   };
 }
 
@@ -175,13 +178,24 @@ export function mapApp(a: ConnectedAppDto): ConnectedApp {
 }
 
 const EVENT_TITLE: Record<string, string> = {
-  NEW_DEVICE_LOGIN: "Sign-in from a new device",
+  LOGIN_NEW_DEVICE: "Sign-in from a new device",
+  LOGIN_NEW_NETWORK: "Sign-in from a network you haven't used recently",
   LOGIN_FAILED: "Failed sign-in attempts",
   ACCOUNT_LOCKED: "Account temporarily locked",
   PASSWORD_CHANGED: "Password changed",
   PASSWORD_RESET: "Password reset",
   HIGH_RISK_TRANSACTION_SUBMITTED: "A submitted transaction didn't match its review",
   APPROVAL_REVOKE_PREPARED: "Approval revoke prepared",
+  SESSION_TOKEN_REUSED: "An old session token was reused, so that session was signed out",
+  SESSION_LIMIT_REACHED: "Oldest session signed out (session limit)",
+  MFA_ENABLED: "Two-step verification turned on",
+  MFA_DISABLED: "Two-step verification turned off",
+  MFA_FAILED: "Wrong two-step verification code",
+  MFA_LOCKED: "Two-step verification paused after wrong codes",
+  MFA_BACKUP_CODE_USED: "Backup code used",
+  MFA_BACKUP_CODES_REGENERATED: "Backup codes replaced",
+  REAUTHENTICATION_FAILED: "Wrong password when confirming a change",
+  CHALLENGE_LIMIT_REACHED: "Too many emailed codes requested",
 };
 
 export function mapSecurityEvent(e: SecurityEventDto): SecurityAlert {

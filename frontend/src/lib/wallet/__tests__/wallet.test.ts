@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseTransaction, recoverTransactionAddress, type Hex } from "viem";
 import { checkVaultPassword, decryptPhrase, encryptPhrase, VaultError } from "../vault-crypto";
 import { createPhrase, evmAddressForPhrase, isValidPhrase, normalisePhrase, signEvmWithPhrase, type UnsignedEvmTx } from "../keys";
+import { IntentMismatchError, type SigningIntent } from "../intent";
 
 // Standard BIP-39 test vector; never holds funds.
 const VECTOR = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -71,9 +72,12 @@ describe("EVM signing of backend-prepared transactions", () => {
     maxPriorityFeePerGas: "1000000000",
     ...over,
   });
+  const OTHER = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
+  // What the user asked for: 0.001 Sepolia ETH to OTHER.
+  const intent = (over: Partial<SigningIntent> = {}) => ({ kind: "transfer", networkId: "ethereum-sepolia", from: VECTOR_ADDRESS, to: OTHER, amountBase: BigInt("1000000000000000"), token: null, ...over }) as SigningIntent;
 
   it("signs exactly the prepared fields (what the backend verifies)", async () => {
-    const signed = await signEvmWithPhrase(VECTOR, unsigned(), VECTOR_ADDRESS);
+    const signed = await signEvmWithPhrase(VECTOR, unsigned(), VECTOR_ADDRESS, intent());
     const tx = parseTransaction(signed as Hex);
     expect(await recoverTransactionAddress({ serializedTransaction: signed as never })).toBe(VECTOR_ADDRESS);
     expect(tx).toMatchObject({ chainId: 11155111, nonce: 7, value: BigInt(1000000000000000), gas: BigInt(21000), maxFeePerGas: BigInt(3000000000), type: "eip1559" });
@@ -81,12 +85,20 @@ describe("EVM signing of backend-prepared transactions", () => {
   });
 
   it("signs legacy-priced networks", async () => {
-    const signed = await signEvmWithPhrase(VECTOR, unsigned({ type: "legacy", gasPrice: "5000000000", maxFeePerGas: undefined, maxPriorityFeePerGas: undefined, chainId: 97 }), VECTOR_ADDRESS);
+    const signed = await signEvmWithPhrase(VECTOR, unsigned({ type: "legacy", gasPrice: "5000000000", maxFeePerGas: undefined, maxPriorityFeePerGas: undefined, chainId: 97 }), VECTOR_ADDRESS, intent({ networkId: "bsc-testnet" }));
     expect(parseTransaction(signed as Hex)).toMatchObject({ type: "legacy", gasPrice: BigInt(5000000000), chainId: 97 });
   });
 
   it("refuses to sign for a different account", async () => {
-    await expect(signEvmWithPhrase(VECTOR, unsigned({ from: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238" }), VECTOR_ADDRESS)).rejects.toMatchObject({ code: "ACCOUNT_MISMATCH" });
-    await expect(signEvmWithPhrase(VECTOR, unsigned(), "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238")).rejects.toMatchObject({ code: "ACCOUNT_MISMATCH" });
+    // Prepared for another account than the one the user is paying from: refused before any key use.
+    await expect(signEvmWithPhrase(VECTOR, unsigned({ from: OTHER }), VECTOR_ADDRESS, intent())).rejects.toBeInstanceOf(IntentMismatchError);
+    await expect(signEvmWithPhrase(VECTOR, unsigned(), OTHER, intent())).rejects.toMatchObject({ code: "ACCOUNT_MISMATCH" });
+    // Consistent request, but the unlocked phrase holds a different key.
+    await expect(signEvmWithPhrase(VECTOR, unsigned({ from: OTHER, to: VECTOR_ADDRESS }), OTHER, intent({ from: OTHER, to: VECTOR_ADDRESS }))).rejects.toMatchObject({ code: "ACCOUNT_MISMATCH" });
+  });
+
+  it("refuses to sign a transaction that differs from the user's intent", async () => {
+    await expect(signEvmWithPhrase(VECTOR, unsigned({ to: VECTOR_ADDRESS }), VECTOR_ADDRESS, intent())).rejects.toThrow(/recipient differs/);
+    await expect(signEvmWithPhrase(VECTOR, unsigned({ value: "2000000000000000" }), VECTOR_ADDRESS, intent())).rejects.toThrow(/amount differs/);
   });
 });

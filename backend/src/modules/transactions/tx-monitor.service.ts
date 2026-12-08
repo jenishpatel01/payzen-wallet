@@ -11,6 +11,7 @@ import type { EvmAdapter } from "../chains/evm.adapter.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { SecurityEventsService } from "../security/security-events.service.js";
 import { TransactionsService } from "./transactions.service.js";
+import { readApprovalState } from "../security/approval-state.js";
 
 const BATCH = 25;
 const RECHECK_SECONDS = 5;
@@ -196,12 +197,14 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
       const approval = await this.prisma.tokenApproval.findUnique({ where: { id: intent.approvalId }, include: { account: true } });
       if (approval) {
         try {
-          const { value, atBlock } = await (this.chains.adapter("EVM") as EvmAdapter).readAllowance(toNetworkRef(tx.network), approval.tokenAddress, approval.account.address, approval.spenderAddress);
-          await this.prisma.tokenApproval.update({
-            where: { id: approval.id },
-            data: { allowanceBase: value.toString(), isUnlimited: false, status: value === 0n ? "REVOKED" : "ACTIVE", lastCheckedAt: new Date(), lastCheckedBlock: atBlock },
+          const state = await readApprovalState(this.chains.adapter("EVM") as EvmAdapter, toNetworkRef(tx.network), {
+            kind: approval.kind,
+            tokenAddress: approval.tokenAddress,
+            spenderAddress: approval.spenderAddress,
+            owner: approval.account.address,
           });
-          if (value === 0n) await this.securityEvents.record(tx.userId, "APPROVAL_REVOKED", { metadata: { approvalId: approval.id, transactionId: tx.id } });
+          await this.prisma.tokenApproval.update({ where: { id: approval.id }, data: state });
+          if (state.status === "REVOKED") await this.securityEvents.record(tx.userId, "APPROVAL_REVOKED", { metadata: { approvalId: approval.id, kind: approval.kind, transactionId: tx.id } });
         } catch (err) {
           this.log.warn({ err }, "Allowance re-read failed; will stay ACTIVE until the next refresh");
         }

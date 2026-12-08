@@ -130,6 +130,8 @@ export interface PoolReport {
   networkId: string;
   providers: NonNullable<NetworkHealth["providers"]>;
   quorumCapable: boolean;
+  /** Quorum reads where this network's endpoints disagreed, since process start. */
+  disagreements: number;
 }
 
 export interface ChainAdapter {

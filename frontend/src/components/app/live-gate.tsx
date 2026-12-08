@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Download, Plus, RefreshCw, ShieldCheck, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Skeleton } from "@/components/ui/primitives";
+import { ReauthDialog } from "@/components/app/reauth-dialog";
 import { BACKEND_ENABLED, SESSION_EXPIRED_EVENT } from "@/lib/api/client";
 import { startSettingsSync, useLive } from "@/lib/live/session";
 import { toast } from "@/lib/store/toast";
@@ -113,5 +114,10 @@ export function LiveGate({ children }: { children: ReactNode }) {
       </Card>
     );
 
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <ReauthDialog />
+    </>
+  );
 }

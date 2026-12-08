@@ -150,15 +150,16 @@ export interface CheckItem {
 export interface ApprovalItem {
   id: string;
   token: string;
-  /** Token contract (what a revoke transaction must call). */
+  /** Token or NFT collection contract. */
   tokenAddress: string;
+  kind: "erc20" | "nft_operator" | "permit2";
   spender: string;
   spenderAddress: string;
   networkId: string;
   networkName: string;
   allowance: string;
   unlimited: boolean;
-  status: "active" | "revoked";
+  status: "active" | "revoked" | "expired";
   notes: { code: string; basis: string; message: string }[];
 }
 

@@ -1,0 +1,10 @@
+# Reviewed gitleaks findings that are not secrets. One fingerprint per finding (commit:file:rule:line),
+# never a whole file. Add an entry only with a reason.
+
+# Deliberately wrong password used by the reauthentication lockout tests (no real account).
+337efc540b6949ac5c2c92ed07e7a1e25b7395e3:backend/test/integration/mfa.test.ts:generic-api-key:99
+337efc540b6949ac5c2c92ed07e7a1e25b7395e3:backend/test/integration/mfa.test.ts:generic-api-key:240
+
+# Deliberately wrong password used by the security-metrics test (no real account).
+95dc69699133f846ea1523bd2ab1d03dc08a28e0:backend/test/integration/observability.test.ts:generic-api-key:62
+95dc69699133f846ea1523bd2ab1d03dc08a28e0:backend/test/integration/observability.test.ts:generic-api-key:63

@@ -1,7 +1,7 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { HttpStatus, Inject, Injectable } from "@nestjs/common";
 import { ENV, type Env } from "../../config/env.js";
 import { hmac, numericCode, randomToken, safeEqual } from "../../common/crypto.js";
-import { ErrorCode, unprocessable } from "../../common/errors.js";
+import { AppError, ErrorCode, unprocessable } from "../../common/errors.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { ChallengePurpose } from "../../generated/prisma/enums.js";
 
@@ -9,7 +9,25 @@ const TTL_MINUTES: Record<ChallengePurpose, number> = {
   EMAIL_VERIFICATION: 30,
   PASSWORD_RESET: 30,
   LOGIN_OTP: 10,
+  MFA_LOGIN: 5,
 };
+
+/**
+ * Most challenges one account may be issued per purpose in an hour, whichever IP asks.
+ * Per-IP throttles alone let someone with many addresses flood one inbox.
+ */
+const HOURLY_LIMIT: Record<ChallengePurpose, number> = {
+  EMAIL_VERIFICATION: 6,
+  PASSWORD_RESET: 6,
+  LOGIN_OTP: 10,
+  MFA_LOGIN: 20,
+};
+
+export class ChallengeLimitError extends AppError {
+  constructor() {
+    super(HttpStatus.TOO_MANY_REQUESTS, ErrorCode.RATE_LIMITED, "Too many codes were requested for this account. Try again in an hour.");
+  }
+}
 
 /**
  * One-time codes and tokens. Only a keyed hash (HMAC-SHA256 with
@@ -31,6 +49,8 @@ export class ChallengeService {
   async issue(userId: string, purpose: ChallengePurpose, opts: { kind: "code" | "token"; deviceKeyHash?: string }) {
     const secret = opts.kind === "code" ? numericCode(6) : randomToken(32);
     const now = new Date();
+    const recent = await this.prisma.authChallenge.count({ where: { userId, purpose, createdAt: { gt: new Date(now.getTime() - 3_600_000) } } });
+    if (recent >= HOURLY_LIMIT[purpose]) throw new ChallengeLimitError();
     const [, challenge] = await this.prisma.$transaction([
       this.prisma.authChallenge.updateMany({ where: { userId, purpose, consumedAt: null }, data: { consumedAt: now } }),
       this.prisma.authChallenge.create({
@@ -69,6 +89,37 @@ export class ChallengeService {
     });
     if (consumed.count === 0) throw invalid();
     return challenge;
+  }
+
+  /**
+   * Counts one attempt against a pending challenge, found by id, and returns it. The caller then
+   * checks its factor and calls `markConsumed`. Throws INVALID_CODE when the challenge is unknown,
+   * of another purpose, expired, consumed or out of attempts.
+   */
+  async attempt(challengeId: string, purpose: ChallengePurpose) {
+    const invalid = () => unprocessable(ErrorCode.INVALID_CODE, "That code is incorrect or has expired");
+    const challenge = await this.prisma.authChallenge.findUnique({ where: { id: challengeId } });
+    if (!challenge || challenge.purpose !== purpose || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts)
+      throw invalid();
+    const bumped = await this.prisma.authChallenge.updateMany({
+      where: { id: challenge.id, consumedAt: null, attempts: { lt: challenge.maxAttempts } },
+      data: { attempts: { increment: 1 } },
+    });
+    if (bumped.count === 0) throw invalid();
+    return challenge;
+  }
+
+  /** Marks a challenge used; false if another request used it first. */
+  async markConsumed(challengeId: string) {
+    const r = await this.prisma.authChallenge.updateMany({ where: { id: challengeId, consumedAt: null }, data: { consumedAt: new Date() } });
+    return r.count === 1;
+  }
+
+  /** Finds a valid, unconsumed link token without using it (so a second check can run first). */
+  async peekToken(purpose: ChallengePurpose, token: string) {
+    if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
+    const challenge = await this.prisma.authChallenge.findFirst({ where: { purpose, secretHash: this.digest(purpose, token), consumedAt: null } });
+    return challenge && challenge.expiresAt > new Date() ? challenge : null;
   }
 
   /** Verifies a link token (password reset). */

@@ -6,6 +6,22 @@ import type { Response } from "express";
 import { AppError, ErrorCode } from "./errors.js";
 import type { AppRequest } from "./http.js";
 
+/** Error codes counted in payzen_security_rejections_total (a fixed set, so the label stays bounded). */
+export const SECURITY_REJECTION_CODES: ReadonlySet<string> = new Set([
+  ErrorCode.UNAUTHENTICATED,
+  ErrorCode.SESSION_EXPIRED,
+  ErrorCode.FORBIDDEN,
+  ErrorCode.CSRF_FAILED,
+  ErrorCode.RATE_LIMITED,
+  ErrorCode.INVALID_CREDENTIALS,
+  ErrorCode.ACCOUNT_LOCKED,
+  ErrorCode.ACCOUNT_SUSPENDED,
+  ErrorCode.INVALID_CODE,
+  ErrorCode.MFA_LOCKED,
+  ErrorCode.REAUTHENTICATION_REQUIRED,
+  ErrorCode.SIGNED_TX_MISMATCH,
+]);
+
 /**
  * Standard error envelope:
  *   { "error": { "code": "VALIDATION_FAILED", "message": "...", "details": [...], "requestId": "..." } }
@@ -25,6 +41,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const res = ctx.getResponse<Response>();
     const req = ctx.getRequest<AppRequest>();
     const { status, code, message, details } = this.map(exception);
+    if (SECURITY_REJECTION_CODES.has(code)) this.metrics.securityRejections.inc({ code });
     if (status >= 500) {
       this.log.error({ err: exception, requestId: req.id }, "Unhandled error");
       this.metrics.serverErrors.inc({ code });
@@ -61,10 +78,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
         : "HTTP_ERROR";
       return { status, code, message: status >= 500 ? "Something went wrong" : e.message };
     }
-    // body-parser errors (malformed JSON, payload too large) carry a numeric status
-    const s = (e as { status?: unknown; type?: unknown })?.status;
-    if (typeof s === "number" && s >= 400 && s < 500) {
-      const tooLarge = (e as { type?: unknown }).type === "entity.too.large";
+    // body-parser errors (malformed JSON, payload too large) carry a numeric status and a string
+    // type. Upstream client libraries also set `status`, so the status alone says nothing.
+    const { status: s, type } = (e ?? {}) as { status?: unknown; type?: unknown };
+    if (typeof type === "string" && typeof s === "number" && s >= 400 && s < 500) {
+      const tooLarge = type === "entity.too.large";
       return { status: s, code: tooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST", message: tooLarge ? "Request body is too large" : "Malformed request body" };
     }
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, code: ErrorCode.INTERNAL, message: "Something went wrong" };

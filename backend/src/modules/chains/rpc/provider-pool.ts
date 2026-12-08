@@ -107,6 +107,7 @@ export class ProviderPool<T> {
   private readonly now: () => number;
   private readonly random: () => number;
   private inFlight = 0;
+  private disagreementCount = 0;
   private readonly waiters: (() => void)[] = [];
 
   constructor(
@@ -119,6 +120,11 @@ export class ProviderPool<T> {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.now = opts.now ?? Date.now;
     this.random = opts.random ?? Math.random;
+  }
+
+  /** Quorum reads where endpoints returned different answers, since process start. */
+  get disagreements() {
+    return this.disagreementCount;
   }
 
   get size() {
@@ -280,6 +286,7 @@ export class ProviderPool<T> {
     if (best && best.count >= need) return { value: best.value, agreeing: best.count, consulted: answers.length, quorum: true };
     if (groups.size > 1) {
       const detail = Object.fromEntries(answers.map((a) => [a.e.label, keyOf(a.value)]));
+      this.disagreementCount++;
       this.log.warn(`${this.networkId}: providers disagree ${JSON.stringify(detail)}`);
       throw new InconsistentRpcError(this.networkId, detail);
     }

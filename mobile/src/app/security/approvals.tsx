@@ -9,7 +9,7 @@ import type { CopilotAnalysis } from "@/lib/api/types";
 import { shortAddress, token } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { IntentMismatchError, KeyringError, keyringSupported, signEvmCall } from "@/lib/wallet/keyring";
-import { erc20ApproveData } from "@/lib/wallet/chains/evm";
+import { revokeCall } from "@/lib/wallet/chains/evm";
 import { useApp } from "@/store/app";
 import { useSend } from "@/store/session";
 import { space, useTheme } from "@/theme";
@@ -19,7 +19,7 @@ import { useSecurity } from "@/data/hooks";
 import { mapTx } from "@/data/live";
 import type { ApprovalItem } from "@/data/types";
 
-/** Approval Firewall: token allowances read from chain; revoking is a real approve(spender, 0) transaction. */
+/** Approval Firewall: token allowances, NFT operators and Permit2 allowances read from chain; revoking is a real on-chain transaction. */
 export default function Approvals() {
   const { c } = useTheme();
   const qc = useQueryClient();
@@ -56,7 +56,8 @@ export default function Approvals() {
     try {
       // The phone builds the expected revoke call itself and refuses anything else.
       const u = prep.unsignedTransaction;
-      const signed = await signEvmCall(activeWalletId, u, { from: String(u.from), to: target!.tokenAddress, data: erc20ApproveData(target!.spenderAddress, 0n), value: 0n });
+      const call = revokeCall(target!.kind, target!.tokenAddress, target!.spenderAddress);
+      const signed = await signEvmCall(activeWalletId, u, { from: String(u.from), to: call.to, data: call.data, value: 0n });
       const tx = await txs.submit({ intentId: prep.intentId, signedTransaction: signed }, idempotencyKey());
       haptic.success();
       patchSend({ submitted: mapTx(tx) });
@@ -74,7 +75,7 @@ export default function Approvals() {
   return (
     <Screen title="Approval Firewall" refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
       <Txt v="small" c="textSecondary" style={{ marginBottom: space.lg }}>
-        Apps you've approved can move tokens from your wallet up to their allowance. Unlimited allowances stay open until you revoke them.
+        Apps you've approved can move tokens from your wallet up to their allowance, or every NFT in a collection. Unlimited approvals stay open until you revoke them.
       </Txt>
       <Segmented
         variant="chips"
@@ -121,7 +122,7 @@ export default function Approvals() {
         )}
       </View>
 
-      <Sheet visible={!!target} onClose={() => !busy && setTarget(null)} locked={busy} title={`Revoke ${target?.token ?? ""} approval`} subtitle="This sends an on-chain transaction that sets the allowance to zero.">
+      <Sheet visible={!!target} onClose={() => !busy && setTarget(null)} locked={busy} title={`Revoke ${target?.token ?? ""} approval`} subtitle="This sends an on-chain transaction that removes the approval.">
         <View style={{ gap: space.md }}>
           {mode !== "live" ? (
             <Notice tone="warning">Preview: revoking needs your wallet on this phone and a PAYZEN account. Nothing can be signed here.</Notice>

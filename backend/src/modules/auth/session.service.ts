@@ -1,10 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { HttpStatus, Inject, Injectable } from "@nestjs/common";
 import type { Request, Response, CookieOptions } from "express";
 import { ENV, type Env } from "../../config/env.js";
 import { hmac, randomToken, sha256 } from "../../common/crypto.js";
 import { AppError, ErrorCode, unauthenticated } from "../../common/errors.js";
-import type { AuthUser, ClientInfo } from "../../common/http.js";
+import { clientInfo, type AppRequest, type AuthUser, type ClientInfo } from "../../common/http.js";
 import { PrismaService } from "../../infra/prisma.service.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
+import { SecurityEventsService } from "../security/security-events.service.js";
 import type { DevicePlatform } from "../../generated/prisma/enums.js";
 
 /** Cookie names. `__Host-` (Secure, Path=/, no Domain) whenever cookies are Secure. */
@@ -16,6 +19,11 @@ export function cookieNames(env: Env) {
 const LAST_SEEN_WRITE_INTERVAL_MS = 60_000;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const DEVICE_KEY_RE = /^[A-Za-z0-9_-]{32}$/;
+/**
+ * A rotated-out token presented within this window is a race (two requests from the same client
+ * around a refresh), not theft: it is refused without revoking anything.
+ */
+export const ROTATION_GRACE_MS = 30_000;
 
 /**
  * The native app opts in with `X-PAYZEN-Client: mobile`. It then receives the
@@ -51,6 +59,8 @@ export class SessionService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly securityEvents: SecurityEventsService,
+    private readonly notifications: NotificationsService,
     @Inject(ENV) private readonly env: Env,
   ) {
     this.cookies = cookieNames(env);
@@ -64,11 +74,20 @@ export class SessionService {
     return { secure: this.env.COOKIE_SECURE, sameSite: "lax", path: "/" };
   }
 
-  async create(userId: string, deviceId: string | null, client: ClientInfo) {
+  /**
+   * New session. `authenticatedAt` is when the user last proved who they are: now for a sign-in,
+   * the previous session's value for a rotation (rotating must not make a session "recently authenticated").
+   */
+  async create(userId: string, deviceId: string | null, client: ClientInfo, opts: { authenticatedAt?: Date | null; rotatedFrom?: { id: string; familyId: string | null } } = {}) {
     const token = randomToken(32);
     const now = Date.now();
+    const id = randomUUID();
     const session = await this.prisma.userSession.create({
       data: {
+        id,
+        // A sign-in starts a family; rotations stay in it (sessions from before families existed start one).
+        familyId: opts.rotatedFrom ? (opts.rotatedFrom.familyId ?? opts.rotatedFrom.id) : id,
+        rotatedFromId: opts.rotatedFrom?.id ?? null,
         userId,
         deviceId,
         tokenHash: sha256(token),
@@ -76,6 +95,7 @@ export class SessionService {
         userAgent: client.userAgent,
         expiresAt: new Date(now + this.env.SESSION_TTL_HOURS * 3_600_000),
         idleExpiresAt: new Date(now + this.env.SESSION_IDLE_MINUTES * 60_000),
+        authenticatedAt: opts.authenticatedAt === undefined ? new Date(now) : opts.authenticatedAt,
       },
     });
     return { token, session };
@@ -116,6 +136,7 @@ export class SessionService {
       where: { tokenHash: sha256(token) },
       include: { user: { select: { id: true, email: true, role: true, status: true } } },
     });
+    if (session?.revokedAt && session.revokeReason === "rotated") await this.detectReuse(session, clientInfo(req as AppRequest));
     if (!session || session.revokedAt) throw unauthenticated(ErrorCode.SESSION_EXPIRED, "Your session has ended. Sign in again.");
     const now = new Date();
     if (session.expiresAt <= now || session.idleExpiresAt <= now)
@@ -130,6 +151,59 @@ export class SessionService {
       if (session.deviceId) await this.prisma.device.update({ where: { id: session.deviceId }, data: { lastSeenAt: now } }).catch(() => undefined);
     }
     return { id: session.user.id, email: session.user.email, role: session.user.role, sessionId: session.id, deviceId: session.deviceId, authMethod };
+  }
+
+  /**
+   * Refresh-token reuse detection. A token that was rotated out must never be used again: if it is,
+   * after the grace period, either the old token was copied or the new one was taken by whoever
+   * refreshed first. The legitimate client and the thief can't be told apart, so every live
+   * session of that sign-in (the family) is revoked; both have to sign in again, and only the
+   * real user can. Other sign-ins (other devices) are left alone.
+   */
+  private async detectReuse(session: { id: string; userId: string; familyId: string | null; revokedAt: Date | null }, client: ClientInfo) {
+    if (!session.revokedAt || Date.now() - session.revokedAt.getTime() <= ROTATION_GRACE_MS) return;
+    const familyId = session.familyId ?? session.id;
+    const revoked = await this.prisma.userSession.updateMany({
+      where: { userId: session.userId, OR: [{ familyId }, { id: familyId }], revokedAt: null },
+      data: { revokedAt: new Date(), revokeReason: "token_reuse" },
+    });
+    // Repeated replays of an already-handled token don't raise new alarms.
+    if (revoked.count === 0) return;
+    await this.securityEvents.record(session.userId, "SESSION_TOKEN_REUSED", { severity: "HIGH", client, metadata: { sessionsRevoked: revoked.count } });
+    await this.notifications.notify(session.userId, {
+      kind: "SECURITY",
+      force: true,
+      title: "Session signed out for your safety",
+      body: "An old sign-in token for your account was used again, which can mean it was copied. We signed that session out. Sign in again, and change your password if you don't recognise this.",
+    });
+  }
+
+  /**
+   * Keeps at most MAX_SESSIONS_PER_USER live sessions after a new sign-in: the least recently
+   * used ones beyond the limit are signed out. Rotations don't call this (they replace a session).
+   */
+  async enforceLimit(userId: string, keepSessionId: string) {
+    const live = await this.prisma.userSession.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() }, id: { not: keepSessionId } },
+      orderBy: { lastSeenAt: "desc" },
+      select: { id: true },
+    });
+    const excess = live.slice(Math.max(0, this.env.MAX_SESSIONS_PER_USER - 1)).map((s) => s.id);
+    if (!excess.length) return 0;
+    const r = await this.prisma.userSession.updateMany({ where: { id: { in: excess }, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: "session_limit" } });
+    return r.count;
+  }
+
+  /** True when the session's last sign-in or reauthentication is within REAUTH_WINDOW_MINUTES. */
+  async isRecentlyAuthenticated(sessionId: string) {
+    const s = await this.prisma.userSession.findUnique({ where: { id: sessionId }, select: { authenticatedAt: true } });
+    return !!s?.authenticatedAt && Date.now() - s.authenticatedAt.getTime() <= this.env.REAUTH_WINDOW_MINUTES * 60_000;
+  }
+
+  async markReauthenticated(sessionId: string) {
+    const at = new Date();
+    await this.prisma.userSession.update({ where: { id: sessionId }, data: { authenticatedAt: at } });
+    return { authenticatedAt: at, validUntil: new Date(at.getTime() + this.env.REAUTH_WINDOW_MINUTES * 60_000) };
   }
 
   /** Signing out on a phone also stops its push notifications. */

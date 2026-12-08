@@ -266,3 +266,159 @@ tests:
             exp_annotations:
               summary: "production: rate limits running per instance (Redis unavailable)"
               runbook: docs/monitoring.md#payzenratelimitfallback
+
+  # Security alerts. Linear series keep increase() exact, so summaries can be asserted.
+  - name: failed sign-in surge in production, not in staging
+    interval: 1m
+    input_series:
+      - series: 'payzen_security_rejections_total{env="production", code="INVALID_CREDENTIALS"}'
+        values: "0+10x30"
+      - series: 'payzen_security_rejections_total{env="staging", code="INVALID_CREDENTIALS"}'
+        values: "0+6x30"
+      # Other codes don't count towards it.
+      - series: 'payzen_security_rejections_total{env="staging", code="UNAUTHENTICATED"}'
+        values: "0+50x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PayzenLoginFailureSurge
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: 150 failed sign-ins in 15 min"
+              runbook: docs/security/incident-response.md#login-failure-surge
+
+  - name: lockouts add account and two-factor lockouts
+    interval: 1m
+    input_series:
+      - series: 'payzen_security_events_total{env="production", type="ACCOUNT_LOCKED", severity="HIGH"}'
+        values: "0+0.2x30"
+      - series: 'payzen_security_events_total{env="production", type="MFA_LOCKED", severity="HIGH"}'
+        values: "0+0.2x30"
+      - series: 'payzen_security_events_total{env="staging", type="ACCOUNT_LOCKED", severity="HIGH"}'
+        values: "0+0.2x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PayzenAccountLockoutSurge
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: 6 accounts locked in 15 min"
+              runbook: docs/security/incident-response.md#login-failure-surge
+
+  - name: session token reuse fires on new reuse only
+    interval: 1m
+    input_series:
+      - series: 'payzen_security_events_total{env="production", type="SESSION_TOKEN_REUSED", severity="HIGH"}'
+        values: "0+0.1x40"
+      # A counter left at an old value (no new reuse) stays quiet.
+      - series: 'payzen_security_events_total{env="staging", type="SESSION_TOKEN_REUSED", severity="HIGH"}'
+        values: "4x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PayzenSessionTokenReuse
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: 1.5 reused session tokens in 15 min"
+              runbook: docs/security/incident-response.md#account-or-session-compromise
+
+  - name: two-factor disabled on many accounts
+    interval: 5m
+    input_series:
+      - series: 'payzen_security_events_total{env="production", type="MFA_DISABLED", severity="HIGH"}'
+        values: "0+1x30"
+      - series: 'payzen_security_events_total{env="staging", type="MFA_DISABLED", severity="HIGH"}'
+        values: "0+0.25x30"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PayzenMfaDisabledSurge
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: two-factor authentication turned off on 12 accounts in 1 h"
+              runbook: docs/security/incident-response.md#account-or-session-compromise
+
+  - name: CSRF rejection surge
+    interval: 1m
+    input_series:
+      - series: 'payzen_security_rejections_total{env="production", code="CSRF_FAILED"}'
+        values: "0+2x30"
+      - series: 'payzen_security_rejections_total{env="staging", code="CSRF_FAILED"}'
+        values: "0+1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PayzenCsrfRejectionSurge
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: 30 requests refused by the CSRF/Origin check in 15 min"
+              runbook: docs/security/incident-response.md#csrf-rejection-surge
+
+  - name: repeated signed-transaction mismatches
+    interval: 5m
+    input_series:
+      - series: 'payzen_security_rejections_total{env="production", code="SIGNED_TX_MISMATCH"}'
+        values: "0+0.5x30"
+      - series: 'payzen_security_rejections_total{env="staging", code="SIGNED_TX_MISMATCH"}'
+        values: "0+0.1x30"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PayzenSignedTxMismatch
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: 6 signed transactions refused as not matching their intent in 1 h"
+              runbook: docs/security/incident-response.md#signed-transaction-mismatch
+
+  - name: security events failing to store
+    interval: 1m
+    input_series:
+      - series: 'payzen_security_event_write_failures_total{env="production"}'
+        values: "0+1x30"
+      - series: 'payzen_security_event_write_failures_total{env="staging"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PayzenSecurityEventWriteFailing
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: security events could not be stored"
+              description: "Users' security history has a gap. Check database health and the SecurityEvents log lines."
+              runbook: docs/security/incident-response.md#security-event-write-failures
+
+  - name: RPC disagreement pages on a new disagreement, not an old count
+    interval: 1m
+    input_series:
+      - series: 'payzen_rpc_disagreements{env="production", network="ethereum-sepolia"}'
+        values: "0x20 1x20"
+      - series: 'payzen_rpc_disagreements{env="production", network="base-sepolia"}'
+        values: "3x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PayzenRpcDisagreement
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PayzenRpcDisagreement
+        exp_alerts:
+          - exp_labels: { severity: page, env: production, network: ethereum-sepolia }
+            exp_annotations:
+              summary: "production: RPC providers for ethereum-sepolia disagree"
+              runbook: docs/security/incident-response.md#rpc-or-provider-compromise
+
+  - name: wrong-chain endpoint after 5 minutes
+    interval: 1m
+    input_series:
+      - series: 'payzen_rpc_endpoint_state{env="production", network="ethereum-sepolia", endpoint="rpc.example", state="misconfigured"}'
+        values: "0 0 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PayzenRpcEndpointWrongChain
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: PayzenRpcEndpointWrongChain
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production, network: ethereum-sepolia, endpoint: rpc.example, state: misconfigured }
+            exp_annotations:
+              summary: "production: RPC endpoint rpc.example (ethereum-sepolia) reports the wrong chain"
+              runbook: docs/security/incident-response.md#rpc-or-provider-compromise

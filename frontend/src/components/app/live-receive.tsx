@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { AlertTriangle, AtSign, Check, Copy, FileText, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, Field, Input, Segmented } from "@/components/ui/primitives";
+import { Card, EmptyState, Field, Input, Segmented } from "@/components/ui/primitives";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { TokenBadge } from "@/components/ui/token-badge";
 import { ErrorNote } from "@/components/app/live-tx";
@@ -34,13 +34,13 @@ export function LiveReceive() {
 
   const [walletId, setWalletId] = useState(walletDtos[0]?.id ?? "");
   const [networkId, setNetworkId] = useState(evmNets[0]?.id ?? "");
-  const netAssets = assets.filter((a) => a.networkId === networkId);
+  const net = evmNets.find((n) => n.id === networkId) ?? evmNets[0] ?? null;
+  const netAssets = assets.filter((a) => a.networkId === net?.id);
   const wanted = params.get("asset")?.toUpperCase();
   const [assetId, setAssetId] = useState<string | null>(null);
   const asset = netAssets.find((a) => a.id === assetId) ?? netAssets.find((a) => a.symbol.toUpperCase() === wanted) ?? netAssets.find((a) => a.kind === "native") ?? netAssets[0] ?? null;
   const wallet = walletDtos.find((w) => w.id === walletId) ?? walletDtos[0];
   const account = wallet?.accounts.find((a) => a.family === "evm") ?? null;
-  const net = evmNets.find((n) => n.id === networkId) ?? null;
 
   const [mode, setMode] = useState<"address" | "request">("address");
   const [amount, setAmount] = useState("");
@@ -51,7 +51,17 @@ export function LiveReceive() {
   const [request, setRequest] = useState<PaymentRequestDto | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
-  if (!account || !net) return null;
+  if (!account || !net)
+    return (
+      <div className="mx-auto max-w-3xl">
+        <Card>
+          <EmptyState
+            title={net ? "This wallet has no EVM address" : "No testnet is available"}
+            body={net ? "Pick or add a wallet with an EVM account to receive on these testnets." : "The service has no network provider configured right now, so there is no network to receive on. Try again later."}
+          />
+        </Card>
+      </div>
+    );
   const address = account.address;
   // EIP-681: native = ethereum:<addr>@<chainId>; token = ethereum:<token>@<chainId>/transfer?address=<addr>
   const uri = asset && asset.kind !== "native" && asset.contractAddress ? `ethereum:${asset.contractAddress}@${net.chainId}/transfer?address=${address}` : `ethereum:${address}@${net.chainId}`;

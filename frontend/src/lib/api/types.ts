@@ -12,7 +12,17 @@
 
 export type LoginResult =
   | { status: "AUTHENTICATED"; user: { id: string; email: string } }
-  | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: string };
+  | { status: "OTP_REQUIRED"; challengeId: string; expiresAt: string }
+  /** Two-step verification is on: an authenticator or backup code completes the sign-in. */
+  | { status: "MFA_REQUIRED"; challengeId: string; expiresAt: string; methods: ("totp" | "backup_code")[] };
+
+export interface MfaStatus {
+  /** False when the server has no MFA_ENCRYPTION_KEY configured */
+  available: boolean;
+  enabled: boolean;
+  enabledAt: string | null;
+  backupCodesRemaining: number;
+}
 
 export type SessionState =
   | { authenticated: false }
@@ -166,9 +176,14 @@ export interface PortfolioHistory {
 
 export interface RiskIndicator {
   code: string;
-  severity: "info" | "low" | "medium" | "high";
+  severity: "info" | "low" | "medium" | "high" | "critical";
   basis: "verified" | "heuristic";
+  /** What was found and why it matters. */
   message: string;
+  /** Rule that produced it (risk engine), e.g. "permission.grant". */
+  rule?: string;
+  /** What the user can do about it. */
+  recommendation?: string;
 }
 
 export interface CopilotAnalysis {
@@ -179,9 +194,14 @@ export interface CopilotAnalysis {
   asset: { symbol: string; decimals: number } | null;
   amount: Amount | null;
   estimatedFee: (Amount & { symbol: string }) | null;
-  requestedPermissions: { kind: string; token: string | null; spender: string; amount: string | null; unlimited: boolean }[];
+  requestedPermissions: { kind: string; token: string | null; spender: string; amount: string | null; unlimited: boolean; revokes?: boolean }[];
   riskIndicators: RiskIndicator[];
+  /** Capped at "high"; riskSeverity has the full scale. */
   riskLevel: "low" | "medium" | "high";
+  riskSeverity?: "low" | "medium" | "high" | "critical";
+  /** Always false: the analysis informs, it never blocks. */
+  blocking?: false;
+  threatIntel?: { provider: string | null; status: "not_configured" | "checked" | "unavailable"; matches: number };
   warnings: string[];
   limitations: string[];
   analysisTimestamp: string;
@@ -301,10 +321,14 @@ export interface SessionDto {
 export interface ApprovalDto {
   id: string;
   networkId: string;
+  /** erc20: token allowance · nft_operator: setApprovalForAll on a collection · permit2: allowance held inside Permit2 */
+  kind: "erc20" | "nft_operator" | "permit2";
   token: { address: string; symbol: string | null; decimals: number | null };
   spender: { address: string; label: string | null };
   allowance: { base: string; formatted: string; unlimited: boolean } | null;
-  status: "active" | "revoked";
+  /** Permit2 allowances: expiry as last read from the chain. */
+  expiresAt: string | null;
+  status: "active" | "revoked" | "expired";
   riskIndicators: { code: string; basis: string; message: string }[];
   lastCheckedAt: string | null;
 }
@@ -339,6 +363,8 @@ export interface SwapQuoteDto {
   gasCosts: { amountBase: string; token: string; amountUsd: string | null }[];
   estimatedSeconds: number | null;
   approvalRequired: boolean;
+  /** Contract the provider routes through (and that token allowances go to); null if none was given. */
+  approvalAddress: string | null;
   expiresAt: string;
   disclaimer: string;
 }

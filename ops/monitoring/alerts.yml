@@ -189,3 +189,81 @@ groups:
         annotations:
           summary: "No backup result has reached the Pushgateway in 26 hours"
           runbook: docs/backup-and-recovery.md#when-a-backup-fails
+
+  # Security signals. Thresholds are starting points for a small testnet deployment; tune them on
+  # real traffic. None of these alerts blocks anything: rate limits, lockouts and session
+  # revocation already act per user. Runbooks: docs/security/incident-response.md.
+  - name: payzen-security
+    rules:
+      - alert: PayzenLoginFailureSurge
+        # Counts unknown emails too (they create no stored event): credential stuffing or a broken client.
+        expr: sum by (env) (increase(payzen_security_rejections_total{code="INVALID_CREDENTIALS"}[15m])) > 100
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanize }} failed sign-ins in 15 min"
+          runbook: docs/security/incident-response.md#login-failure-surge
+
+      - alert: PayzenAccountLockoutSurge
+        expr: sum by (env) (increase(payzen_security_events_total{type=~"ACCOUNT_LOCKED|MFA_LOCKED"}[15m])) >= 5
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanize }} accounts locked in 15 min"
+          runbook: docs/security/incident-response.md#login-failure-surge
+
+      - alert: PayzenSessionTokenReuse
+        # A rotated refresh token was presented again: the session family is already revoked and the
+        # user sees the event. Repeats point at stolen tokens or a client bug.
+        expr: sum by (env) (increase(payzen_security_events_total{type="SESSION_TOKEN_REUSED"}[15m])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanize }} reused session tokens in 15 min"
+          runbook: docs/security/incident-response.md#account-or-session-compromise
+
+      - alert: PayzenMfaDisabledSurge
+        expr: sum by (env) (increase(payzen_security_events_total{type="MFA_DISABLED"}[1h])) >= 5
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: two-factor authentication turned off on {{ $value | humanize }} accounts in 1 h"
+          runbook: docs/security/incident-response.md#account-or-session-compromise
+
+      - alert: PayzenCsrfRejectionSurge
+        expr: sum by (env) (increase(payzen_security_rejections_total{code="CSRF_FAILED"}[15m])) > 20
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanize }} requests refused by the CSRF/Origin check in 15 min"
+          runbook: docs/security/incident-response.md#csrf-rejection-surge
+
+      - alert: PayzenSignedTxMismatch
+        # A submitted transaction differed from the reviewed intent. The API refused it; repeats mean a
+        # tampering client, a compromised device, or a bug in prepare.
+        expr: sum by (env) (increase(payzen_security_rejections_total{code="SIGNED_TX_MISMATCH"}[1h])) >= 3
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanize }} signed transactions refused as not matching their intent in 1 h"
+          runbook: docs/security/incident-response.md#signed-transaction-mismatch
+
+      - alert: PayzenSecurityEventWriteFailing
+        expr: sum by (env) (increase(payzen_security_event_write_failures_total[15m])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: security events could not be stored"
+          description: "Users' security history has a gap. Check database health and the SecurityEvents log lines."
+          runbook: docs/security/incident-response.md#security-event-write-failures
+
+      - alert: PayzenRpcDisagreement
+        # Two providers returned different receipts or block hashes. PAYZEN refused to pick one, so no
+        # wrong confirmation was recorded, but one provider is wrong, lagging on a reorg, or compromised.
+        expr: increase(payzen_rpc_disagreements[15m]) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.env }}: RPC providers for {{ $labels.network }} disagree"
+          runbook: docs/security/incident-response.md#rpc-or-provider-compromise
+
+      - alert: PayzenRpcEndpointWrongChain
+        # The endpoint reported a different chain id and was taken out of rotation.
+        expr: payzen_rpc_endpoint_state{state="misconfigured"} == 1
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: RPC endpoint {{ $labels.endpoint }} ({{ $labels.network }}) reports the wrong chain"
+          runbook: docs/security/incident-response.md#rpc-or-provider-compromise

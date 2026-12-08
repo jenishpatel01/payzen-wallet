@@ -50,7 +50,17 @@ function csrfToken(): string | undefined {
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
-async function request<T>(method: Method, path: string, body?: unknown, opts: { idempotencyKey?: string; signal?: AbortSignal } = {}): Promise<{ data: T; meta?: { nextCursor: string | null } }> {
+/**
+ * Sensitive actions answer REAUTHENTICATION_REQUIRED when the last sign-in is too old. The
+ * reauthentication dialog registers itself here; the request is retried once after the user
+ * confirms their password, or fails with the original error if they cancel.
+ */
+let reauthHandler: (() => Promise<boolean>) | null = null;
+export const setReauthHandler = (handler: (() => Promise<boolean>) | null) => {
+  reauthHandler = handler;
+};
+
+async function request<T>(method: Method, path: string, body?: unknown, opts: { idempotencyKey?: string; signal?: AbortSignal; retried?: boolean } = {}): Promise<{ data: T; meta?: { nextCursor: string | null } }> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET") {
@@ -71,6 +81,7 @@ async function request<T>(method: Method, path: string, body?: unknown, opts: { 
     const code = e?.code ?? "HTTP_ERROR";
     // An expired or missing session on a protected call: tell the app once, centrally (see lib/live/session.ts).
     if (res.status === 401 && !path.startsWith("/auth/") && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { code } }));
+    if (code === "REAUTHENTICATION_REQUIRED" && !opts.retried && reauthHandler && (await reauthHandler())) return request<T>(method, path, body, { ...opts, retried: true });
     throw new ApiError(res.status, code, e?.message ?? "Something went wrong. Please try again.", e?.details, e?.requestId);
   }
   return { data: json.data as T, meta: json.meta };

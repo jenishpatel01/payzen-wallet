@@ -1,27 +1,36 @@
 import { Injectable } from "@nestjs/common";
-import { encodeFunctionData, erc20Abi, getAddress } from "viem";
+import { getAddress } from "viem";
 import { fromBaseUnits } from "../../common/amounts.js";
 import { ErrorCode, notFound, unprocessable } from "../../common/errors.js";
 import type { ClientInfo } from "../../common/http.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { Prisma } from "../../generated/prisma/client.js";
+import { PERMIT2_ADDRESS, revokeCall } from "../chains/approvals-abi.js";
 import { ChainsService, toNetworkRef } from "../chains/chains.service.js";
+import type { EvmAdapter } from "../chains/evm.adapter.js";
 import { CopilotService } from "../copilot/copilot.service.js";
 import { WalletsService } from "../wallets/wallets.service.js";
+import { readApprovalState } from "./approval-state.js";
 import { SecurityEventsService } from "./security-events.service.js";
 
-const UNLIMITED_FLOOR = 1n << 160n;
+type Kind = "ERC20_ALLOWANCE" | "NFT_OPERATOR" | "PERMIT2_ALLOWANCE";
+const KIND_NAME: Record<Kind, "erc20" | "nft_operator" | "permit2"> = { ERC20_ALLOWANCE: "erc20", NFT_OPERATOR: "nft_operator", PERMIT2_ALLOWANCE: "permit2" };
+/** The only spender PAYZEN labels: a fixed, well-known contract address, not a guess. */
+const KNOWN_SPENDERS: Record<string, string> = { [PERMIT2_ADDRESS]: "Permit2 (Uniswap)" };
 /** Most RPC providers cap eth_getLogs ranges; scan in bounded chunks. */
 const CHUNK = 10_000n;
 const MAX_CHUNKS = 5;
 
 /**
- * Approval Firewall (EVM ERC-20).
- * - Discovery: Approval(owner, spender) logs in a bounded recent window.
- * - Truth: the CURRENT allowance read from the token contract.
- * - Revocation: an unsigned approve(spender, 0) for the user to sign. The row
- *   becomes REVOKED only after the allowance reads back as zero on-chain.
+ * Approval Firewall (EVM).
+ * - Discovery, in a bounded recent window of logs: ERC-20 Approval(owner, spender), ERC-721 /
+ *   ERC-1155 ApprovalForAll(owner, operator), and Permit2 Approval / Permit (owner, token, spender).
+ * - Truth: the CURRENT state read from the chain (allowance, isApprovedForAll, Permit2 allowance
+ *   and expiry), never the logs.
+ * - Revocation: an unsigned transaction for the user to sign (approve(spender, 0),
+ *   setApprovalForAll(operator, false), Permit2 lockdown). The row becomes REVOKED only after the
+ *   chain reads back zero / not approved. PAYZEN never revokes on its own.
  */
 @Injectable()
 export class ApprovalsService {
@@ -45,17 +54,32 @@ export class ApprovalsService {
       const token = tokens.find((t) => t.contractAddress === r.tokenAddress && t.networkId === r.networkId);
       const allowance = r.allowanceBase !== null ? BigInt(r.allowanceBase.toFixed()) : null;
       const indicators: { code: string; basis: "verified" | "heuristic"; message: string }[] = [];
-      if (r.isUnlimited) indicators.push({ code: "UNLIMITED", basis: "verified", message: "Unlimited allowance: the spender can move all of this token until revoked." });
+      if (r.kind === "NFT_OPERATOR" && r.isUnlimited)
+        indicators.push({ code: "NFT_OPERATOR_ALL", basis: "verified", message: "Operator approval: this address can move every NFT you hold in this collection, including ones you receive later, until revoked." });
+      else if (r.isUnlimited) indicators.push({ code: "UNLIMITED", basis: "verified", message: "Unlimited allowance: the spender can move all of this token until revoked." });
+      if (r.kind === "ERC20_ALLOWANCE" && r.spenderAddress === PERMIT2_ADDRESS)
+        indicators.push({ code: "PERMIT2_SPENDER", basis: "verified", message: "Approved to Permit2: apps can then spend this token with a signature instead of a transaction. Revoking this cuts off every Permit2 allowance for the token at once." });
+      if (r.kind === "PERMIT2_ALLOWANCE")
+        indicators.push({ code: "PERMIT2_ALLOWANCE", basis: "verified", message: r.expiresAt ? `Allowance held inside Permit2, valid until ${r.expiresAt.toISOString()}.` : "Allowance held inside Permit2." });
       if (!r.spenderLabel) indicators.push({ code: "UNLABELLED_SPENDER", basis: "heuristic", message: "PAYZEN doesn't recognise this spender." });
+      const unit = r.kind === "NFT_OPERATOR" ? null : token;
       return {
         id: r.id,
         accountId: r.accountId,
         owner: getAddress(r.account.address),
         networkId: r.networkId,
-        token: { address: getAddress(r.tokenAddress), symbol: token?.symbol ?? null, decimals: token?.decimals ?? null },
+        kind: KIND_NAME[r.kind],
+        /** Contract a revoke transaction calls (clients build the call themselves). */
+        revokeTarget: getAddress(r.kind === "PERMIT2_ALLOWANCE" ? PERMIT2_ADDRESS : r.tokenAddress),
+        token: { address: getAddress(r.tokenAddress), symbol: unit?.symbol ?? null, decimals: unit?.decimals ?? null },
         spender: { address: getAddress(r.spenderAddress), label: r.spenderLabel },
         allowance:
-          allowance === null ? null : { base: allowance.toString(), formatted: r.isUnlimited ? "unlimited" : token ? fromBaseUnits(allowance, token.decimals) : allowance.toString(), unlimited: r.isUnlimited },
+          allowance === null
+            ? null
+            : r.kind === "NFT_OPERATOR"
+              ? { base: allowance.toString(), formatted: r.isUnlimited ? "all items" : "none", unlimited: r.isUnlimited }
+              : { base: allowance.toString(), formatted: r.isUnlimited ? "unlimited" : unit ? fromBaseUnits(allowance, unit.decimals) : allowance.toString(), unlimited: r.isUnlimited },
+        expiresAt: r.expiresAt,
         status: r.status.toLowerCase(),
         source: r.source.toLowerCase(),
         riskIndicators: indicators,
@@ -76,15 +100,18 @@ export class ApprovalsService {
     try {
       const latest = await evm.latestBlock(net);
       const from = latest > span ? latest - span : 0n;
-      const found = new Map<string, { token: string; spender: string }>();
+      const found = new Map<string, { kind: Kind; token: string; spender: string }>();
       for (let start = from; start <= latest; start += CHUNK) {
         const end = start + CHUNK - 1n > latest ? latest : start + CHUNK - 1n;
-        for (const l of await evm.scanApprovalLogs(net, acc.address, start, end)) found.set(`${l.token}:${l.spender}`, l);
+        const add = (kind: Kind, l: { token: string; spender: string }) => found.set(`${kind}:${l.token}:${l.spender}`, { kind, token: l.token, spender: l.spender });
+        for (const l of await evm.scanApprovalLogs(net, acc.address, start, end)) add("ERC20_ALLOWANCE", l);
+        for (const l of await evm.scanOperatorApprovalLogs(net, acc.address, start, end)) add("NFT_OPERATOR", l);
+        for (const l of await evm.scanPermit2Logs(net, acc.address, start, end)) add("PERMIT2_ALLOWANCE", l);
       }
-      for (const { token, spender } of found.values()) {
+      for (const { kind, token, spender } of found.values()) {
         await this.prisma.tokenApproval.upsert({
-          where: { accountId_networkId_tokenAddress_spenderAddress: { accountId: acc.id, networkId: network.id, tokenAddress: token, spenderAddress: spender } },
-          create: { accountId: acc.id, networkId: network.id, tokenAddress: token, spenderAddress: spender, source: "LOG_SCAN" },
+          where: { accountId_networkId_kind_tokenAddress_spenderAddress: { accountId: acc.id, networkId: network.id, kind, tokenAddress: token, spenderAddress: spender } },
+          create: { accountId: acc.id, networkId: network.id, kind, tokenAddress: token, spenderAddress: spender, spenderLabel: KNOWN_SPENDERS[spender] ?? null, source: "LOG_SCAN" },
           update: {},
         });
       }
@@ -109,11 +136,8 @@ export class ApprovalsService {
   private async readAllowance(id: string) {
     const a = await this.prisma.tokenApproval.findUniqueOrThrow({ where: { id }, include: { account: true } });
     const network = await this.chains.readableNetwork(a.networkId);
-    const { value, atBlock } = await this.chains.adapter("EVM").readAllowance(toNetworkRef(network), a.tokenAddress, a.account.address, a.spenderAddress);
-    await this.prisma.tokenApproval.update({
-      where: { id },
-      data: { allowanceBase: value.toString(), isUnlimited: value >= UNLIMITED_FLOOR, status: value === 0n ? "REVOKED" : "ACTIVE", lastCheckedAt: new Date(), lastCheckedBlock: atBlock },
-    });
+    const state = await readApprovalState(this.chains.adapter("EVM") as EvmAdapter, toNetworkRef(network), { kind: a.kind, tokenAddress: a.tokenAddress, spenderAddress: a.spenderAddress, owner: a.account.address });
+    await this.prisma.tokenApproval.update({ where: { id }, data: state });
   }
 
   private async owned(userId: string, id: string) {
@@ -122,21 +146,21 @@ export class ApprovalsService {
     return a;
   }
 
-  /** Builds an unsigned approve(spender, 0). Submit it through POST /transactions/submit. */
+  /** Builds the unsigned revoke for the approval's kind. Submit it through POST /transactions/submit. */
   async prepareRevoke(userId: string, id: string, speed: "slow" | "standard" | "fast", client: ClientInfo) {
     const a = await this.owned(userId, id);
-    if (a.status === "REVOKED") throw unprocessable(ErrorCode.CONFLICT, "This allowance is already zero on-chain");
+    if (a.status === "REVOKED") throw unprocessable(ErrorCode.CONFLICT, "This approval is already revoked on-chain");
     if (a.account.family !== "EVM") throw unprocessable(ErrorCode.UNSUPPORTED_NETWORK, "Only EVM approvals can be revoked here");
     const network = await this.chains.transactableNetwork(a.networkId);
-    const data = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [getAddress(a.spenderAddress), 0n] });
+    const { to, data } = revokeCall(a.kind, a.tokenAddress, a.spenderAddress);
     const evm = this.chains.adapter("EVM");
     let prepared;
     try {
-      prepared = await evm.prepareCall(toNetworkRef(network), { from: a.account.address, to: a.tokenAddress, data, value: 0n, speed });
+      prepared = await evm.prepareCall(toNetworkRef(network), { from: a.account.address, to, data, value: 0n, speed });
     } catch (err) {
       ChainsService.mapError(err);
     }
-    const analysis = await this.copilot.analyze({ userId, network, from: a.account.address, to: a.tokenAddress, value: 0n, data, feeBase: prepared.chosen.expectedFeeBase });
+    const analysis = await this.copilot.analyze({ userId, network, from: a.account.address, to, value: 0n, data, feeBase: prepared.chosen.expectedFeeBase });
     const intent = await this.prisma.transactionIntent.create({
       data: {
         userId,
@@ -144,7 +168,7 @@ export class ApprovalsService {
         networkId: network.id,
         assetId: null,
         kind: "APPROVAL_REVOKE",
-        toAddress: a.tokenAddress,
+        toAddress: to,
         amountBase: "0",
         unsignedTx: prepared.unsignedTx as Prisma.InputJsonValue,
         feeEstimate: {
@@ -165,7 +189,7 @@ export class ApprovalsService {
       unsignedTransaction: { family: "evm", ...prepared.unsignedTx },
       fee: { estimate: true, symbol: native.symbol, expected: fromBaseUnits(prepared.chosen.expectedFeeBase, native.decimals), max: fromBaseUnits(prepared.chosen.maxFeeBase, native.decimals) },
       analysis,
-      note: "Revoking needs an on-chain transaction signed by your wallet. The approval shows as revoked only after the allowance reads zero on-chain.",
+      note: "Revoking needs an on-chain transaction signed by your wallet. The approval shows as revoked only after the chain confirms it.",
     };
   }
 }

@@ -7,6 +7,7 @@ import { Card, CardHeader, EmptyState, Pill, RiskBadge, Switch } from "@/compone
 import { Sheet } from "@/components/ui/sheet";
 import { TokenBadge } from "@/components/ui/token-badge";
 import { CopilotReview, ErrorNote, SignAndSubmit, TxProgress } from "@/components/app/live-tx";
+import { TwoStepCard } from "@/components/app/security/two-step-card";
 import { errorMessage } from "@/lib/api/client";
 import { securityApi, walletsApi } from "@/lib/api/endpoints";
 import { Field, Input } from "@/components/ui/primitives";
@@ -14,11 +15,13 @@ import { signOwnershipMessage } from "@/lib/wallet/vault-store";
 import type { PreparedRevoke, TransactionDto } from "@/lib/api/types";
 import { getNetwork } from "@/lib/data/catalog";
 import { formatAmount, shortAddress, timeAgo } from "@/lib/format";
+import { scanSummary } from "@/lib/live/scan-summary";
 import { useLive } from "@/lib/live/session";
 import { usePrefs } from "@/lib/store/prefs";
 import { toast } from "@/lib/store/toast";
 import { useWallet } from "@/lib/store/wallet";
 import type { TokenApproval } from "@/lib/types";
+import { revokeIntent, type SigningIntent } from "@/lib/wallet/intent";
 import { hasVault } from "@/lib/wallet/vault-store";
 
 const BASIS: Record<string, string> = {
@@ -86,6 +89,7 @@ export function LiveOverview() {
             {!items.length && <li className="py-4 text-center text-[13px] text-ink-muted">Loading checks…</li>}
           </ul>
         </Card>
+        <TwoStepCard />
         <Card className="p-5">
           <CardHeader
             title="Signed-in sessions"
@@ -130,6 +134,7 @@ export function LiveApprovals() {
   const walletDtos = useLive((s) => s.walletDtos);
   const networks = useLive((s) => s.networks);
   const [scanning, setScanning] = useState(false);
+  const [unchecked, setUnchecked] = useState<string[]>([]);
   const [active, setActive] = useState<TokenApproval | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [prepared, setPrepared] = useState<PreparedRevoke | null>(null);
@@ -141,18 +146,22 @@ export function LiveApprovals() {
   const scan = async () => {
     if (!account) return;
     setScanning(true);
+    setUnchecked([]);
     let found = 0;
+    const failed: string[] = [];
     for (const n of evmNets) {
       try {
         const r = await securityApi.scanApprovals({ accountId: account.id, networkId: n.id });
         found += r.discovered;
       } catch {
-        /* one network failing doesn't stop the others */
+        failed.push(n.name); // one network failing doesn't stop the others
       }
     }
     await useLive.getState().sync(["security"]);
+    setUnchecked(failed);
     setScanning(false);
-    toast.info("Scan finished", found ? `${found} approval${found > 1 ? "s" : ""} found across ${evmNets.length} testnets.` : `No token approvals found across ${evmNets.length} testnets.`);
+    const summary = scanSummary(found, evmNets.length, failed);
+    toast[summary.tone](summary.title, summary.description);
   };
 
   const open = async (a: TokenApproval) => {
@@ -175,6 +184,16 @@ export function LiveApprovals() {
     setSubmitted(null);
   };
 
+  // A revoke signs exactly the removal call for the approval's kind, whatever the API prepared.
+  const revoke: { intent: SigningIntent | null; err: unknown } = { intent: null, err: null };
+  if (prepared && active && account) {
+    try {
+      revoke.intent = revokeIntent({ from: account.address, networkId: active.liveNetworkId ?? "", kind: active.kind, token: active.tokenAddress ?? "", spender: active.spenderAddress, maxFee: prepared.fee.max });
+    } catch (e) {
+      revoke.err = e;
+    }
+  }
+
   return (
     <div className="space-y-4">
       <Card className="p-5">
@@ -183,16 +202,22 @@ export function LiveApprovals() {
             <p className="flex items-center gap-2 text-[17px] font-medium tracking-snug">
               <ShieldCheck className="size-5 text-emerald-deep" /> Approval Firewall
             </p>
-            <p className="mt-1 max-w-xl text-[13.5px] text-ink-soft">Token approvals let apps spend your tokens. Revoking is an on-chain transaction you sign; an approval disappears only once the chain shows a zero allowance.</p>
+            <p className="mt-1 max-w-xl text-[13.5px] text-ink-soft">Approvals let apps spend your tokens or move your NFTs, directly or through Permit2. Revoking is an on-chain transaction you sign; an approval disappears only once the chain shows it removed.</p>
           </div>
           <Button size="sm" variant="secondary" leading={<Radar />} loading={scanning} disabled={!account} onClick={() => void scan()}>
             Scan for approvals
           </Button>
         </div>
       </Card>
+      {unchecked.length > 0 && (
+        <p role="status" className="flex gap-3 rounded-2xl bg-warning/10 p-3.5 text-[13px] text-ink-soft">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+          These networks couldn&apos;t be checked: {unchecked.join(", ")}. Approvals there may be missing from this list.
+        </p>
+      )}
       {approvals.length === 0 ? (
         <Card>
-          <EmptyState icon={ShieldCheck} title="No active approvals found" body="Scan the supported testnets to check this wallet's ERC-20 approvals." />
+          <EmptyState icon={ShieldCheck} title={unchecked.length ? "Nothing to show yet" : "No active approvals found"} body="Scan the supported testnets to check this wallet's token, NFT and Permit2 approvals." />
         </Card>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
@@ -210,7 +235,9 @@ export function LiveApprovals() {
                 </div>
                 <RiskBadge risk={a.risk} />
               </div>
-              <p className={cn("mt-3 text-[13px] font-medium", a.allowance === null ? "text-danger" : "text-ink")}>Spending limit: {a.allowance === null ? "Unlimited" : formatAmount(a.allowance, a.symbol)}</p>
+              <p className={cn("mt-3 text-[13px] font-medium", a.allowance === null || a.kind === "nft_operator" ? "text-danger" : "text-ink")}>
+                {a.kind === "nft_operator" ? "Can move every NFT in this collection" : `${a.kind === "permit2" ? "Permit2 limit" : "Spending limit"}: ${a.allowance === null ? "Unlimited" : formatAmount(a.allowance, a.symbol)}`}
+              </p>
               {a.reason && <p className="mt-1 text-[12.5px] text-ink-soft">{a.reason}</p>}
               <Button className="mt-3" size="sm" variant="destructive" onClick={() => void open(a)}>
                 Revoke
@@ -231,7 +258,11 @@ export function LiveApprovals() {
               <p className="text-[13px] text-ink-soft">
                 Network fee estimate: {prepared.fee.expected} {prepared.fee.symbol} (max {prepared.fee.max}). {prepared.note}
               </p>
-              <SignAndSubmit walletId={account.walletId} from={account.address} intentId={prepared.intentId} unsigned={prepared.unsignedTransaction} expiresAt={prepared.expiresAt} label="Sign and revoke" onSubmitted={setSubmitted} />
+              {revoke.intent ? (
+                <SignAndSubmit walletId={account.walletId} intent={revoke.intent} intentId={prepared.intentId} unsigned={prepared.unsignedTransaction} expiresAt={prepared.expiresAt} label="Sign and revoke" onSubmitted={setSubmitted} />
+              ) : (
+                <ErrorNote err={revoke.err} />
+              )}
             </>
           )}
           {submitted && (
@@ -251,7 +282,7 @@ export function LiveApprovals() {
 
 /** Live backup status, plus whether this browser holds each wallet's encrypted keys. */
 /** Signs the server's challenge on this device (EIP-191) to prove the address is yours. Authorises nothing. */
-function ProveOwnership({ walletId, accountId, onDone }: { walletId: string; accountId: string; onDone: () => void }) {
+function ProveOwnership({ walletId, account, onDone }: { walletId: string; account: { id: string; address: string }; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
@@ -260,9 +291,9 @@ function ProveOwnership({ walletId, accountId, onDone }: { walletId: string; acc
     setBusy(true);
     setErr(null);
     try {
-      const c = await walletsApi.ownershipChallenge(walletId, accountId);
-      const signature = await signOwnershipMessage(walletId, pw, c.message);
-      await walletsApi.ownershipProof(walletId, accountId, { challengeId: c.challengeId, signature });
+      const c = await walletsApi.ownershipChallenge(walletId, account.id);
+      const signature = await signOwnershipMessage(walletId, pw, c.message, { address: account.address, accountId: account.id });
+      await walletsApi.ownershipProof(walletId, account.id, { challengeId: c.challengeId, signature });
       toast.success("Ownership proven", "PAYZEN verified the signature. Nothing was authorised or moved.");
       setOpen(false);
       onDone();
@@ -329,7 +360,7 @@ export function LiveRecovery() {
                   Import here
                 </Button>
               ) : walletDtos.find((d) => d.id === w.id)?.accounts.some((a) => a.family === "evm" && !a.ownershipVerified) ? (
-                <ProveOwnership walletId={w.id} accountId={walletDtos.find((d) => d.id === w.id)!.accounts.find((a) => a.family === "evm" && !a.ownershipVerified)!.id} onDone={() => void useLive.getState().sync(["wallets", "security"])} />
+                <ProveOwnership walletId={w.id} account={walletDtos.find((d) => d.id === w.id)!.accounts.find((a) => a.family === "evm" && !a.ownershipVerified)!} onDone={() => void useLive.getState().sync(["wallets", "security"])} />
               ) : !w.backedUp ? (
                 <Button size="sm" href={`/onboarding/backup?wallet=${w.id}`}>
                   Back up

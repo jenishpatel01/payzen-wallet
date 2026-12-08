@@ -85,5 +85,15 @@
     "transformIgnorePatterns": [
       "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|react-native-svg|lucide-react-native|@scure/.*|@noble/.*|viem|ox|abitype|@adraffy/.*)"
     ]
+  },
+  "overrides": {
+    "glob": "^14.0.6",
+    "test-exclude": "^7.0.2",
+    "minimatch@^9.0.0": "^11.0.10",
+    "minimatch@^10.0.0": "^11.0.10",
+    "minimatch@^11.0.0": "^11.0.10",
+    "viem": {
+      "ws": "^8.23.0"
+    }
   }
 }

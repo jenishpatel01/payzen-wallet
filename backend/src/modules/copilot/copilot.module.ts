@@ -8,6 +8,7 @@ import { ChainsService } from "../chains/chains.service.js";
 import { WalletsModule } from "../wallets/wallets.module.js";
 import { WalletsService } from "../wallets/wallets.service.js";
 import { CopilotService } from "./copilot.service.js";
+import { NoThreatIntelProvider, THREAT_INTEL_PROVIDER } from "./risk/threat-intel.js";
 
 const AnalyzeBody = z.strictObject({
   networkId: z.string().max(40),
@@ -55,5 +56,11 @@ class CopilotController {
   }
 }
 
-@Module({ imports: [WalletsModule], controllers: [CopilotController], providers: [CopilotService], exports: [CopilotService] })
+@Module({
+  imports: [WalletsModule],
+  controllers: [CopilotController],
+  // No threat-intelligence provider ships with PAYZEN; bind a real one here when one is contracted.
+  providers: [CopilotService, { provide: THREAT_INTEL_PROVIDER, useClass: NoThreatIntelProvider }],
+  exports: [CopilotService],
+})
 export class CopilotModule {}

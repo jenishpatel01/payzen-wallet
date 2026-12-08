@@ -166,6 +166,10 @@ export interface TokenApproval {
   risk: RiskLevel;
   verified: boolean;
   reason?: string;
+  /** Live approvals: the token or collection, the approval kind, and the PAYZEN network id. */
+  tokenAddress?: string;
+  kind?: "erc20" | "nft_operator" | "permit2";
+  liveNetworkId?: string;
 }
 
 export interface ConnectedApp {

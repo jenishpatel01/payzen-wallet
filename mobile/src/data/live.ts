@@ -163,11 +163,17 @@ export const live = {
           id: a.id,
           token: a.token.symbol ?? a.token.address,
           tokenAddress: a.token.address,
+          kind: a.kind ?? "erc20",
           networkId: a.networkId,
           spender: a.spender.label ?? "Unrecognised spender",
           spenderAddress: a.spender.address,
           networkName: a.networkId,
-          allowance: a.allowance ? (a.allowance.unlimited ? "Unlimited" : `${a.allowance.formatted} ${a.token.symbol ?? ""}`.trim()) : "Not checked yet",
+          allowance:
+            a.kind === "nft_operator"
+              ? "Every NFT in this collection"
+              : a.allowance
+                ? (a.allowance.unlimited ? "Unlimited" : `${a.allowance.formatted} ${a.token.symbol ?? ""}`.trim()) + (a.kind === "permit2" ? " via Permit2" : "")
+                : "Not checked yet",
           unlimited: a.allowance?.unlimited ?? false,
           status: a.status,
           notes: a.riskIndicators,

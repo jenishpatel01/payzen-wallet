@@ -21,6 +21,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
+import { nftOperatorAbi, permit2Abi, PERMIT2_ADDRESS } from "./approvals-abi.js";
 import { arbitrum, arbitrumSepolia, avalanche, avalancheFuji, base, baseSepolia, bsc, bscTestnet, mainnet, optimism, optimismSepolia, polygon, polygonAmoy, sepolia } from "viem/chains";
 import {
   BroadcastRejectedError,
@@ -215,6 +216,20 @@ export class EvmAdapter implements ChainAdapter {
     }
   }
 
+  /**
+   * Log queries read nothing the caller controls, so any failure is the provider's: public
+   * endpoints refuse wide ranges or queries without a contract address.
+   */
+  private logScan<T>(network: NetworkRef, fn: (c: PublicClient) => Promise<T>): Promise<T> {
+    return this.rpc(network, async (c) => {
+      try {
+        return await fn(c);
+      } catch (err) {
+        throw new RpcUnavailableError(network.id, err);
+      }
+    });
+  }
+
   async getBalance(network: NetworkRef, asset: AssetRef, owner: string): Promise<Balance> {
     return this.rpc(network, async (c) => {
       const atBlock = await c.getBlockNumber({ cacheTime: 0 });
@@ -336,14 +351,55 @@ export class EvmAdapter implements ChainAdapter {
 
   /** Approval(owner, spender) logs in a bounded block window (discovery for the Approval Firewall). */
   async scanApprovalLogs(network: NetworkRef, owner: string, fromBlock: bigint, toBlock: bigint) {
-    return this.rpc(network, async (c) => {
+    return this.logScan(network, async (c) => {
       const logs = await c.getLogs({
         event: erc20Abi.find((x) => x.type === "event" && x.name === "Approval") as Extract<(typeof erc20Abi)[number], { type: "event"; name: "Approval" }>,
         args: { owner: getAddress(owner) },
         fromBlock,
         toBlock,
+        // ERC-721 Approval has the same signature with tokenId indexed (4 topics): not an allowance.
+        strict: true,
       });
       return logs.map((l) => ({ token: l.address.toLowerCase(), spender: lower(l.args.spender), blockNumber: l.blockNumber }));
+    });
+  }
+
+  /** ERC-721 / ERC-1155 ApprovalForAll(owner, operator, approved) logs for an owner. */
+  async scanOperatorApprovalLogs(network: NetworkRef, owner: string, fromBlock: bigint, toBlock: bigint) {
+    return this.logScan(network, async (c) => {
+      const event = nftOperatorAbi.find((x) => x.type === "event" && x.name === "ApprovalForAll") as Extract<(typeof nftOperatorAbi)[number], { type: "event"; name: "ApprovalForAll" }>;
+      const logs = await c.getLogs({ event, args: { owner: getAddress(owner) }, fromBlock, toBlock, strict: true });
+      return logs.map((l) => ({ token: l.address.toLowerCase(), spender: lower(l.args.operator), blockNumber: l.blockNumber }));
+    });
+  }
+
+  /** Permit2 Approval and Permit logs for an owner: allowances kept inside the Permit2 contract. */
+  async scanPermit2Logs(network: NetworkRef, owner: string, fromBlock: bigint, toBlock: bigint) {
+    return this.logScan(network, async (c) => {
+      const out: { token: string; spender: string; blockNumber: bigint | null }[] = [];
+      for (const name of ["Approval", "Permit"] as const) {
+        const event = permit2Abi.find((x) => x.type === "event" && x.name === name) as Extract<(typeof permit2Abi)[number], { type: "event"; name: "Approval" }>;
+        const logs = await c.getLogs({ address: getAddress(PERMIT2_ADDRESS), event, args: { owner: getAddress(owner) }, fromBlock, toBlock, strict: true });
+        for (const l of logs) out.push({ token: lower(l.args.token), spender: lower(l.args.spender), blockNumber: l.blockNumber });
+      }
+      return out;
+    });
+  }
+
+  async readOperatorApproval(network: NetworkRef, collection: string, owner: string, operator: string) {
+    return this.rpc(network, async (c) => {
+      const atBlock = await c.getBlockNumber({ cacheTime: 0 });
+      const approved = await c.readContract({ address: getAddress(collection), abi: nftOperatorAbi, functionName: "isApprovedForAll", args: [getAddress(owner), getAddress(operator)], blockNumber: atBlock });
+      return { approved, atBlock };
+    });
+  }
+
+  /** Permit2 allowance: amount (uint160) and expiry (unix seconds; 0 = never set). */
+  async readPermit2Allowance(network: NetworkRef, owner: string, token: string, spender: string) {
+    return this.rpc(network, async (c) => {
+      const atBlock = await c.getBlockNumber({ cacheTime: 0 });
+      const [amount, expiration] = await c.readContract({ address: getAddress(PERMIT2_ADDRESS), abi: permit2Abi, functionName: "allowance", args: [getAddress(owner), getAddress(token), getAddress(spender)], blockNumber: atBlock });
+      return { amount, expiration: Number(expiration), atBlock };
     });
   }
 
@@ -531,7 +587,7 @@ export class EvmAdapter implements ChainAdapter {
 
   /** Passive per-network provider statistics of the pools created so far (no RPC calls). */
   poolStats(): PoolReport[] {
-    return [...this.pools].map(([networkId, pool]) => ({ networkId, providers: pool.stats(), quorumCapable: pool.size >= 2 }));
+    return [...this.pools].map(([networkId, pool]) => ({ networkId, providers: pool.stats(), quorumCapable: pool.size >= 2, disagreements: pool.disagreements }));
   }
 
   private providerReport(network: NetworkRef) {
