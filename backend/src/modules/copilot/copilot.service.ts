@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { decodeFunctionData, erc20Abi, parseAbi, type Hex } from "viem";
 import { fromBaseUnits, MAX_UINT256 } from "../../common/amounts.js";
 import { PrismaService } from "../../infra/prisma.service.js";
@@ -7,6 +7,9 @@ import { RpcUnavailableError } from "../chains/chain.types.js";
 import { ChainsService, toNetworkRef } from "../chains/chains.service.js";
 import { displayAddress } from "../wallets/wallets.service.js";
 import { PERMIT2_ADDRESS, permit2Abi, UNLIMITED_FLOOR } from "../chains/approvals-abi.js";
+import { evaluateRules, levelOf } from "./risk/rules.js";
+import { lookupThreats, THREAT_INTEL_PROVIDER, type ThreatIntelProvider, type ThreatIntelStatus } from "./risk/threat-intel.js";
+import type { PermissionFact, RiskFacts, RiskIndicator, RiskLevel } from "./risk/types.js";
 
 /**
  * Transaction Copilot (backend foundation).
@@ -25,13 +28,7 @@ const EXTRA_ABI = parseAbi([
 ]);
 
 
-export type Basis = "verified" | "heuristic";
-export interface RiskIndicator {
-  code: string;
-  severity: "info" | "low" | "medium" | "high";
-  basis: Basis;
-  message: string;
-}
+export type { Basis, RiskIndicator, RiskLevel } from "./risk/types.js";
 
 export interface CopilotInput {
   userId: string;
@@ -59,10 +56,16 @@ export interface CopilotAnalysis {
   amount: { base: string; formatted: string } | null;
   estimatedFee: { base: string; formatted: string; symbol: string } | null;
   decodedCall: { function: string; args: Record<string, string> } | null;
-  requestedPermissions: { kind: string; token: string | null; spender: string; amount: string | null; unlimited: boolean }[];
+  requestedPermissions: { kind: string; token: string | null; spender: string; amount: string | null; unlimited: boolean; revokes: boolean }[];
   riskIndicators: RiskIndicator[];
+  /** Highest indicator severity, capped at "high" for clients that predate "critical". */
   riskLevel: "low" | "medium" | "high";
+  /** Full scale: low, medium, high, critical. */
+  riskSeverity: RiskLevel;
   riskLevelBasis: "heuristic";
+  /** Always false: the analysis informs, it never blocks a transaction. */
+  blocking: false;
+  threatIntel: ThreatIntelStatus;
   warnings: string[];
   limitations: string[];
   analysisTimestamp: string;
@@ -73,6 +76,7 @@ export class CopilotService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly chains: ChainsService,
+    @Inject(THREAT_INTEL_PROVIDER) private readonly threatIntel: ThreatIntelProvider,
   ) {}
 
   async analyze(input: CopilotInput): Promise<CopilotAnalysis> {
@@ -81,17 +85,15 @@ export class CopilotService {
     // Canonical form: EVM lower-case hex; Solana base58 is case-sensitive and kept as-is.
     const canon = (a: string) => (family === "EVM" ? a.toLowerCase() : a);
     const to = canon(input.to);
-    const indicators: RiskIndicator[] = [];
-    const limitations: string[] = [
-      "No threat-intelligence provider is configured, so known-scam address lists were not checked.",
-      "This analysis can miss risks. Only sign transactions you understand and expect.",
-    ];
+    const limitations: string[] = ["This analysis can miss risks. Only sign transactions you understand and expect."];
     if (input.network.isTestnet) limitations.push("Testnet: assets have no market value.");
 
-    // ── Decode calldata (verified) ─────────────────────────────────────────
+    // ── Decode calldata (verified facts) ───────────────────────────────────
     let action: CopilotAnalysis["action"] = input.data && input.data !== "0x" ? "contract_call" : "native_transfer";
     let decodedCall: CopilotAnalysis["decodedCall"] = null;
-    const permissions: CopilotAnalysis["requestedPermissions"] = [];
+    let decodedFunction: string | null = null;
+    let undecodedCall = false;
+    const permissions: PermissionFact[] = [];
     let recipient = to;
     let amountBase = input.amountBase ?? (action === "native_transfer" ? input.value : null);
     // Solana/TRON token transfers arrive with the real recipient in `to` (no calldata to decode).
@@ -99,28 +101,24 @@ export class CopilotService {
 
     if (family === "EVM" && input.data && input.data !== "0x") {
       const decoded = tryDecode(input.data as Hex, to);
+      if (!decoded) undecodedCall = true;
+      else {
+        decodedFunction = decoded.functionName;
+        decodedCall = { function: decoded.functionName, args: Object.fromEntries(decoded.args.map((v, i) => [decoded.names[i] ?? `arg${i}`, typeof v === "object" ? JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)) : String(v)])) };
+      }
       if (decoded?.source === "permit2") {
         // Only calls to the canonical Permit2 address are read as Permit2 calls.
-        decodedCall = { function: decoded.functionName, args: Object.fromEntries(decoded.args.map((v, i) => [decoded.names[i] ?? `arg${i}`, typeof v === "object" ? JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)) : String(v)])) };
         if (decoded.functionName === "approve") {
           const [token, spender, amountRaw, expiration] = decoded.args as [string, string, bigint, number];
           const amount = BigInt(String(amountRaw));
           action = "token_approval";
-          permissions.push({ kind: "permit2_allowance", token: canon(token), spender: canon(spender), amount: amount.toString(), unlimited: amount >= UNLIMITED_FLOOR });
+          permissions.push({ kind: "permit2_allowance", token: canon(token), spender: canon(spender), amount: amount.toString(), unlimited: amount >= UNLIMITED_FLOOR, revokes: amount === 0n, expiration: Number(expiration) });
           recipient = canon(spender);
-          if (amount === 0n) indicators.push({ code: "APPROVAL_REVOCATION", severity: "info", basis: "verified", message: "This sets a Permit2 allowance to zero." });
-          else
-            indicators.push({
-              code: "PERMIT2_APPROVAL",
-              severity: amount >= UNLIMITED_FLOOR ? "high" : "medium",
-              basis: "verified",
-              message: `Lets the spender move ${amount >= UNLIMITED_FLOOR ? "an unlimited amount" : "up to the amount shown"} of this token through Permit2 until ${new Date(Number(expiration) * 1000).toISOString()}.`,
-            });
         } else if (decoded.functionName === "lockdown") {
-          indicators.push({ code: "APPROVAL_REVOCATION", severity: "info", basis: "verified", message: "This removes Permit2 allowances (revokes spending permission)." });
+          for (const pair of (decoded.args[0] ?? []) as { token: string; spender: string }[])
+            permissions.push({ kind: "permit2_allowance", token: canon(pair.token), spender: canon(pair.spender), amount: "0", unlimited: false, revokes: true });
         }
       } else if (decoded) {
-        decodedCall = { function: decoded.functionName, args: Object.fromEntries(decoded.args.map((v, i) => [decoded.names[i] ?? `arg${i}`, String(v)])) };
         const [a0, a1] = decoded.args as [unknown, unknown];
         switch (decoded.functionName) {
           case "transfer":
@@ -132,34 +130,22 @@ export class CopilotService {
           case "increaseAllowance": {
             action = "token_approval";
             const amount = BigInt(String(a1));
-            const unlimited = amount >= UNLIMITED_FLOOR;
-            permissions.push({ kind: "erc20_allowance", token: to, spender: canon(String(a0)), amount: amount.toString(), unlimited });
-            if (amount === 0n)
-              indicators.push({ code: "APPROVAL_REVOCATION", severity: "info", basis: "verified", message: "This sets the allowance to zero (revokes spending permission)." });
-            else if (unlimited)
-              indicators.push({ code: "UNLIMITED_APPROVAL", severity: "high", basis: "verified", message: "Grants an unlimited allowance: the spender can move all of this token, now and later, until revoked." });
-            else indicators.push({ code: "TOKEN_APPROVAL", severity: "medium", basis: "verified", message: "Grants another address permission to spend this token up to the amount shown." });
+            permissions.push({ kind: "erc20_allowance", token: to, spender: canon(String(a0)), amount: amount.toString(), unlimited: amount >= UNLIMITED_FLOOR, revokes: decoded.functionName === "approve" && amount === 0n });
             recipient = canon(String(a0));
             break;
           }
           case "setApprovalForAll":
             action = "nft_operator_approval";
-            permissions.push({ kind: "operator_all", token: to, spender: canon(String(a0)), amount: null, unlimited: a1 === true });
-            if (a1 === true)
-              indicators.push({ code: "OPERATOR_APPROVAL_ALL", severity: "high", basis: "verified", message: "Lets the operator move every NFT in this collection from your wallet." });
-            else indicators.push({ code: "APPROVAL_REVOCATION", severity: "info", basis: "verified", message: "This removes the operator's permission over this collection." });
+            permissions.push({ kind: "operator_all", token: to, spender: canon(String(a0)), amount: null, unlimited: a1 === true, revokes: a1 !== true });
             recipient = canon(String(a0));
             break;
-          case "permit":
+          case "permit": {
             action = "permit_signature";
-            permissions.push({ kind: "permit", token: to, spender: canon(String(a1)), amount: String(decoded.args[2]), unlimited: BigInt(String(decoded.args[2])) >= UNLIMITED_FLOOR });
+            const amount = BigInt(String(decoded.args[2]));
+            permissions.push({ kind: "permit", token: to, spender: canon(String(a1)), amount: amount.toString(), unlimited: amount >= UNLIMITED_FLOOR, revokes: amount === 0n });
             break;
-          case "transferFrom":
-            indicators.push({ code: "TRANSFER_FROM", severity: "medium", basis: "verified", message: "Moves tokens using an existing allowance." });
-            break;
+          }
         }
-      } else {
-        indicators.push({ code: "UNDECODED_CALL", severity: "medium", basis: "heuristic", message: "PAYZEN can't decode this contract call. Make sure you trust the app that requested it." });
       }
     }
 
@@ -179,32 +165,43 @@ export class CopilotService {
     const previous = await this.prisma.transaction.findFirst({ where: { userId: input.userId, toAddress: recipient, status: "CONFIRMED" } });
     const contact = contacts.find((c) => c.address === recipient);
 
-    if ((action === "native_transfer" || action === "token_transfer") && !contact && !own && !previous)
-      indicators.push({ code: "NEW_RECIPIENT", severity: "low", basis: "verified", message: "You haven't sent to this address from PAYZEN before." });
-
-    // Address poisoning: same visible prefix/suffix as a known address, different in the middle (heuristic).
+    // Address poisoning: same visible prefix/suffix as a known address, different in the middle.
     const known = contacts.map((c) => ({ address: c.address, name: c.name }));
     const pastTo = await this.prisma.transaction.findMany({ where: { userId: input.userId, status: "CONFIRMED", network: { family } }, select: { toAddress: true }, distinct: ["toAddress"], take: 200 });
     for (const t of pastTo) known.push({ address: t.toAddress, name: "an address you've paid before" });
     const look = known.find((k) => k.address !== recipient && lookalike(k.address, recipient, family === "EVM"));
-    if (look)
-      indicators.push({
-        code: "ADDRESS_LOOKALIKE",
-        severity: "high",
-        basis: "heuristic",
-        message: `This address starts and ends like ${look.name}'s but is different. This is a common scam (address poisoning). Check every character.`,
-      });
 
-    if (permissions.length && isContract === false)
-      indicators.push({ code: "APPROVAL_TO_EOA", severity: "high", basis: "heuristic", message: "The spender is a regular wallet, not a contract. Legitimate apps almost always use contracts." });
-    if (action === "token_transfer" && recipient === canon(input.asset?.contractAddress ?? to))
-      indicators.push({ code: "SEND_TO_TOKEN_CONTRACT", severity: "high", basis: "verified", message: "You're sending tokens to the token's own contract. They will most likely be lost." });
-    if (input.asset && amountBase !== null && input.balanceBase && input.balanceBase > 0n && amountBase * 100n > input.balanceBase * 80n)
-      indicators.push({ code: "LARGE_SHARE_OF_BALANCE", severity: "low", basis: "verified", message: `This moves ${Number((amountBase * 100n) / input.balanceBase)}% of your ${input.asset.symbol} on ${input.network.name}.` });
-    if (action === "native_transfer" && isContract)
-      indicators.push({ code: "NATIVE_TO_CONTRACT", severity: "info", basis: "verified", message: "The destination is a contract. Make sure it's meant to receive funds directly." });
+    // ── Threat intelligence (only from a configured provider) ──────────────
+    const threat = await lookupThreats(this.threatIntel, { networkId: input.network.id, family, addresses: [...new Set([to, recipient])] });
+    if (threat.status.status === "not_configured") limitations.unshift("No threat-intelligence provider is configured, so known-scam address lists were not checked.");
+    else if (threat.status.status === "unavailable") limitations.unshift(`The threat-intelligence provider (${threat.status.provider}) didn't answer, so known-scam lists were not checked this time.`);
+    else limitations.unshift(`Checked against ${threat.status.provider}. Not being listed doesn't mean an address is safe.`);
 
-    const riskLevel = indicators.some((i) => i.severity === "high") ? "high" : indicators.some((i) => i.severity === "medium") ? "medium" : "low";
+    // ── Rules ───────────────────────────────────────────────────────────────
+    const facts: RiskFacts = {
+      family,
+      network: { id: input.network.id, name: input.network.name, isTestnet: input.network.isTestnet },
+      action,
+      to,
+      recipient,
+      decodedFunction,
+      undecodedCall,
+      permissions,
+      recipientIsContract: isContract,
+      contactName: contact?.name ?? null,
+      ownAccount: !!own,
+      previouslyPaid: !!previous,
+      lookalikeOf: look?.name ?? null,
+      asset: input.asset ? { symbol: input.asset.symbol, contractAddress: input.asset.contractAddress ? canon(input.asset.contractAddress) : null } : null,
+      amountBase,
+      balanceBase: input.balanceBase ?? null,
+      threats: threat.signals,
+      threatProvider: threat.status.provider,
+    };
+    const { indicators, failedRules } = evaluateRules(facts);
+    if (failedRules.length) limitations.push(`Some checks couldn't run (${failedRules.join(", ")}), so this review is incomplete.`);
+    const riskSeverity = levelOf(indicators);
+    const riskLevel = riskSeverity === "critical" ? "high" : riskSeverity;
     const asset = input.asset ?? null;
     const nativeAsset = await this.prisma.supportedAsset.findFirst({ where: { networkId: input.network.id, kind: "NATIVE" } });
     const amount = amountBase !== null && (asset || action === "native_transfer")
@@ -237,11 +234,14 @@ export class CopilotService {
           ? { base: input.feeBase.toString(), formatted: fromBaseUnits(input.feeBase, nativeAsset.decimals), symbol: nativeAsset.symbol }
           : null,
       decodedCall,
-      requestedPermissions: permissions.map((p) => ({ ...p, amount: p.unlimited ? "unlimited" : p.amount, token: p.token ? displayAddress(family, p.token) : null, spender: displayAddress(family, p.spender) })),
+      requestedPermissions: permissions.map((p) => ({ kind: p.kind, amount: p.unlimited ? "unlimited" : p.amount, unlimited: p.unlimited, revokes: p.revokes, token: p.token ? displayAddress(family, p.token) : null, spender: displayAddress(family, p.spender) })),
       riskIndicators: indicators,
       riskLevel,
+      riskSeverity,
       riskLevelBasis: "heuristic",
-      warnings: indicators.filter((i) => i.severity === "high").map((i) => i.message),
+      blocking: false,
+      threatIntel: threat.status,
+      warnings: indicators.filter((i) => i.severity === "high" || i.severity === "critical").map((i) => i.message),
       limitations,
       analysisTimestamp: new Date().toISOString(),
     };
