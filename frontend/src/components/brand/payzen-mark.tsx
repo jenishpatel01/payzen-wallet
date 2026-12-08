@@ -52,7 +52,7 @@ export function PayzenLockup({
       <span className="flex flex-col leading-none">
         <span className={cn("font-display text-[15px] font-bold tracking-[0.14em]", theme === "dark" ? "text-paper" : "text-ink")}>
           PAYZEN
-        </span>
+        </span>{" "}
         {!compact && (
           <span className={cn("mt-1 text-[8.5px] font-medium tracking-[0.46em]", theme === "dark" ? "text-silver" : "text-ink-muted")}>
             WALLET

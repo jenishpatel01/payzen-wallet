@@ -17,7 +17,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
       <aside className="relative hidden p-4 lg:block">
         <div className="pz-tile relative flex h-full flex-col overflow-hidden rounded-[2.5rem] p-10 text-paper">
           <div aria-hidden className="absolute inset-0 bg-[radial-gradient(70%_60%_at_50%_110%,rgb(0_201_135/0.25),transparent_70%)]" />
-          <Link href="/" className="relative w-fit" aria-label="PAYZEN home">
+          <Link href="/" className="relative w-fit" aria-label="PAYZEN Wallet home">
             <PayzenLockup theme="dark" />
           </Link>
           <div className="relative flex flex-1 items-center justify-center">
@@ -37,7 +37,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
       </aside>
       <main className="flex flex-col px-5 py-6 sm:px-10">
         <div className="flex items-center justify-between">
-          <Link href="/" className="lg:hidden" aria-label="PAYZEN home">
+          <Link href="/" className="lg:hidden" aria-label="PAYZEN Wallet home">
             <PayzenLockup compact />
           </Link>
           <div className="ml-auto flex items-center gap-3">

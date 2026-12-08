@@ -54,7 +54,7 @@ function WalletSelector() {
           <ChevronDown className="size-3.5 text-silver" />
         </span>
       }
-      triggerLabel="Choose wallet"
+      triggerLabel={`${current} (choose wallet)`}
       triggerClassName="h-10 rounded-full px-3.5"
     />
   );
@@ -83,7 +83,7 @@ function NetworkSelector() {
           <ChevronDown className="size-3.5 text-silver" />
         </span>
       }
-      triggerLabel="Choose network"
+      triggerLabel={`${current} (choose network)`}
       triggerClassName="h-10 rounded-full px-3.5"
     />
   );
@@ -206,7 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="mx-auto flex max-w-[1500px] gap-6 px-3 sm:px-5 lg:px-6">
         {/* Sidebar (desktop) */}
         <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col py-5 lg:flex" aria-label="App">
-          <Link href="/" className="px-3 py-2" aria-label="PAYZEN home">
+          <Link href="/" className="px-3 py-2" aria-label="PAYZEN Wallet home">
             <PayzenLockup />
           </Link>
           <nav className="mt-6 flex-1 space-y-0.5" aria-label="Primary">
