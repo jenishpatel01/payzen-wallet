@@ -422,3 +422,21 @@ tests:
             exp_annotations:
               summary: "production: RPC endpoint rpc.example (ethereum-sepolia) reports the wrong chain"
               runbook: docs/security/incident-response.md#rpc-or-provider-compromise
+
+  - name: busy sign-in refusals open a ticket; a handful during one burst does not
+    interval: 1m
+    input_series:
+      # 1 refusal a minute for 20 minutes in production.
+      - series: 'payzen_http_server_errors_total{env="production", instance="api:4000", code="SERVER_BUSY"}'
+        values: "0+1x20"
+      # 4 refusals in one minute in staging, then none.
+      - series: 'payzen_http_server_errors_total{env="staging", instance="api:4000", code="SERVER_BUSY"}'
+        values: "0 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: PayzenSignInsRefusedBusy
+        exp_alerts:
+          - exp_labels: { severity: ticket, env: production }
+            exp_annotations:
+              summary: "production: 10 sign-ins refused as busy in 10 minutes"
+              runbook: docs/monitoring.md#payzensigninsrefusedbusy

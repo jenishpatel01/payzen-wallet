@@ -190,6 +190,16 @@ Redis is configured but unreachable; each instance counts limits separately (lim
 instance count) until it returns. Requests are not blocked or failed by this. Check the Redis
 provider. Readiness does not depend on Redis.
 
+### PayzenSignInsRefusedBusy
+
+Each instance runs at most `PASSWORD_HASH_CONCURRENCY` password hashes (argon2id, 64 MiB each) and
+refuses a sign-in, sign-up or password confirmation with `503 SERVER_BUSY` and `Retry-After` when it
+has waited `PASSWORD_HASH_MAX_WAIT_MS` for a slot. The refusal is instant and is never counted as a
+wrong password. Look at `payzen_password_hash_slots{state="waiting"}`: a sustained queue means more
+sign-ins than the CPU can hash. Add CPU or instances; don't lower the hash cost. A short burst
+(a credential-stuffing attempt, many clients reconnecting after an outage) clears by itself; check
+`PayzenLoginFailureSurge` alongside. Measured capacity: [performance-baselines.md](release/performance-baselines.md).
+
 ## Error tracking (Sentry, optional)
 
 Implemented in [`error-reporting.service.ts`](../backend/src/infra/error-reporting.service.ts),

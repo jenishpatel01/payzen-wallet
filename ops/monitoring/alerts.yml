@@ -163,6 +163,17 @@ groups:
           summary: "{{ $labels.env }}: rate limits running per instance (Redis unavailable)"
           runbook: docs/monitoring.md#payzenratelimitfallback
 
+      - alert: PayzenSignInsRefusedBusy
+        # Password checks queued past PASSWORD_HASH_MAX_WAIT_MS: sign-ins, sign-ups and password
+        # confirmations are being refused with 503 SERVER_BUSY. Below the 5xx-rate alert when
+        # read traffic is high, so it gets its own rule.
+        expr: sum by (env) (increase(payzen_http_server_errors_total{code="SERVER_BUSY"}[10m])) >= 5
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.env }}: {{ $value | humanize }} sign-ins refused as busy in 10 minutes"
+          runbook: docs/monitoring.md#payzensigninsrefusedbusy
+
   - name: payzen-backups
     rules:
       - alert: PayzenBackupFailed
