@@ -1,0 +1,89 @@
+# Security scans that complement CI (which already runs npm audit on production dependencies,
+# Trivy on the container images, and gitleaks in secret-scan.yml):
+#  - Semgrep SAST over the application sources (public rule packs, no account, no upload),
+#  - OSV-Scanner over all three lockfiles, dev dependencies and the mobile app included,
+#  - a dependency license check against ops/security/license-policy.json.
+# Also runs weekly, because new advisories appear without any change to the code.
+# Exceptions are reviewed and documented: osv-scanner.toml files (with an expiry date), nosemgrep
+# comments (with a reason), the license policy. See docs/security/security-testing.md.
+name: Security scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  semgrep:
+    name: Semgrep (SAST)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # semgrep 1.187.0, pinned by digest
+      SEMGREP_IMAGE: semgrep/semgrep@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan backend, web and mobile sources
+        # One scan; every finding is listed. Blocking: ERROR severity. WARNING/INFO findings were
+        # triaged in docs/security/security-testing.md and don't fail the job.
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
+            -v "$GITHUB_WORKSPACE:/src" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --metrics=off --timeout 30 --quiet --json -o /src/semgrep.json \
+              --config p/javascript --config p/typescript --config p/react --config p/nodejsscan \
+              --exclude generated \
+              backend/src frontend/src mobile/src
+          jq -r '"Scanned \(.paths.scanned | length) files: \(.results | length) findings, \(.errors | length) scan errors"' semgrep.json
+          jq -r '.results[] | "\(.extra.severity) \(.check_id) \(.path):\(.start.line)"' semgrep.json | sort
+          blocking=$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' semgrep.json)
+          scanned=$(jq '.paths.scanned | length' semgrep.json)
+          echo "### Semgrep: $blocking blocking finding(s) in $scanned files" >> "$GITHUB_STEP_SUMMARY"
+          # A scan that silently covered nothing must not pass.
+          [ "$scanned" -gt 100 ] || { echo "Semgrep scanned only $scanned files"; exit 1; }
+          [ "$blocking" -eq 0 ]
+
+  osv:
+    name: OSV-Scanner (all lockfiles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # osv-scanner 2.7.1, pinned by digest
+      OSV_IMAGE: ghcr.io/google/osv-scanner@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan backend, web and mobile lockfiles
+        # Fails on any advisory not listed in backend/osv-scanner.toml or mobile/osv-scanner.toml.
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" "$OSV_IMAGE" scan source \
+            --lockfile /src/backend/package-lock.json \
+            --lockfile /src/frontend/package-lock.json \
+            --lockfile /src/mobile/package-lock.json
+
+  licenses:
+    name: Dependency licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Check every locked package against the policy
+        run: node ops/security/check-licenses.mjs backend/package-lock.json frontend/package-lock.json mobile/package-lock.json
