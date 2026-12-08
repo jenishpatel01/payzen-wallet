@@ -6,6 +6,7 @@ import type { BlockchainNetwork, SupportedAsset } from "../../generated/prisma/c
 import { RpcUnavailableError } from "../chains/chain.types.js";
 import { ChainsService, toNetworkRef } from "../chains/chains.service.js";
 import { displayAddress } from "../wallets/wallets.service.js";
+import { PERMIT2_ADDRESS, permit2Abi, UNLIMITED_FLOOR } from "../chains/approvals-abi.js";
 
 /**
  * Transaction Copilot (backend foundation).
@@ -23,8 +24,6 @@ const EXTRA_ABI = parseAbi([
   "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
 ]);
 
-/** Unlimited-in-practice threshold: ≥ 2^255 (wallets often use max uint256 or max uint160). */
-const UNLIMITED_FLOOR = 1n << 160n;
 
 export type Basis = "verified" | "heuristic";
 export interface RiskIndicator {
@@ -99,8 +98,28 @@ export class CopilotService {
     if (family !== "EVM" && input.asset && input.asset.kind !== "NATIVE") action = "token_transfer";
 
     if (family === "EVM" && input.data && input.data !== "0x") {
-      const decoded = tryDecode(input.data as Hex);
-      if (decoded) {
+      const decoded = tryDecode(input.data as Hex, to);
+      if (decoded?.source === "permit2") {
+        // Only calls to the canonical Permit2 address are read as Permit2 calls.
+        decodedCall = { function: decoded.functionName, args: Object.fromEntries(decoded.args.map((v, i) => [decoded.names[i] ?? `arg${i}`, typeof v === "object" ? JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)) : String(v)])) };
+        if (decoded.functionName === "approve") {
+          const [token, spender, amountRaw, expiration] = decoded.args as [string, string, bigint, number];
+          const amount = BigInt(String(amountRaw));
+          action = "token_approval";
+          permissions.push({ kind: "permit2_allowance", token: canon(token), spender: canon(spender), amount: amount.toString(), unlimited: amount >= UNLIMITED_FLOOR });
+          recipient = canon(spender);
+          if (amount === 0n) indicators.push({ code: "APPROVAL_REVOCATION", severity: "info", basis: "verified", message: "This sets a Permit2 allowance to zero." });
+          else
+            indicators.push({
+              code: "PERMIT2_APPROVAL",
+              severity: amount >= UNLIMITED_FLOOR ? "high" : "medium",
+              basis: "verified",
+              message: `Lets the spender move ${amount >= UNLIMITED_FLOOR ? "an unlimited amount" : "up to the amount shown"} of this token through Permit2 until ${new Date(Number(expiration) * 1000).toISOString()}.`,
+            });
+        } else if (decoded.functionName === "lockdown") {
+          indicators.push({ code: "APPROVAL_REVOCATION", severity: "info", basis: "verified", message: "This removes Permit2 allowances (revokes spending permission)." });
+        }
+      } else if (decoded) {
         decodedCall = { function: decoded.functionName, args: Object.fromEntries(decoded.args.map((v, i) => [decoded.names[i] ?? `arg${i}`, String(v)])) };
         const [a0, a1] = decoded.args as [unknown, unknown];
         switch (decoded.functionName) {
@@ -128,6 +147,7 @@ export class CopilotService {
             permissions.push({ kind: "operator_all", token: to, spender: canon(String(a0)), amount: null, unlimited: a1 === true });
             if (a1 === true)
               indicators.push({ code: "OPERATOR_APPROVAL_ALL", severity: "high", basis: "verified", message: "Lets the operator move every NFT in this collection from your wallet." });
+            else indicators.push({ code: "APPROVAL_REVOCATION", severity: "info", basis: "verified", message: "This removes the operator's permission over this collection." });
             recipient = canon(String(a0));
             break;
           case "permit":
@@ -228,12 +248,17 @@ export class CopilotService {
   }
 }
 
-function tryDecode(data: Hex) {
-  for (const abi of [erc20Abi, EXTRA_ABI] as const) {
+function tryDecode(data: Hex, to: string) {
+  const abis = [
+    ...(to.toLowerCase() === PERMIT2_ADDRESS ? [{ source: "permit2" as const, abi: permit2Abi }] : []),
+    { source: "erc20" as const, abi: erc20Abi },
+    { source: "extra" as const, abi: EXTRA_ABI },
+  ];
+  for (const { source, abi } of abis) {
     try {
       const d = decodeFunctionData({ abi: abi as never, data }) as { functionName: string; args?: readonly unknown[] };
       const item = (abi as readonly { type: string; name?: string; inputs?: readonly { name?: string }[] }[]).find((x) => x.type === "function" && x.name === d.functionName);
-      return { functionName: d.functionName, args: d.args ?? [], names: item?.inputs?.map((i) => i.name ?? "") ?? [] };
+      return { source, functionName: d.functionName, args: d.args ?? [], names: item?.inputs?.map((i) => i.name ?? "") ?? [] };
     } catch {
       /* try next ABI */
     }
