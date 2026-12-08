@@ -81,7 +81,7 @@ Reviewed on `phase-5/api-security-hardening`, 2026-12-08, by reading the code.
 | gitleaks, full history | `secret-scan.yml` | a possible secret in any commit |
 | promtool, amtool | `ci.yml` | alert rules or their tests fail, including the security alerts |
 | **Semgrep** (`p/javascript`, `p/typescript`, `p/react`, `p/nodejsscan`) | `security-scan.yml` | an ERROR-severity finding in `backend/src`, `frontend/src` or `mobile/src` |
-| **OSV-Scanner**, all three lockfiles, dev dependencies included | `security-scan.yml` | an advisory not listed in `backend/osv-scanner.toml` or `mobile/osv-scanner.toml` |
+| **OSV-Scanner**, all three lockfiles, dev dependencies included | `security-scan.yml` | any known advisory (there are no exceptions today) |
 | **License policy** | `security-scan.yml` | a package whose license isn't allowed by `ops/security/license-policy.json` and has no documented exception, or an exception that no longer matches anything |
 
 `security-scan.yml` also runs every Monday, because new advisories appear without any code change.
@@ -107,16 +107,14 @@ Some rules hit the per-file timeout on a few large React files (`live-send-flow.
 CI raises the timeout to 30 s. Any timeouts that remain are listed in the job log, and those files
 aren't fully covered by the affected rules.
 
-### Dependency advisories accepted for now
+### Dependency advisories
 
-Recorded in F-12. Every OSV-Scanner exception has a reason and expires on **2027-03-31**. After that
-date the scan fails again until someone re-reviews it.
+None accepted as of `phase-5/web-hardening` (2026-12-08): the scan is clean with no exception files.
+The last advisories (F-12) were fixed with npm `overrides` in `backend/package.json` and
+`mobile/package.json`. Remove an override once the parent package asks for a patched version itself.
 
-| Lockfile | Advisories | Why not fixed now |
-| --- | --- | --- |
-| backend | `effect` GHSA-7589-6fvf-x4pw | Dev only (Prisma CLI config loader), not in the API runtime; accepted in Phase 4 |
-| mobile | `ws` GHSA-37g9-w4hg-h9qr | Via viem; React Native uses its native WebSocket, so the Node package is never loaded |
-| mobile | `glob` ×3, `minimatch` ×3 | Expo CLI, `@expo/fingerprint` and Jest tooling, not in the app bundle; fixed by the next Expo SDK upgrade |
+If one has to be accepted later, add an `osv-scanner.toml` next to the lockfile with a reason and an
+`ignoreUntil` date, and record it in [security-findings.md](security-findings.md).
 
 ### License exceptions
 
