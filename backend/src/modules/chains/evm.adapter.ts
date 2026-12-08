@@ -206,6 +206,24 @@ export class EvmAdapter implements ChainAdapter {
     }
   }
 
+  /**
+   * True only when every provider that answers reports no receipt for the transaction. Any
+   * provider that has one, or providers that disagree, mean "not absent": the caller keeps
+   * waiting instead of declaring the transaction dropped. Unreachable providers throw
+   * RpcUnavailableError (the monitor retries on its next tick).
+   */
+  private async receiptAbsentEverywhere(network: NetworkRef, hash: string): Promise<boolean> {
+    const pool = this.clientFactory ? null : this.pool(network);
+    if (!pool) return (await this.client(network).request({ method: "eth_getTransactionReceipt", params: [hash as Hex] })) === null;
+    try {
+      const r = await pool.quorum((req) => req({ method: "eth_getTransactionReceipt", params: [hash] }), (x) => (x ? "seen" : "none"), pool.size);
+      return r.value === null;
+    } catch (err) {
+      if (err instanceof InconsistentRpcError) return false;
+      throw err;
+    }
+  }
+
   private async rpc<T>(network: NetworkRef, fn: (c: PublicClient) => Promise<T>): Promise<T> {
     try {
       return await fn(this.client(network));
@@ -565,10 +583,24 @@ export class EvmAdapter implements ChainAdapter {
       } catch (err) {
         if (!(err instanceof TransactionNotFoundError)) throw err;
       }
-      // Not in mempool or chain. If the sender's nonce moved past ours, it was replaced.
+      // Not in the mempool or the chain, as far as this provider knows.
       if (tx.nonce !== null) {
-        const mined = await c.getTransactionCount({ address: getAddress(tx.from), blockTag: "latest" });
-        if (BigInt(mined) > tx.nonce) return { state: "dropped", reason: "Nonce used by a different transaction (replaced or cancelled)" };
+        const address = getAddress(tx.from);
+        const mined = BigInt(await c.getTransactionCount({ address, blockTag: "latest" }));
+        if (mined > tx.nonce) {
+          // Another transaction used our nonce. That is final only once that transaction is at the
+          // required depth (until then a reorganisation can still bring ours back), and only if no
+          // provider has a receipt for ours: a lagging or load-balanced provider can miss a receipt
+          // the network already has, and calling a sent transfer "dropped" tells the user no funds
+          // left their wallet.
+          const latest = await c.getBlockNumber({ cacheTime: 0 });
+          const finalBlock = latest - BigInt(network.requiredConfirmations) + 1n;
+          if (finalBlock < 0n) return { state: "not_found" };
+          const minedAtFinal = BigInt(await c.getTransactionCount({ address, blockNumber: finalBlock }));
+          if (minedAtFinal <= tx.nonce) return { state: "not_found" };
+          if (!(await this.receiptAbsentEverywhere(network, tx.hash))) return { state: "pending" };
+          return { state: "dropped", reason: "Nonce used by a different transaction (replaced or cancelled)" };
+        }
       }
       if (Date.now() - tx.submittedAt.getTime() > DROP_AFTER_MS) return { state: "dropped", reason: "Not seen by the network for 30 minutes" };
       return { state: "not_found" };
