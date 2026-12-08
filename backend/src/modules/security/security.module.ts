@@ -62,7 +62,7 @@ export class SecurityService {
           basis: "self_reported",
           detail: "You confirmed your recovery phrase backup. PAYZEN can't verify backups because it never sees the phrase.",
         },
-        { id: "unlimited_approvals", ok: unlimited === 0, basis: "verified_onchain", detail: `${unlimited} unlimited token allowance(s) found by the last on-chain check.` },
+        { id: "unlimited_approvals", ok: unlimited === 0, basis: "verified_onchain", detail: `${unlimited} unlimited allowance(s) or NFT operator approval(s) found by the last on-chain check.` },
         {
           id: "addresses_verified",
           ok: accounts.length > 0 && accounts.every((a) => a.ownershipVerifiedAt !== null),
