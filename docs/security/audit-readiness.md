@@ -68,7 +68,6 @@ but **not exercised by hand in a browser or on a device** during Phase 5.
 | F-07 Web vault protected by a password, not hardware | Accepted and documented; inherent to browser wallets |
 | F-08 Frontend CSP allows inline scripts | Open |
 | F-09 One RPC provider can lie about chain state | Partially mitigated: two-provider agreement on confirmations when two or more endpoints are configured |
-| F-12 Dependency advisories (mobile tooling, backend dev) | Accepted with reasons; exceptions expire 2027-03-31 |
 | F-19 Passkeys | Not implemented (no stable relying-party domain yet) |
 | F-21 WalletConnect commercial license | Open; owner decision needed |
 | Threat intelligence | No provider configured; Copilot says so in every analysis |

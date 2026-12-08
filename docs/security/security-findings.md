@@ -246,8 +246,12 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   Backend `effect` and the mobile advisories remain as described.
   **SCA added on `phase-5/audit-readiness`:** OSV-Scanner checks all three lockfiles in CI and
   weekly. The remaining advisories are listed as exceptions with these reasons and expire
-  2027-03-31. The scan reports nothing else. See
-  [security-testing.md](security-testing.md#dependency-advisories-accepted-for-now).
+  2027-03-31. The scan reports nothing else.
+  **Fixed on `phase-5/web-hardening`:** the exceptions above are gone. npm `overrides` bring `effect`
+  to 3.22.6 (backend), and `ws` 8.23.1, `glob` 14.0.8, `minimatch` 11.0.11 and `test-exclude` 7
+  (mobile). `npm audit` and OSV-Scanner report 0 advisories. Verified with the backend suite, the
+  Prisma CLI, mobile tests with coverage, Expo fingerprint and an Android bundle export. Not run on a
+  physical device. See [security-testing.md](security-testing.md#dependency-advisories).
 
 #### F-13 No IDOR regression tests
 

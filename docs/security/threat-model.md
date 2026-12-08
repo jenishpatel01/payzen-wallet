@@ -66,7 +66,7 @@ and operations tooling. Reviewed 2026-12-07 for Phase 5. Findings referenced as 
 | API | IDOR, CSRF, injection, error leakage | Ownership scoping, CSRF token + Origin, zod, Prisma, uniform error bodies | F-13 fixed: authorization matrix (see security-testing.md) |
 | API | SSRF | No user-supplied URL is fetched | F-16 |
 | Chain data | Dishonest provider | Endpoint identity pinning, failover, two-provider agreement on confirmations when 2+ endpoints are configured | F-09 (partial) |
-| Supply chain | Malicious or vulnerable package, license obligations | Lockfiles, `npm ci`, pinned actions and images, npm audit, OSV-Scanner on all lockfiles, Semgrep, license policy, gitleaks | F-12 (accepted advisories, expiring), F-14 fixed, F-21 open |
+| Supply chain | Malicious or vulnerable package, license obligations | Lockfiles, `npm ci`, pinned actions and images, npm audit, OSV-Scanner on all lockfiles, Semgrep, license policy, gitleaks | F-12 fixed, F-14 fixed, F-21 open |
 | Operations | Undetected attack | Security-event metrics and alerts, runbooks | F-06 fixed in code; no receiver connected |
 | Backups | Leaked dump | Encrypted before upload, separate key, restore drill | — |
 
