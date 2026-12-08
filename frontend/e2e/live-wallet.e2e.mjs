@@ -67,6 +67,8 @@ function totp(secret) {
 const email = `e2e+${Date.now()}@payzen.test`;
 const accountPassword = "Payzen-E2E-2026!";
 const walletPassword = "Wallet-E2E-2026#";
+// Set when two-step verification is turned on (9c): the setup key and the 30-second window already used.
+let mfa = null;
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe" });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
@@ -187,14 +189,15 @@ try {
   await shot("03-dashboard");
 
   // API helper from inside the page: same-origin, session cookie + CSRF header, exactly like the app.
-  const apiCall = (method, p, body) =>
+  // `headers` adds request headers; `csrf: false` leaves the CSRF token out, as a forged cross-site request would.
+  const apiCall = (method, p, body, { headers = {}, csrf = true } = {}) =>
     page.evaluate(
-      async ({ method, p, body }) => {
-        const m = document.cookie.match(/(?:^|;\s*)(?:__Host-)?pz_csrf=([^;]+)/);
-        const res = await fetch(`/api/v1${p}`, { method, headers: { "Content-Type": "application/json", ...(m ? { "X-CSRF-Token": decodeURIComponent(m[1]) } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      async ({ method, p, body, headers, csrf }) => {
+        const m = csrf && document.cookie.match(/(?:^|;\s*)(?:__Host-)?pz_csrf=([^;]+)/);
+        const res = await fetch(`/api/v1${p}`, { method, headers: { "Content-Type": "application/json", ...(m ? { "X-CSRF-Token": decodeURIComponent(m[1]) } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
         return { status: res.status, json: await res.json().catch(() => null) };
       },
-      { method, p, body },
+      { method, p, body, headers, csrf },
     );
 
   // 6. Receive shows the address derived from the phrase (the backend only ever got this public address)
@@ -218,6 +221,17 @@ try {
   await page.waitForTimeout(1200);
   check("payments page lists the real request", (await page.locator("main").innerText()).includes("0.01"));
 
+  // 7b. A request retried in parallel with one Idempotency-Key is created once
+  const reqBody = { networkId: reqs[0].network.id, assetId: reqs[0].asset.id, amount: "0.02", receiveAccountId: wallets[0].accounts[0].id };
+  const key = { headers: { "Idempotency-Key": `e2e-request-${Date.now()}` } };
+  const dup = await Promise.all([apiCall("POST", "/payments/requests", reqBody, key), apiCall("POST", "/payments/requests", reqBody, key)]);
+  const after = (await apiCall("GET", "/payments/requests?limit=10")).json.data;
+  check(
+    "a duplicate submission creates one payment request",
+    dup.every((r) => r.status === 201 || (r.status === 409 && r.json?.error?.code === "IDEMPOTENCY_IN_PROGRESS")) && after.filter((r) => r.amount.formatted === "0.02").length === 1,
+    dup.map((r) => r.status).join(","),
+  );
+
   // 8. Send refuses an unfunded amount; the backend independently refuses to prepare it
   await page.goto(`${BASE}/send`);
   await page.waitForLoadState("networkidle");
@@ -232,6 +246,28 @@ try {
   const eth = (await apiCall("GET", `/assets?networkId=${net.id}`)).json.data.find((a) => a.kind === "native");
   const prep = await apiCall("POST", "/transactions/prepare", { accountId: wallets[0].accounts[0].id, networkId: net.id, assetId: eth.id, to: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", amount: "0.001" });
   check("backend refuses to prepare a transfer the wallet can't fund", prep.status === 422 && ["INSUFFICIENT_BALANCE", "INSUFFICIENT_FEE_BALANCE"].includes(prep.json?.error?.code), prep.json?.error?.code);
+
+  // 8b. Bad transfer input is refused with a clear error, in the form and again by the backend
+  await page.locator("#ls-to").fill("0x1234");
+  await page.waitForTimeout(300);
+  check("send rejects a malformed address in the form", /Enter a 0x… address/.test(await page.locator("main").innerText()) && (await page.getByRole("button", { name: /review transaction/i }).isDisabled()));
+  const transfer = { accountId: wallets[0].accounts[0].id, networkId: net.id, assetId: eth.id, to: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", amount: "0.001" };
+  const refused = async (name, body, codes) => {
+    const r = await apiCall("POST", "/transactions/prepare", { ...transfer, ...body });
+    const code = r.json?.error?.code;
+    // A refusal is a 4xx with a stable code and a message, never a stack trace or a database error.
+    const leak = /prisma|stack|at \w+ \(|\.ts:\d+/i.test(JSON.stringify(r.json ?? ""));
+    check(name, r.status >= 400 && r.status < 500 && codes.includes(code) && !leak, `${r.status} ${code}`);
+  };
+  await refused("backend refuses a malformed recipient address", { to: "0x1234" }, ["INVALID_ADDRESS", "VALIDATION_FAILED"]);
+  await refused("backend refuses an unknown network", { networkId: "dogecoin" }, ["UNSUPPORTED_NETWORK"]);
+  await refused("backend refuses a mainnet transfer", { networkId: "ethereum" }, ["UNSUPPORTED_NETWORK", "MAINNET_DISABLED"]);
+  await refused("backend refuses a zero amount", { amount: "0" }, ["INVALID_AMOUNT", "VALIDATION_FAILED"]);
+  await refused("backend refuses sending from an account the user doesn't own", { accountId: "00000000-0000-4000-8000-000000000000" }, ["NOT_FOUND", "VALIDATION_FAILED"]);
+
+  // 8c. A state-changing request without the CSRF token is refused (what a forged cross-site request looks like)
+  const forged = await apiCall("POST", "/payments/requests", { ...reqBody, amount: "0.03" }, { csrf: false });
+  check("a request without the CSRF token is refused", forged.status === 403 && forged.json?.error?.code === "CSRF_FAILED", `${forged.status} ${forged.json?.error?.code}`);
 
   // 9. Security Center uses the backend checklist and real sessions (no client-side score)
   await page.goto(`${BASE}/security`);
@@ -267,13 +303,14 @@ try {
     const dialog = page.getByRole("dialog");
     const secret = (await dialog.locator("p.break-all").innerText()).replace(/\s/g, "");
     await page.locator("#mfa-code").fill(totp(secret));
+    mfa = { secret, window: Math.floor(Date.now() / 30_000) };
     await dialog.getByRole("button", { name: /^turn on$/i }).click();
     await dialog.locator("ul > li").first().waitFor({ timeout: 30_000 });
     const codes = await dialog.locator("ul > li").allInnerTexts();
     await shot("08-backup-codes");
     await dialog.getByRole("button", { name: /saved them/i }).click();
-    const mfa = (await apiCall("GET", "/auth/mfa")).json?.data;
-    check("two-step verification turned on with backup codes", codes.length >= 8 && mfa?.enabled === true, `${codes.length} codes`);
+    const status = (await apiCall("GET", "/auth/mfa")).json?.data;
+    check("two-step verification turned on with backup codes", codes.length >= 8 && status?.enabled === true, `${codes.length} codes`);
   } else check("two-step verification is offered (set MFA_ENCRYPTION_KEY on the backend)", false);
 
   // 9d. Approvals: a scan that couldn't reach the chain must not read as "nothing found"
@@ -317,12 +354,81 @@ try {
   await page.getByRole("switch", { name: "Privacy Mode" }).click();
   await page.waitForTimeout(1200);
 
+  // 10b. Recovery on a new device: a fresh browser has no vault. Sign in with the password and the
+  //      authenticator code, restore from the phrase; the keys attach to the existing wallet.
+  if (mfa) {
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    await ctx2.addInitScript(() => {
+      try {
+        sessionStorage.setItem("pz-intro-seen", "1");
+      } catch {}
+    });
+    const p2 = await ctx2.newPage();
+    p2.on("pageerror", (e) => consoleErrors.push(e.message));
+    await p2.goto(`${BASE}/login`);
+    await p2.locator("#email").fill(email);
+    await p2.locator("#password").fill(accountPassword);
+    await p2.getByRole("button", { name: /^sign in/i }).click();
+    await p2.waitForURL(/verify-otp/, { timeout: 30_000 });
+    // A code is accepted once; wait for a window the enrollment didn't use.
+    while (Math.floor(Date.now() / 30_000) === mfa.window) await p2.waitForTimeout(1000);
+    const otp = totp(mfa.secret);
+    const otpBoxes = p2.locator('input[inputmode="numeric"]');
+    for (let i = 0; i < 6; i++) await otpBoxes.nth(i).fill(otp[i]);
+    await p2.waitForURL((u) => !/verify-otp|login/.test(u.pathname), { timeout: 30_000 });
+    check("a new device signs in with the password and an authenticator code", true, new URL(p2.url()).pathname);
+
+    await p2.goto(`${BASE}/security?tab=recovery`);
+    await p2.getByText(/keys not in this browser/).waitFor({ timeout: 30_000 });
+    check("a browser without the vault says the keys aren't here", true);
+
+    await p2.goto(`${BASE}/onboarding/import`);
+    for (let i = 0; i < 12; i++) await p2.getByLabel(new RegExp(`Word ${i + 1}$`)).fill(words[i]);
+    await p2.getByRole("button", { name: /^import wallet/i }).click();
+    await p2.waitForURL(/secure/, { timeout: 30_000 });
+    await p2.locator("#vault-pw").fill(walletPassword);
+    await p2.locator("#vault-pw2").fill(walletPassword);
+    await p2.getByRole("button", { name: /encrypt and finish/i }).click();
+    await p2.waitForURL(/onboarding\/done/, { timeout: 60_000 });
+    const restored = await p2.evaluate(
+      () =>
+        new Promise((res) => {
+          const req = indexedDB.open("payzen-vault", 1);
+          req.onsuccess = () => {
+            const t = req.result.transaction("vaults", "readonly").objectStore("vaults").getAll();
+            t.onsuccess = () => res(t.result);
+          };
+          req.onerror = () => res([]);
+        }),
+    );
+    const after = (await apiCall("GET", "/wallets")).json.data;
+    check(
+      "restoring the phrase re-attaches the same wallet instead of creating a second one",
+      after.length === 1 && after[0].id === wallets[0].id && restored.length === 1 && restored[0].address?.toLowerCase() === address.toLowerCase(),
+      `${after.length} wallet(s), vault for ${restored[0]?.address ?? "none"}`,
+    );
+    await p2.goto(`${BASE}/security?tab=recovery`);
+    await p2.getByText(/keys in this browser \(encrypted\)/).waitFor({ timeout: 30_000 });
+    check("the restored browser holds the wallet's keys (encrypted)", true);
+    check("no phrase in the restored browser's localStorage", !words.slice(0, 3).every((w) => JSON.stringify(restored).includes(w)) && !(await p2.evaluate(() => JSON.stringify(localStorage))).includes(words.slice(0, 3).join(" ")));
+    await ctx2.close();
+  }
+
   // 11. Expired session: the app notices on the next API call and asks to sign in again
   await ctx.clearCookies();
   await page.getByRole("button", { name: /notifications/i }).first().click().catch(() => {});
   await page.goto(`${BASE}/dashboard`);
   await page.waitForURL(/\/login/, { timeout: 30_000 });
   check("signed-out session goes back to sign-in", true, page.url());
+
+  // 12. A wrong password signs nobody in and says so without revealing whether the account exists
+  await page.locator("#email").fill(email);
+  await page.locator("#password").fill("Not-The-Password-1!");
+  await page.getByRole("button", { name: /^sign in/i }).click();
+  await page.getByText(/details didn't match/i).waitFor({ timeout: 30_000 });
+  const session = (await ctx.cookies()).find((c) => /pz_session/.test(c.name));
+  check("a wrong password is refused and no session is issued", /\/login/.test(page.url()) && !session, page.url());
+  await shot("11-wrong-password");
 } catch (e) {
   check("flow completed", false, e.message.split("\n")[0]);
   await shot("99-failure").catch(() => {});

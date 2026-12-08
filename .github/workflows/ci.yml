@@ -122,6 +122,90 @@ jobs:
           npm audit --omit=dev || true
           npm audit --omit=dev --audit-level=critical
 
+  e2e:
+    name: Browser E2E (production web build → API → Postgres)
+    # frontend/e2e/live-wallet.e2e.mjs in system Chrome: sign-up with the real email code, wallet
+    # creation, vault and CSP invariants, refused transfers, CSRF, idempotency, sign-in errors.
+    # Chain reads go to a local stub (e2e/chain-stub.mjs) where the test wallet is empty and
+    # broadcasts are refused, so nothing here touches a real network or real funds.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [backend, web]
+    services:
+      postgres:
+        image: postgres:18-bookworm
+        env:
+          POSTGRES_USER: payzen
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: payzen_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U payzen -d payzen_e2e"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://payzen:ci-only-password@127.0.0.1:5432/payzen_e2e
+      PLAYWRIGHT_CORE_VERSION: 1.65.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Backend install, migrate, seed, build
+        working-directory: backend
+        run: npm ci && npx prisma migrate deploy && npm run db:seed && npm run build
+      - name: Web install and production build (backend mode)
+        working-directory: frontend
+        run: npm ci && npm run build
+        env:
+          NEXT_PUBLIC_PAYZEN_BACKEND: "1"
+          PAYZEN_API_ORIGIN: http://127.0.0.1:4000
+      - name: playwright-core (driver only; the browser is the runner's Chrome)
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          echo '{"private":true}' > package.json
+          npm install --no-save --no-audit --no-fund --ignore-scripts "playwright-core@$PLAYWRIGHT_CORE_VERSION"
+      - name: Start chain stub, API and web app
+        run: |
+          node frontend/e2e/chain-stub.mjs --port 8545 > "$RUNNER_TEMP/chain.log" 2>&1 &
+          # NODE_ENV=development is what prints email codes to the log (EMAIL_PROVIDER=log is
+          # refused in production); the secrets are generated per run and thrown away.
+          (cd backend && env NODE_ENV=development LOG_FORMAT=json PORT=4000 \
+            SESSION_SECRET="$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')" \
+            MFA_ENCRYPTION_KEY="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')" \
+            APP_BASE_URL=http://localhost:6969 CORS_ORIGINS=http://localhost:6969 TRUST_PROXY=1 \
+            COOKIE_SECURE=false EMAIL_PROVIDER=log MARKET_DATA_PROVIDER=none SWAP_PROVIDER=none \
+            RPC_URLS_ETHEREUM_SEPOLIA=http://127.0.0.1:8545/11155111 \
+            node dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &)
+          (cd frontend && env NEXT_PUBLIC_PAYZEN_BACKEND=1 PAYZEN_API_ORIGIN=http://127.0.0.1:4000 \
+            npx next start -p 6969 > "$RUNNER_TEMP/web.log" 2>&1 &)
+          for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:4000/api/v1/health/ready > /dev/null && break; sleep 2; done
+          curl -fsS http://127.0.0.1:4000/api/v1/health/ready
+          for _ in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:6969/login && break; sleep 2; done
+          curl -fsS -o /dev/null -w "web %{http_code}\n" http://localhost:6969/login
+      - name: Run browser E2E
+        working-directory: frontend
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: PLAYWRIGHT_FROM="$RUNNER_TEMP/pw/package.json" node e2e/live-wallet.e2e.mjs --backend-log "$RUNNER_TEMP/api.log" --base http://localhost:6969 --out "$RUNNER_TEMP/e2e-shots"
+      - name: Logs on failure (email codes are throwaway; no secrets are logged)
+        if: failure()
+        run: tail -n 150 "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/web.log" "$RUNNER_TEMP/chain.log"
+      - name: Drop the recovery-phrase screenshot (throwaway wallet, but phrases never leave the run)
+        if: failure()
+        run: rm -f "$RUNNER_TEMP/e2e-shots/01-backup.png"
+      - name: Screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-shots
+          path: ${{ runner.temp }}/e2e-shots
+          retention-days: 7
+          if-no-files-found: ignore
+
   mobile:
     name: Mobile (typecheck, lint, tests, config)
     runs-on: ubuntu-latest

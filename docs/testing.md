@@ -116,6 +116,36 @@ PLAYWRIGHT_FROM=<package.json with playwright-core> node e2e/live-wallet.e2e.mjs
 
 The E2E test creates a fresh account each run. To run it against another origin (e.g. a production build on :6971), add that origin to the backend's `CORS_ORIGINS`; the backend refuses unknown origins by design.
 
+### Browser E2E in CI
+
+The `e2e` job in [ci.yml](../.github/workflows/ci.yml) runs the same script on every pull request
+against a **production** web build (so the CSP checks run), the API built from the same commit, and an
+empty PostgreSQL. Chain reads go to [`e2e/chain-stub.mjs`](../frontend/e2e/chain-stub.mjs), a local
+JSON-RPC where the test wallet is empty and `eth_sendRawTransaction` is refused: nothing in CI reaches a
+real network, and nothing can look broadcast or confirmed. Locally, the backend can use real public
+testnet RPCs instead. On failure the job uploads screenshots, except the one showing the recovery
+phrase.
+
+What it checks, besides the happy path (sign-up, wallet creation, receive, payment request, ownership
+proof, two-step verification, settings):
+
+| Negative or recovery case | Expected |
+| --- | --- |
+| Protected page while signed out | Redirect to sign-in with `next=` |
+| Weak wallet password | "Encrypt and finish" stays disabled |
+| Recovery phrase | Never in an API request body or localStorage; the vault holds AES-GCM ciphertext only |
+| Amount above the real balance | Form flags it; review stays disabled; backend refuses to prepare (`INSUFFICIENT_*`) |
+| Malformed recipient address | Form error and review disabled; backend `INVALID_ADDRESS` |
+| Unknown network, mainnet, zero amount, someone else's account | Backend 4xx with a stable code; no stack trace or database text in the body |
+| Request without the CSRF token | 403 `CSRF_FAILED` |
+| Two parallel requests with one `Idempotency-Key` | One payment request created |
+| Wrong wallet password | Nothing is signed |
+| Approval scan where a network can't be reached | Reported as unchecked, never as "nothing found" |
+| Injected inline event handler | Blocked by the CSP |
+| New device | Sign-in needs the authenticator code; the browser reports the keys aren't there; restoring the phrase re-attaches the same wallet (no duplicate) with an encrypted vault bound to its address |
+| Session cleared | Next navigation goes back to sign-in |
+| Wrong account password | Error shown, no session cookie issued |
+
 ## Not covered yet
 
 - A live transaction on any network, old or new (needs funded testnet wallets). No network is labelled supported until then.
