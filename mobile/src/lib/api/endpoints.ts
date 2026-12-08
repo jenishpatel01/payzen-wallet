@@ -65,6 +65,13 @@ export const wallets = {
   ownershipProof: (walletId: string, accountId: string, body: { challengeId: string; signature: string }) => api.post<{ ownershipVerified: true }>(`/wallets/${walletId}/accounts/${accountId}/ownership-proof`, body),
 };
 
+export const market = {
+  coins: (currency: string, o?: RequestOptions) => api.get<T.MarketList>(`/market/coins?currency=${encodeURIComponent(currency)}`, o),
+  coin: (id: string, currency: string, o?: RequestOptions) => api.get<T.CoinProfile>(`/market/coins/${encodeURIComponent(id)}?currency=${encodeURIComponent(currency)}`, o),
+  chart: (id: string, currency: string, range: T.ChartRange, o?: RequestOptions) =>
+    api.get<T.CoinChart>(`/market/coins/${encodeURIComponent(id)}/chart?currency=${encodeURIComponent(currency)}&range=${range}`, o),
+};
+
 export const portfolio = {
   summary: (currency: string, o?: RequestOptions) => api.get<T.PortfolioSummary>(`/portfolio/summary?currency=${currency}`, o),
   history: (currency: string, range: string, o?: RequestOptions) => api.get<T.PortfolioHistory>(`/portfolio/history?currency=${currency}&range=${range}`, o),

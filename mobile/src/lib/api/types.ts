@@ -94,6 +94,8 @@ export interface PortfolioHolding {
   accountId: string;
   assetId: string;
   symbol: string;
+  /** The listed market coin this is, or null (custom and unknown tokens) */
+  marketId?: string | null;
   networkId: string;
   isTestnet: boolean;
   balance: { base: string; formatted: string; atBlock: string | null; fetchedAt: string | null; stale: boolean } | null;
@@ -332,3 +334,46 @@ export interface SwapExecution {
   unsignedTransaction: Record<string, unknown> & { family: "evm" };
   analysis: CopilotAnalysis;
 }
+
+export interface MarketCoin {
+  id: string;
+  symbol: string;
+  name: string;
+  image: string | null;
+  categories: string[];
+  price: string | null;
+  change24hPct: string | null;
+  marketCap: string | null;
+  marketCapRank: number | null;
+  volume24h: string | null;
+  high24h: string | null;
+  low24h: string | null;
+  sparkline: number[];
+}
+
+/** Display-only market data; `available: false` carries a reason instead of numbers. */
+export type MarketList =
+  | { available: true; currency: string; source: string; asOf: string; stale: boolean; coins: MarketCoin[] }
+  | { available: false; currency: string; reason: "PROVIDER_NOT_CONFIGURED" | "PRICE_UNAVAILABLE"; coins: [] };
+
+export type ChartRange = "1H" | "1D" | "1W" | "1M" | "1Y";
+
+export interface CoinChart {
+  available: boolean;
+  points: { t: number; v: number }[];
+}
+
+export type CoinProfile =
+  | {
+      available: true;
+      id: string;
+      description: string | null;
+      homepage: string | null;
+      genesisDate: string | null;
+      circulatingSupply: string | null;
+      totalSupply: string | null;
+      maxSupply: string | null;
+      allTimeHigh: string | null;
+      allTimeLow: string | null;
+    }
+  | { available: false; id: string };
