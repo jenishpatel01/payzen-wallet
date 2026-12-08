@@ -241,7 +241,10 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   return 404. Nothing tests that across all 30 id-bearing routes, so a future change could
   regress silently.
 - **Remediation:** a negative-authorization test matrix. Branch `phase-5/api-security-hardening`.
-- **Status:** Open.
+- **Status:** Fixed on `phase-5/api-security-hardening`: `test/integration/authorization-matrix.test.ts`
+  sends another user's ids to 29 id routes and 12 id-bearing body fields (48 tests). Each must give
+  the same answer as a random id and leave the owner's data unchanged. The matrix catches a
+  deliberately unscoped query. No vulnerability was found. See [security-testing.md](security-testing.md).
 
 #### F-14 Security CI gaps on this plan
 
@@ -276,7 +279,8 @@ See [transaction-risk.md](transaction-risk.md).
 #### F-16 No server-side request forgery surface found
 
 Outbound requests from the backend go to fixed or operator-configured URLs only: RPC URLs
-(`RPC_URLS_*`), TronGrid, Resend, the Expo push service, Sentry. No route accepts a URL that the
+(`RPC_URLS_*`), TronGrid, LI.FI (fixed base URL and paths; user input only in the encoded query
+string), Resend, the Expo push service, Sentry. No route accepts a URL that the
 server then fetches. Re-check whenever a feature adds one (dApp metadata, token icons, webhooks).
 
 #### F-17 No inbound webhooks
@@ -286,9 +290,13 @@ receiver must verify an HMAC over the raw body with a timestamp tolerance and be
 
 #### F-18 SQL injection review
 
-Queries go through Prisma. The one raw query in application code (the transaction monitor's claim)
-uses tagged-template parameters. `$executeRawUnsafe` appears only in the test helper (table names
-read from `pg_tables`).
+Queries go through Prisma. Raw queries in application code (the transaction monitor's claim, health
+and migration checks, the monitor-lag metric) use tagged-template parameters.
+
+*Corrected on `phase-5/api-security-hardening`:* the retention job also uses `$executeRawUnsafe`,
+an earlier version of this entry missed it. It interpolates only table names and conditions from
+the constant `RETENTION_RULES`; the cutoff and batch size are bound parameters. No user input
+reaches it. The test helper's `$executeRawUnsafe` reads table names from `pg_tables`.
 
 #### F-19 Passkeys are not implemented
 
