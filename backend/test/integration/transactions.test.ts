@@ -238,6 +238,42 @@ describe("submit + confirmation", () => {
     expect(ctx.evm[NET]!.txs.has(keccak256(signed))).toBe(true);
   });
 
+  it("doesn't mark a transaction failed when a retried broadcast finds it already mined", async () => {
+    // The provider took the first broadcast but the answer never came back, so the transaction was
+    // left SUBMITTED for the monitor to retry. By the retry it is mined, and the node refuses the
+    // same payload with "nonce too low". Funds did leave: this is not "No funds were sent".
+    const { intentId, unsigned } = await prepared();
+    const signed = await signUnsigned(signer, unsigned);
+    const node = ctx.evm[NET]!;
+    node.down = true;
+    const tx = (await api(alice).post("/transactions/submit", { intentId, signedTransaction: signed })).body.data;
+    expect(tx.status).toBe("submitted");
+    node.down = false;
+    node.include(await node.externalBroadcast(signed));
+    node.rejectNext = "nonce too low: next nonce 1, tx nonce 0";
+    await monitor.checkOne(tx.id);
+    expect((await api(alice).get(`/transactions/${tx.id}`)).body.data.status).toBe("pending");
+    node.mine(5);
+    await monitor.checkOne(tx.id);
+    const done = (await api(alice).get(`/transactions/${tx.id}`)).body.data;
+    expect(done.status).toBe("confirmed");
+    const titles = (await ctx.prisma.notification.findMany({ where: { userId: alice.userId } })).map((n) => n.title);
+    expect(titles).not.toContain("Transaction failed");
+  });
+
+  it("applies a confirmation once when two monitors check the same transaction together", async () => {
+    // Two API instances (or a slow check overlapping the next claim) can hold the same row.
+    const { intentId, unsigned } = await prepared();
+    const tx = (await api(alice).post("/transactions/submit", { intentId, signedTransaction: await signUnsigned(signer, unsigned) })).body.data;
+    ctx.evm[NET]!.include(tx.hash);
+    ctx.evm[NET]!.mine(5);
+    await Promise.all([monitor.checkOne(tx.id), monitor.checkOne(tx.id), monitor.checkOne(tx.id)]);
+    const events = await ctx.prisma.transactionEvent.groupBy({ by: ["type"], where: { transactionId: tx.id }, _count: true });
+    expect(Object.fromEntries(events.map((e) => [e.type, e._count]))).toMatchObject({ INCLUDED: 1, CONFIRMED: 1 });
+    const confirmed = await ctx.prisma.notification.count({ where: { userId: alice.userId, title: "Transaction confirmed" } });
+    expect(confirmed).toBe(1);
+  });
+
   it("accepts wallet-broadcast hashes only when the chain transaction matches the intent", async () => {
     const { intentId, unsigned } = await prepared();
     const signed = await signUnsigned(signer, unsigned);

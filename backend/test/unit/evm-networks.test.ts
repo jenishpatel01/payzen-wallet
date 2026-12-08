@@ -148,3 +148,95 @@ describe("EVM provider pool integration (mocked RPC)", () => {
     await expect(adapter.getBalance(net, NATIVE("BNB"), account.address)).rejects.toBeInstanceOf(RpcUnavailableError);
   });
 });
+
+describe("EVM replaced and dropped transactions (mocked RPC)", () => {
+  const HALF_HOUR_AGO = () => new Date(Date.now() - 31 * 60_000);
+
+  /** Our transfer (nonce 0) and a different transaction signed with the same nonce. */
+  async function sendWithReplacement(s: ReturnType<typeof setup>) {
+    s.fake.setNative(s.account.address, 10n ** 18n);
+    const prepared = await s.adapter.prepareTransfer(s.net, { from: s.account.address, to: RECIPIENT, asset: NATIVE("ETH"), amount: 1n, speed: "standard" });
+    const ours = await s.adapter.broadcast(s.net, await sign(s.account, prepared.unsignedTx));
+    const replacement = await s.fake.externalBroadcast(await sign(s.account, { ...prepared.unsignedTx, value: "0", to: s.account.address }));
+    return { ours, replacement };
+  }
+
+  it("doesn't call a transaction replaced while the replacement isn't final", async () => {
+    const s = setup("optimism-sepolia");
+    const { ours, replacement } = await sendWithReplacement(s);
+    s.fake.include(replacement);
+    s.fake.mine(s.net.requiredConfirmations - 2); // one block short of final
+    // The 30-minute rule must not fire either: our nonce is spoken for, just not final.
+    expect(await s.adapter.getStatus(s.net, { hash: ours, from: s.account.address, nonce: 0n, submittedAt: HALF_HOUR_AGO() })).toEqual({ state: "not_found" });
+  });
+
+  it("calls it replaced once a different transaction with its nonce is final", async () => {
+    const s = setup("optimism-sepolia");
+    const { ours, replacement } = await sendWithReplacement(s);
+    s.fake.include(replacement);
+    s.fake.mine(s.net.requiredConfirmations - 1);
+    expect(await s.adapter.getStatus(s.net, { hash: ours, from: s.account.address, nonce: 0n, submittedAt: new Date() })).toEqual({
+      state: "dropped",
+      reason: "Nonce used by a different transaction (replaced or cancelled)",
+    });
+  });
+
+  it("never drops a mined transaction because one provider lags behind", async () => {
+    // Provider a.invalid hasn't indexed our transaction yet (no receipt, not in its mempool) but
+    // reports the sender's advanced nonce; b.invalid has the receipt.
+    let ourHash = "";
+    const s = setup("optimism-sepolia", ["https://a.invalid", "https://b.invalid"], (f, url) => {
+      const base = fakeTransport(f);
+      if (!url.includes("a.invalid")) return base;
+      return async (a) => {
+        const p = a.params as unknown[] | undefined;
+        if ((a.method === "eth_getTransactionReceipt" || a.method === "eth_getTransactionByHash") && String(p?.[0]).toLowerCase() === ourHash) return null;
+        return base(a);
+      };
+    });
+    s.fake.setNative(s.account.address, 10n ** 18n);
+    const prepared = await s.adapter.prepareTransfer(s.net, { from: s.account.address, to: RECIPIENT, asset: NATIVE("ETH"), amount: 1n, speed: "standard" });
+    ourHash = (await s.adapter.broadcast(s.net, await sign(s.account, prepared.unsignedTx))).toLowerCase();
+    s.fake.include(ourHash);
+    s.fake.mine(10);
+    const status = await s.adapter.getStatus(s.net, { hash: ourHash, from: s.account.address, nonce: 0n, submittedAt: HALF_HOUR_AGO() });
+    expect(status.state).not.toBe("dropped");
+  });
+
+  it("never drops a mined transaction when a load-balanced endpoint misses its receipt once", async () => {
+    // One URL, several backend nodes: the first receipt and transaction lookups land on a node
+    // that hasn't caught up; later requests reach one that has.
+    let ourHash = "";
+    let misses = 2;
+    const s = setup("optimism-sepolia", ["https://lb.invalid"], (f) => {
+      const base = fakeTransport(f);
+      return async (a) => {
+        const p = a.params as unknown[] | undefined;
+        if (misses > 0 && (a.method === "eth_getTransactionReceipt" || a.method === "eth_getTransactionByHash") && String(p?.[0]).toLowerCase() === ourHash) {
+          misses--;
+          return null;
+        }
+        return base(a);
+      };
+    });
+    s.fake.setNative(s.account.address, 10n ** 18n);
+    const prepared = await s.adapter.prepareTransfer(s.net, { from: s.account.address, to: RECIPIENT, asset: NATIVE("ETH"), amount: 1n, speed: "standard" });
+    ourHash = (await s.adapter.broadcast(s.net, await sign(s.account, prepared.unsignedTx))).toLowerCase();
+    s.fake.include(ourHash);
+    s.fake.mine(10);
+    const status = await s.adapter.getStatus(s.net, { hash: ourHash, from: s.account.address, nonce: 0n, submittedAt: new Date() });
+    expect(status.state).not.toBe("dropped");
+  });
+
+  it("drops a transaction no provider has seen for 30 minutes while its nonce is still unused", async () => {
+    const s = setup("bsc-testnet");
+    const hash = `0x${"ab".repeat(32)}`;
+    expect(await s.adapter.getStatus(s.net, { hash, from: s.account.address, nonce: 0n, submittedAt: new Date() })).toEqual({ state: "not_found" });
+    expect(await s.adapter.getStatus(s.net, { hash, from: s.account.address, nonce: 0n, submittedAt: HALF_HOUR_AGO() })).toEqual({ state: "dropped", reason: "Not seen by the network for 30 minutes" });
+  });
+
+  it("leaves the status unknown, not dropped, when the provider is down", async () => {
+    const { net, adapter, account } = setup("bsc-testnet", ["https://x.invalid"], () => () => Promise.reject(Object.assign(new Error("fetch failed"), { name: "HttpRequestError", status: 503 })));
+    await expect(adapter.getStatus(net, { hash: `0x${"cd".repeat(32)}`, from: account.address, nonce: 0n, submittedAt: HALF_HOUR_AGO() })).rejects.toBeInstanceOf(RpcUnavailableError);
+  });
+});

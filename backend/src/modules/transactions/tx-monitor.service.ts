@@ -94,10 +94,9 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
     if (tx.intentVerified === null && prepared) {
       const verdict = await this.txs.verifyBroadcastByHash(tx.network.family, net, tx.hash, prepared, tx.fromAddress).catch(() => null);
       if (verdict !== null) {
-        await this.prisma.transaction.update({
-          where: { id: tx.id },
-          data: { intentVerified: verdict, events: { create: { type: verdict ? "INTENT_VERIFIED" : "INTENT_MISMATCH" } } },
-        });
+        const stamp = await this.txs.transition(tx, { intentVerified: verdict }, [{ type: verdict ? "INTENT_VERIFIED" : "INTENT_MISMATCH" }]);
+        if (!stamp) return; // another check of this transaction is in progress
+        tx.updatedAt = stamp;
         if (!verdict) {
           await this.securityEvents.record(tx.userId, "HIGH_RISK_TRANSACTION_SUBMITTED", { severity: "HIGH", metadata: { transactionId: tx.id, reason: "broadcast_tx_mismatch" } });
           await this.notifications.notify(tx.userId, {
@@ -123,10 +122,8 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
     if (status.state === "pending" || status.state === "not_found") return;
 
     if (status.state === "dropped") {
-      await this.prisma.transaction.update({
-        where: { id: tx.id },
-        data: { status: "DROPPED", failureCode: "DROPPED", failureReason: status.reason, events: { create: { type: "DROPPED", data: { reason: status.reason } } } },
-      });
+      const dropped = await this.txs.transition(tx, { status: "DROPPED", failureCode: "DROPPED", failureReason: status.reason }, [{ type: "DROPPED", data: { reason: status.reason } }]);
+      if (!dropped) return;
       await this.notifications.notify(tx.userId, {
         kind: "TRANSACTION",
         title: "Transaction didn't go through",
@@ -141,9 +138,9 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
     const firstSeen = tx.blockNumber === null;
     const done = !status.success || status.confirmations >= tx.network.requiredConfirmations;
     const nextStatus = !status.success ? "FAILED" : done ? "CONFIRMED" : "PENDING";
-    const updated = await this.prisma.transaction.update({
-      where: { id: tx.id },
-      data: {
+    const applied = await this.txs.transition(
+      tx,
+      {
         status: nextStatus,
         blockNumber: status.blockNumber,
         confirmations: status.confirmations,
@@ -151,17 +148,16 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
         confirmedAt: nextStatus === "CONFIRMED" ? new Date() : undefined,
         failureCode: status.success ? undefined : "REVERTED",
         failureReason: status.success ? undefined : "The transaction was included but failed on-chain. The network fee was spent; no funds were transferred.",
-        events: {
-          create: [
-            ...(firstSeen ? [{ type: "INCLUDED", data: { block: status.blockNumber.toString() } }] : []),
-            ...(nextStatus === "CONFIRMED" ? [{ type: "CONFIRMED", data: { confirmations: status.confirmations } }] : []),
-            ...(nextStatus === "FAILED" ? [{ type: "REVERTED" }] : []),
-          ],
-        },
       },
-      include: { network: true },
-    });
-    if (nextStatus === "PENDING") return;
+      [
+        ...(firstSeen ? [{ type: "INCLUDED", data: { block: status.blockNumber.toString() } }] : []),
+        ...(nextStatus === "CONFIRMED" ? [{ type: "CONFIRMED", data: { confirmations: status.confirmations } }] : []),
+        ...(nextStatus === "FAILED" ? [{ type: "REVERTED" }] : []),
+      ],
+    );
+    // Lost the race: another check already applied this (or a newer) state and its side effects.
+    if (!applied || nextStatus === "PENDING") return;
+    const updated = await this.prisma.transaction.findUniqueOrThrow({ where: { id: tx.id }, include: { network: true } });
 
     const asset = updated.assetId ? await this.prisma.supportedAsset.findUnique({ where: { id: updated.assetId } }) : null;
     const amount = `${fromBaseUnits(BigInt(updated.amountBase.toFixed()), asset?.decimals ?? updated.network.nativeDecimals)} ${asset?.symbol ?? updated.network.nativeSymbol}`;
