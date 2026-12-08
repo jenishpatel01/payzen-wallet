@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Page not found", robots: { index: fa
 export default function NotFoundPage() {
   return (
     <div className="relative bg-canvas">
-      <Link href="/" className="absolute left-6 top-6 z-10" aria-label="PAYZEN home">
+      <Link href="/" className="absolute left-6 top-6 z-10" aria-label="PAYZEN Wallet home">
         <PayzenLockup />
       </Link>
       <NotFoundView />

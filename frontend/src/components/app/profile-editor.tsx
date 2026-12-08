@@ -24,7 +24,8 @@ export function ProfileAvatar({ size = 40, className }: { size?: number; classNa
         // eslint-disable-next-line @next/next/no-img-element
         <img src={avatar} alt={`${name} profile photo`} className="size-full object-cover" draggable={false} />
       ) : (
-        <span aria-hidden>{initialsOf(name)}</span>
+        // Drawn as decoration (CSS content), like the photo: the button around the avatar carries the name.
+        <span aria-hidden data-initials={initialsOf(name)} className="before:content-[attr(data-initials)]" />
       )}
     </span>
   );

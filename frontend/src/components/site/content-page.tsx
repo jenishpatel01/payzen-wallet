@@ -9,7 +9,7 @@ export function ContentPage({ eyebrow, title, intro, children }: { eyebrow: stri
   return (
     <div className="min-h-dvh bg-canvas">
       <header className="mx-auto flex max-w-3xl items-center justify-between px-6 py-6">
-        <Link href="/" aria-label="PAYZEN home">
+        <Link href="/" aria-label="PAYZEN Wallet home">
           <PayzenLockup />
         </Link>
         <div className="flex items-center gap-3">

@@ -66,7 +66,8 @@ export function SelectMenu<T extends string>({
         width={cfg.width || 220}
         align={align ?? (cfg.block ? "start" : "end")}
         triggerId={id}
-        triggerLabel={id ? undefined : label}
+        // Without a visible <label>, the name starts with what the trigger shows (WCAG 2.5.3).
+        triggerLabel={id || !label ? undefined : `${current} (${label})`}
         onOpenChange={setOpen}
         onSelect={(_, index) => {
           const next = options[index];

@@ -23,7 +23,8 @@
   --color-graphite: #1b2220;
   --color-graphite-soft: #2a3330;
   --color-emerald: #00c987;
-  --color-emerald-deep: #00a06c;
+  /* Text green: 4.5:1 or better on card, paper and mist, and on its own 12% tint (WCAG AA) */
+  --color-emerald-deep: #007a52;
   --color-mint: #8ff0c9;
   --color-mint-pale: #d6f7e9;
   --color-paper: #f5f7f6;
@@ -36,13 +37,14 @@
   --color-card: #ffffff;
   --color-ink: #101313;
   --color-ink-soft: #4f5754;
-  --color-ink-muted: #7b8581;
+  /* 4.5:1 or better on card, paper, mist and mist-strong (WCAG AA body text) */
+  --color-ink-muted: #616865;
 
-  /* Semantic */
-  --color-success: #00a06c;
-  --color-warning: #b9821d;
-  --color-danger: #d4434a;
-  --color-info: #3f7c9e;
+  /* Semantic: as text, 4.5:1 or better on card, paper and mist, and on their own badge tints */
+  --color-success: #007a52;
+  --color-warning: #8d6316;
+  --color-danger: #bf3c43;
+  --color-info: #3a7291;
 
   /* Lines */
   --color-line: rgb(16 19 19 / 0.08);

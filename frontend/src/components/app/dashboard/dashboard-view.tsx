@@ -163,7 +163,8 @@ function QuickSend() {
       id: c.id,
       name: c.handle ? `@${c.handle}` : c.name,
       tint: c.tone,
-      avatar: <span className="text-[0.5em] font-semibold text-obsidian">{c.initials}</span>,
+      // Initials drawn with CSS, so they aren't the button's visible label (its name is "Send money to …").
+      avatar: <span data-initials={c.initials} className="text-[0.5em] font-semibold text-obsidian before:content-[attr(data-initials)]" />,
     }));
   // Transaction times are relative to "now", so they're filled in after hydration
   // (server and first client render both get an empty list and always match).

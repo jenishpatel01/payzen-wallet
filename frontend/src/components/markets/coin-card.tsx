@@ -18,7 +18,7 @@ export function CoinCard({ row, currency, onBuy, className }: { row: MarketRow; 
   return (
     <Card tone="white" className={cn("group relative flex flex-col p-4 transition-[box-shadow,transform] duration-300 ease-[var(--ease-out-soft)] hover:-translate-y-0.5 hover:shadow-[var(--shadow-lift,0_18px_40px_-22px_rgb(16_19_19/0.45))]", className)}>
       <div className="flex items-start gap-3">
-        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0 after:rounded-[var(--radius-card)] after:content-['']" aria-label={`${row.name} details`}>
+        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0 after:rounded-[var(--radius-card)] after:content-['']">
           <MarketLogo src={m?.image} symbol={row.symbol} name={row.name} size={40} />
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-medium tracking-snug text-ink">{row.name}</span>
@@ -27,6 +27,8 @@ export function CoinCard({ row, currency, onBuy, className }: { row: MarketRow; 
               {m?.marketCapRank ? <span>· #{m.marketCapRank}</span> : null}
             </span>
           </span>
+          {/* The link's name starts with the visible text (WCAG 2.5.3), then says where it goes. */}
+          <span className="sr-only"> details</span>
         </Link>
         <FavoriteButton id={row.coin.id} name={row.name} className="relative z-10 -mr-1 -mt-1" />
       </div>

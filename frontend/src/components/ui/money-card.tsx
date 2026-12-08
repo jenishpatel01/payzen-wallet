@@ -189,9 +189,9 @@ function Face({ src }: { src: ReactNode }) {
       // eslint-disable-next-line @next/next/no-img-element
       <img src={src} alt="" draggable={false} className="h-full w-full object-cover" />
     ) : (
-      <span aria-hidden className="flex h-full w-full items-center justify-center leading-none">
-        {src}
-      </span>
+      // Drawn with CSS so the initials or emoji aren't read as the button's visible label, which
+      // would then have to appear in its name ("Send money to …").
+      <span aria-hidden data-face={src} className="flex h-full w-full items-center justify-center leading-none before:content-[attr(data-face)]" />
     );
   }
   return (

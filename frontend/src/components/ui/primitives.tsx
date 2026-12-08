@@ -235,10 +235,12 @@ export function Pill({ className, tone = "neutral", children }: { className?: st
       className={cn(
         "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-medium tracking-snug",
         tone === "neutral" && "bg-ink/[0.06] text-ink-soft",
-        tone === "emerald" && "bg-emerald/12 text-emerald-deep",
-        tone === "danger" && "bg-danger/10 text-danger",
-        tone === "warning" && "bg-warning/12 text-warning",
-        tone === "info" && "bg-info/10 text-info",
+        // Tints mixed with the card colour, not see-through: on a grey surface a transparent tint
+        // got darker and the text fell under 4.5:1 (WCAG AA).
+        tone === "emerald" && "bg-[color-mix(in_srgb,var(--color-emerald)_12%,var(--color-card))] text-emerald-deep",
+        tone === "danger" && "bg-[color-mix(in_srgb,var(--color-danger)_10%,var(--color-card))] text-danger",
+        tone === "warning" && "bg-[color-mix(in_srgb,var(--color-warning)_12%,var(--color-card))] text-warning",
+        tone === "info" && "bg-[color-mix(in_srgb,var(--color-info)_10%,var(--color-card))] text-info",
         tone === "dark" && "bg-obsidian text-paper",
         className,
       )}
