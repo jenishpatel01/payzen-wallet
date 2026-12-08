@@ -39,6 +39,8 @@ describe("EVM intent check", () => {
     expect(() => checkEvmIntent({ ...u, value: "1001" }, intent)).toThrow(IntentMismatchError);
     expect(() => checkEvmIntent({ ...u, to: from }, intent)).toThrow(IntentMismatchError);
     expect(() => checkEvmIntent({ ...u, gas: "50000" }, intent)).toThrow(/fee/);
+    expect(() => checkEvmIntent({ ...u, chainId: 1 }, { ...intent, chainId: 1 })).toThrow(/isn't enabled for signing/);
+    expect(() => checkEvmIntent({ ...u, chainId: 1 }, { ...intent, chainId: null })).toThrow(/isn't enabled for signing/);
   });
 
   it("checks token transfers by their calldata", () => {
@@ -58,7 +60,10 @@ describe("EVM swap check", () => {
     expect(() => checkEvmSwap(u, intent)).not.toThrow();
     expect(() => checkEvmSwap({ ...u, to: "0x000000000000000000000000000000000000dEaD" }, intent)).toThrow(/different contract/);
     expect(() => checkEvmSwap({ ...u, value: "9000" }, intent)).toThrow(/different amount/);
-    expect(() => checkEvmSwap({ ...u, chainId: 1 }, intent)).toThrow(/different network/);
+    expect(() => checkEvmSwap({ ...u, chainId: 84532 }, intent)).toThrow(/different network/);
+    expect(() => checkEvmSwap({ ...u, chainId: 1 }, intent)).toThrow(IntentMismatchError);
+    // A network list that claims mainnet's chain id for a testnet doesn't get a mainnet signature.
+    expect(() => checkEvmSwap({ ...u, chainId: 1 }, { ...intent, chainId: 1 })).toThrow(/isn't enabled for signing/);
     expect(() => checkEvmSwap({ ...u, authorizationList: [] }, intent)).toThrow(/7702/);
     expect(() => checkEvmSwap({ ...u, data: "0x" }, intent)).toThrow(/swap call/);
   });

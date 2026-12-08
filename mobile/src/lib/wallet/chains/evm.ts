@@ -7,6 +7,18 @@ const TRANSFER = "a9059cbb";
 const word = (v: bigint) => v.toString(16).padStart(64, "0");
 const lower = (s: unknown) => String(s ?? "").toLowerCase();
 
+/**
+ * Chain ids this build signs for: the supported testnets, fixed here rather than read from the API's
+ * network list, so a tampered list can't turn a testnet signature into a mainnet one. Mainnet
+ * signing needs a reviewed change here (and ALLOW_MAINNET on the server).
+ */
+export const SIGNABLE_EVM_CHAIN_IDS: ReadonlySet<number> = new Set([11155111, 84532, 421614, 11155420, 80002, 97, 43113]);
+
+function checkChain(u: Record<string, unknown>, expected: number | null | undefined) {
+  mismatch(SIGNABLE_EVM_CHAIN_IDS.has(Number(u.chainId)), "this network isn't enabled for signing in this app");
+  if (expected != null) mismatch(Number(u.chainId) === expected, "it's for a different network");
+}
+
 /** ERC-20 / BEP-20 `transfer(to, amount)` calldata. */
 export function erc20TransferData(to: string, amount: bigint) {
   return `0x${TRANSFER}${word(BigInt(to))}${word(amount)}`;
@@ -15,7 +27,7 @@ export function erc20TransferData(to: string, amount: bigint) {
 /** Checks the prepared EVM transaction says exactly what was reviewed. */
 export function checkEvmIntent(u: Record<string, unknown>, intent: TransferIntent) {
   mismatch(lower(u.from) === lower(intent.from), "it's from a different account");
-  if (intent.chainId != null) mismatch(Number(u.chainId) === intent.chainId, "it's for a different network");
+  checkChain(u, intent.chainId);
   const type = String(u.type ?? "eip1559");
   mismatch(type === "eip1559" || type === "legacy", "unsupported transaction type");
   mismatch(u.accessList === undefined || (Array.isArray(u.accessList) && u.accessList.length === 0), "it carries an access list");
@@ -65,7 +77,7 @@ export interface EvmCallIntent {
 
 export function checkEvmCall(u: Record<string, unknown>, intent: EvmCallIntent) {
   mismatch(lower(u.from) === lower(intent.from), "it's from a different account");
-  if (intent.chainId != null) mismatch(Number(u.chainId) === intent.chainId, "it's for a different network");
+  checkChain(u, intent.chainId);
   mismatch(String(u.type ?? "eip1559") === "eip1559" || u.type === "legacy", "unsupported transaction type");
   mismatch(u.authorizationList === undefined, "it delegates the account (EIP-7702)");
   mismatch(lower(u.to) === lower(intent.to), "it calls a different contract");
@@ -81,7 +93,7 @@ export function checkEvmCall(u: Record<string, unknown>, intent: EvmCallIntent) 
  */
 export function checkEvmSwap(u: Record<string, unknown>, intent: { from: string; chainId: number | null; value: bigint; router: string | null }) {
   mismatch(lower(u.from) === lower(intent.from), "it's from a different account");
-  if (intent.chainId != null) mismatch(Number(u.chainId) === intent.chainId, "it's for a different network");
+  checkChain(u, intent.chainId);
   mismatch(String(u.type ?? "eip1559") === "eip1559" || u.type === "legacy", "unsupported transaction type");
   mismatch(u.authorizationList === undefined, "it delegates the account (EIP-7702)");
   if (intent.router) mismatch(lower(u.to) === lower(intent.router), "it calls a different contract than the quoted one");
