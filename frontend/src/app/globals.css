@@ -36,7 +36,8 @@
   --color-card: #ffffff;
   --color-ink: #101313;
   --color-ink-soft: #4f5754;
-  --color-ink-muted: #7b8581;
+  /* 4.5:1 or better on card, paper, mist and mist-strong (WCAG AA body text) */
+  --color-ink-muted: #616865;
 
   /* Semantic */
   --color-success: #00a06c;
