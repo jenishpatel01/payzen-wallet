@@ -157,6 +157,17 @@ enum ApprovalStatus {
   ACTIVE
   /// Allowance read back as zero from the chain (never set by deleting a row)
   REVOKED
+  /// Permit2 allowance whose expiry has passed (unusable, but not zeroed on-chain)
+  EXPIRED
+}
+
+enum ApprovalKind {
+  /// ERC-20 approve(spender, amount) on the token
+  ERC20_ALLOWANCE
+  /// ERC-721 / ERC-1155 setApprovalForAll(operator, true) on the collection
+  NFT_OPERATOR
+  /// Allowance kept inside the Permit2 contract (token + spender + expiry)
+  PERMIT2_ALLOWANCE
 }
 
 enum NotificationKind {
@@ -853,10 +864,13 @@ model TokenApproval {
   networkId        String         @map("network_id")
   tokenAddress     String         @map("token_address")
   spenderAddress   String         @map("spender_address")
+  kind             ApprovalKind   @default(ERC20_ALLOWANCE)
   spenderLabel     String?        @map("spender_label")
   /// Allowance as last read from the chain (base units). Null = never read.
   allowanceBase    Decimal?       @map("allowance_base") @db.Decimal(78, 0)
   isUnlimited      Boolean        @default(false) @map("is_unlimited")
+  /// Permit2 allowances only: expiry as last read from the chain
+  expiresAt        DateTime?      @map("expires_at")
   status           ApprovalStatus @default(ACTIVE)
   /// How we learned about it: LOG_SCAN | COPILOT | USER
   source           String
@@ -867,7 +881,7 @@ model TokenApproval {
 
   account WalletAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
-  @@unique([accountId, networkId, tokenAddress, spenderAddress])
+  @@unique([accountId, networkId, kind, tokenAddress, spenderAddress])
   @@map("token_approvals")
 }
 
