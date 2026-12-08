@@ -87,6 +87,21 @@ describe("wallets", () => {
     ctx.evm["base-sepolia"]!.down = false;
   });
 
+  it("never replaces a balance read at a later block with an older reading", async () => {
+    const { walletId } = await addEvmWallet(alice, signer.address);
+    ctx.evm[NET]!.setNative(signer.address, 2n * ETH);
+    await api(alice).post(`/wallets/${walletId}/balances/refresh`);
+    // An overlapping refresh that reached a newer block first already stored its reading.
+    const row = await ctx.prisma.walletAsset.findFirstOrThrow({ where: { account: { walletId }, asset: { networkId: NET, kind: "NATIVE" } } });
+    await ctx.prisma.walletAsset.update({ where: { id: row.id }, data: { balanceBase: (5n * ETH).toString(), balanceBlock: 60_000n } });
+
+    ctx.evm[NET]!.setNative(signer.address, 7n * ETH); // this read is at block 50000
+    const res = await api(alice).post(`/wallets/${walletId}/balances/refresh`);
+    expect(res.status).toBe(201);
+    const eth = res.body.data.wallet.accounts[0].assets.find((a: { networkId: string; symbol: string }) => a.networkId === NET && a.symbol === "ETH");
+    expect(eth.balance).toMatchObject({ base: (5n * ETH).toString(), atBlock: "60000" });
+  });
+
   it("portfolio reports testnet holdings with no invented value", async () => {
     const { walletId } = await addEvmWallet(alice, signer.address);
     ctx.evm[NET]!.setNative(signer.address, ETH);
