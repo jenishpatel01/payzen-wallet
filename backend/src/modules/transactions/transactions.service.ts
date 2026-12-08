@@ -434,8 +434,9 @@ export class TransactionsService {
     const tx = await this.prisma.transaction.findUniqueOrThrow({ where: { id: transactionId }, include: { network: true } });
     if (tx.status !== "SUBMITTED" || !tx.signedPayload) return;
     const adapter = this.chains.adapter(tx.network.family);
+    const net = toNetworkRef(tx.network);
     try {
-      const hash = await adapter.broadcast(toNetworkRef(tx.network), tx.signedPayload);
+      const hash = await adapter.broadcast(net, tx.signedPayload);
       await this.transition(tx, { status: "PENDING" }, [{ type: "BROADCAST_ACCEPTED", data: { hashMatches: hash.toLowerCase() === tx.hash.toLowerCase() } }]);
     } catch (err) {
       if (err instanceof RpcUnavailableError) {
@@ -443,6 +444,22 @@ export class TransactionsService {
         return;
       }
       if (err instanceof BroadcastRejectedError) {
+        // A retry is refused when an earlier attempt already reached the network and only its answer
+        // was lost (timeout): "nonce too low" then means this very transaction used the nonce. A
+        // rejection is final only if the network doesn't know this transaction.
+        let onChain: boolean;
+        try {
+          const s = await adapter.getStatus(net, { hash: tx.hash, from: tx.fromAddress, nonce: tx.nonce, submittedAt: tx.submittedAt, prepared: undefined });
+          onChain = s.state === "pending" || s.state === "included";
+        } catch (lookupErr) {
+          if (!(lookupErr instanceof RpcUnavailableError)) throw lookupErr;
+          await this.prisma.transactionEvent.create({ data: { transactionId: tx.id, type: "BROADCAST_DEFERRED", data: { reason: "rejection_unverified", rejected: err.reasonCode } } });
+          return;
+        }
+        if (onChain) {
+          await this.transition(tx, { status: "PENDING" }, [{ type: "BROADCAST_ACCEPTED", data: { alreadyOnChain: true, retryRejected: err.reasonCode } }]);
+          return;
+        }
         const failed = await this.transition(
           tx,
           { status: "FAILED", failureCode: err.reasonCode, failureReason: rejectionText(err.reasonCode, tx.network.name) },
