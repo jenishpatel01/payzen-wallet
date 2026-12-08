@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { Bell, Check, ChevronDown, ScanLine, Settings2 } from "@/components/icons";
+import { Bell, Check, ChevronDown, CircleUserRound, ScanLine, Settings2 } from "@/components/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { shortAddress } from "@/lib/format";
 import { useApp } from "@/store/app";
@@ -14,7 +14,7 @@ import { Txt } from "@/components/ui/Text";
 import { useNotifications, useWallets } from "@/data/hooks";
 
 /**
- * Home top bar: logo + settings (left), wallet selector (centre),
+ * Home top bar: profile + settings (left), wallet selector (centre),
  * scan + notifications (right). The wallet pill opens a switcher sheet.
  */
 export function PayzenHeader() {
@@ -32,10 +32,12 @@ export function PayzenHeader() {
   return (
     <View style={[styles.bar, { paddingTop: insets.top + 6 }]}>
       <View style={styles.side}>
+        <PressScale onPress={() => router.push("/profile")} hitSlop={6} style={styles.btn} accessibilityLabel="Profile">
+          <CircleUserRound size={22} color={c.text} />
+        </PressScale>
         <PressScale onPress={() => router.push("/settings")} hitSlop={6} style={styles.btn} accessibilityLabel="Settings">
           <Settings2 size={21} color={c.text} />
         </PressScale>
-        <PayzenMark size={22} />
       </View>
       <PressScale onPress={() => setOpen(true)} hapticOnPress="tap" accessibilityLabel={`Wallet: ${current?.name ?? "none"}. Switch wallet`} style={[styles.pill, { backgroundColor: c.surface, borderColor: c.border }]}>
         <Txt v="small" numberOfLines={1} style={{ maxWidth: 150 }}>
