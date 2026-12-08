@@ -99,6 +99,14 @@ describe("secret encryption at rest", () => {
     expect(() => decryptSecret(key, [v, iv, flipped.toString("base64url"), tag].join("."), "user-1")).toThrow();
     expect(() => decryptSecret(key, "v2.a.b.c", "user-1")).toThrow();
   });
+
+  it("refuses a truncated authentication tag", () => {
+    // A prefix of the real tag is a valid shorter GCM tag; accepting it would make forgery
+    // a 2^32 search instead of 2^128.
+    const [v, iv, ct, tag] = encryptSecret(key, "JBSWY3DPEHPK3PXP", "user-1").split(".");
+    const short = Buffer.from(tag!, "base64url").subarray(0, 4).toString("base64url");
+    expect(() => decryptSecret(key, [v, iv, ct, short].join("."), "user-1")).toThrow();
+  });
 });
 
 describe("backup codes", () => {

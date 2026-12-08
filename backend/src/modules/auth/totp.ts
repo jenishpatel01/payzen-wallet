@@ -105,7 +105,8 @@ export function encryptSecret(key: Buffer, plaintext: string, aad: string): stri
 export function decryptSecret(key: Buffer, blob: string, aad: string): string {
   const [v, iv, ct, tag] = blob.split(".");
   if (v !== "v1" || !iv || !ct || !tag) throw new Error("unsupported secret format");
-  const d = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
+  // Full 16-byte tags only: GCM would otherwise accept a truncated tag (a prefix of the real one).
+  const d = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"), { authTagLength: 16 });
   d.setAAD(Buffer.from(aad));
   d.setAuthTag(Buffer.from(tag, "base64url"));
   return Buffer.concat([d.update(Buffer.from(ct, "base64url")), d.final()]).toString("utf8");
