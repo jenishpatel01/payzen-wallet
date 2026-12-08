@@ -157,7 +157,9 @@ describe("RPC provider pool", () => {
 
     it("refuses to answer when providers disagree", async () => {
       const { p } = pool([new FakeEndpoint("a", [ok("block-0xaa")]), new FakeEndpoint("b", [ok("block-0xbb")])]);
+      expect(p.disagreements).toBe(0);
       await expect(p.quorum((c) => c.call(), (v) => v)).rejects.toBeInstanceOf(InconsistentRpcError);
+      expect(p.disagreements).toBe(1);
     });
 
     it("says so when a single provider means no quorum is possible", async () => {

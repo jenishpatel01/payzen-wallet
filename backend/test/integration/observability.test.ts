@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { JobsService } from "../../src/infra/jobs.service.js";
 import { ShutdownState } from "../../src/modules/health/health.module.js";
-import { createTestApp, type TestContext } from "../helpers/app.js";
+import { createTestApp, resetDb, signUp, type TestContext } from "../helpers/app.js";
 
 const TOKEN = "metrics-token-for-tests-0123456789abcdef";
 
@@ -40,6 +40,37 @@ describe("metrics endpoint", () => {
     expect(text).toMatch(/payzen_process_resident_memory_bytes|payzen_nodejs_heap_size_total_bytes/);
     expect(text).not.toContain(TOKEN);
     expect(text).not.toMatch(/postgres(ql)?:\/\//);
+  });
+});
+
+describe("security metrics", () => {
+  let ctx: TestContext;
+  beforeAll(async () => {
+    ctx = await createTestApp({ envOverrides: { METRICS_TOKEN: TOKEN } });
+    await resetDb(ctx.prisma, ctx.app);
+  });
+  afterAll(async () => {
+    await ctx.app.close();
+  });
+
+  const scrape = async () => (await ctx.http.get("/api/v1/metrics").set("Authorization", `Bearer ${TOKEN}`)).text;
+
+  it("counts security events and refused requests by code only, never by user or address", async () => {
+    const email = "metrics-user@example.com";
+    await signUp(ctx, email);
+    // Wrong password for a known user (stored event) and for an unknown email (no user, no event).
+    await ctx.http.post("/api/v1/auth/login").send({ email, password: "Wrong-Horse-9-Battery" });
+    await ctx.http.post("/api/v1/auth/login").send({ email: "nobody@example.com", password: "Wrong-Horse-9-Battery" });
+    await ctx.http.post("/api/v1/auth/login").set("Origin", "https://evil.example").send({ email, password: "x" });
+
+    const text = await scrape();
+    expect(text).toMatch(/payzen_security_events_total\{type="REGISTERED",severity="INFO",env="test"\} 1/);
+    expect(text).toMatch(/payzen_security_events_total\{type="LOGIN_FAILED",severity="LOW",env="test"\} 1/);
+    expect(text).toMatch(/payzen_security_rejections_total\{code="INVALID_CREDENTIALS",env="test"\} 2/);
+    expect(text).toMatch(/payzen_security_rejections_total\{code="CSRF_FAILED",env="test"\} 1/);
+    expect(text).toMatch(/payzen_security_event_write_failures_total\{env="test"\} 0/);
+    expect(text).not.toContain("example.com");
+    expect(text).not.toMatch(/Wrong-Horse|user_?id=/i);
   });
 });
 
