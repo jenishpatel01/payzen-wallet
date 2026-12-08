@@ -374,9 +374,12 @@ export const GooeyMenu: React.FC<GooeyMenuProps> = ({
               style={{ left: panelX, top: panelY, width: panelW, paddingTop: PANEL_PAD, paddingBottom: PANEL_PAD, pointerEvents: open ? 'auto' : 'none' }}
               initial="closed"
               animate={open ? 'open' : 'closed'}
+              // PAYZEN: hidden (not just transparent) once closed, after the closing animation. A
+              // transparent list still moved when the trigger was measured on load, which Chrome
+              // counted as a layout shift on every app page.
               variants={{
-                open: { transition: { staggerChildren: reducedMotion ? 0 : 0.035, delayChildren: reducedMotion ? 0 : 0.12 } },
-                closed: { transition: { staggerChildren: reducedMotion ? 0 : 0.015, staggerDirection: -1 } },
+                open: { visibility: 'visible', transition: { staggerChildren: reducedMotion ? 0 : 0.035, delayChildren: reducedMotion ? 0 : 0.12 } },
+                closed: { transitionEnd: { visibility: 'hidden' }, transition: { staggerChildren: reducedMotion ? 0 : 0.015, staggerDirection: -1 } },
               }}
             >
               {options.map((opt, i) => {
