@@ -138,6 +138,10 @@ export const GooeyMenu: React.FC<GooeyMenuProps> = ({
   const [geometry, setGeometry] = useState<TriggerGeometry>({
     width, height: PILL_H, corners: Array.from({ length: 4 }, () => [PILL_H / 2, PILL_H / 2]), rtl: false,
   });
+  // PAYZEN: until the trigger is measured (server HTML, before hydration) the surface would be drawn
+  // from the default width, so the trigger paints its own pill instead and the surface stays hidden.
+  // Swapping on measure keeps the pill still; drawing the guess first then moving it was a layout shift.
+  const [measured, setMeasured] = useState(false);
 
   useLayoutEffect(() => {
     const button = triggerRef.current;
@@ -146,6 +150,7 @@ export const GooeyMenu: React.FC<GooeyMenuProps> = ({
       const next = measureTrigger(button);
       if (!next.width || !next.height) return;
       setGeometry((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+      setMeasured(true);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -290,6 +295,7 @@ export const GooeyMenu: React.FC<GooeyMenuProps> = ({
             filter: reducedMotion ? 'none' : `url(#${filterId})`,
             transform: 'translateZ(0)',
             isolation: 'isolate',
+            visibility: measured ? undefined : 'hidden',
           }}
         >
           {/* Top Pill Solid Shape */}
@@ -335,7 +341,7 @@ export const GooeyMenu: React.FC<GooeyMenuProps> = ({
           data-testid="gooey-menu-trigger"
           onClick={() => setOpen((o) => !o)}
           className={cn('cursor-pointer z-20 flex items-center justify-between bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald/70',
-            hasCustomTrigger ? 'relative' : 'absolute left-0 top-0 px-[22px]', triggerClassName)}
+            hasCustomTrigger ? 'relative' : 'absolute left-0 top-0 px-[22px]', !measured && 'bg-obsidian', triggerClassName)}
           style={{ ...(hasCustomTrigger ? {} : { width, height: PILL_H, borderRadius: PILL_H / 2 }), ...triggerStyle }}
         >
           {hasCustomTrigger ? trigger : <>
@@ -374,9 +380,12 @@ export const GooeyMenu: React.FC<GooeyMenuProps> = ({
               style={{ left: panelX, top: panelY, width: panelW, paddingTop: PANEL_PAD, paddingBottom: PANEL_PAD, pointerEvents: open ? 'auto' : 'none' }}
               initial="closed"
               animate={open ? 'open' : 'closed'}
+              // PAYZEN: hidden (not just transparent) once closed, after the closing animation. A
+              // transparent list still moved when the trigger was measured on load, which Chrome
+              // counted as a layout shift on every app page.
               variants={{
-                open: { transition: { staggerChildren: reducedMotion ? 0 : 0.035, delayChildren: reducedMotion ? 0 : 0.12 } },
-                closed: { transition: { staggerChildren: reducedMotion ? 0 : 0.015, staggerDirection: -1 } },
+                open: { visibility: 'visible', transition: { staggerChildren: reducedMotion ? 0 : 0.035, delayChildren: reducedMotion ? 0 : 0.12 } },
+                closed: { transitionEnd: { visibility: 'hidden' }, transition: { staggerChildren: reducedMotion ? 0 : 0.015, staggerDirection: -1 } },
               }}
             >
               {options.map((opt, i) => {

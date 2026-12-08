@@ -5,6 +5,7 @@ import { Area, AreaChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAx
 import { usePrefs } from "@/lib/store/prefs";
 import { formatFiat } from "@/lib/format";
 import type { PricePoint, TimeRange } from "@/lib/types";
+import { ALLOCATION_SHADES } from "./chart-colors";
 
 const fmtTick = (t: number, range: TimeRange) =>
   new Intl.DateTimeFormat("en-US", range === "1D" ? { hour: "2-digit", minute: "2-digit" } : range === "1W" ? { weekday: "short" } : { month: "short", day: "numeric" }).format(new Date(t));
@@ -53,8 +54,6 @@ export function PerformanceChart({ data, range, height = 240, positive = true }:
   );
 }
 
-export const ALLOCATION_SHADES = ["var(--color-ink)", "#00C987", "#6b7571", "#8FF0C9", "#A6B0AC", "var(--color-ink-soft)", "#D6F7E9", "#7b8581", "#c9d0cd"];
-
 /** Allocation donut. */
 export function AllocationDonut({ data, size = 180 }: { data: { symbol: string; name: string; accent: string; pct: number; valueUsd: number }[]; size?: number }) {
   return (
@@ -69,19 +68,5 @@ export function AllocationDonut({ data, size = 180 }: { data: { symbol: string; 
         </PieChart>
       </ResponsiveContainer>
     </div>
-  );
-}
-
-/** Tiny inline sparkline. */
-export function Sparkline({ values, width = 84, height = 28, positive }: { values: number[]; width?: number; height?: number; positive?: boolean }) {
-  if (values.length < 2) return null;
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * width},${height - ((v - lo) / (hi - lo || 1)) * (height - 4) - 2}`).join(" ");
-  const up = positive ?? values[values.length - 1] >= values[0];
-  return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden>
-      <polyline points={pts} fill="none" stroke={up ? "#00A06C" : "#d4434a"} strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
   );
 }
