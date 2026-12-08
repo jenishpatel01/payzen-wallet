@@ -61,11 +61,11 @@ and operations tooling. Reviewed 2026-12-07 for Phase 5. Findings referenced as 
 | Sign-in | Mailbox compromise | Optional TOTP + backup codes; reset requires the second factor when enabled | F-02 |
 | Sessions | Token theft and replay | Hashed tokens, idle + absolute expiry, rotation with reuse detection, revocation, session cap | F-03, F-10 |
 | Sensitive actions | Stolen session escalates | Recent authentication for device trust, signing out others, MFA changes | F-04 |
-| Approvals | Forgotten unlimited / operator approvals | Discovery (ERC-20, NFT operators), on-chain re-check, user-signed revoke | F-05 |
+| Approvals | Forgotten unlimited / operator / Permit2 approvals | Discovery (ERC-20, NFT operators, Permit2 allowances), on-chain re-check, user-signed revoke rebuilt on the device | F-05 (fixed by `blockchain-approval-security`) |
 | Transaction risk | Scam recipients, drainer contracts | Modular rules, explained warnings, optional threat-intel provider, no auto-blocking | F-15 |
 | API | IDOR, CSRF, injection, error leakage | Ownership scoping, CSRF token + Origin, zod, Prisma, uniform error bodies | F-13 (tests) |
 | API | SSRF | No user-supplied URL is fetched | F-16 |
-| Chain data | Dishonest provider | Chain id check, failover, confirmations | F-09 |
+| Chain data | Dishonest provider | Endpoint identity pinning, failover, two-provider agreement on confirmations when 2+ endpoints are configured | F-09 (partial) |
 | Supply chain | Malicious package | Lockfiles, `npm ci`, pinned actions and images, npm audit, gitleaks | F-12, F-14 |
 | Operations | Undetected attack | Security-event metrics and alerts, runbooks | F-06 |
 | Backups | Leaked dump | Encrypted before upload, separate key, restore drill | — |

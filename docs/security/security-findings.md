@@ -119,7 +119,15 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
 - **Remediation:** discover `ApprovalForAll` logs, verify with `isApprovedForAll`, offer a
   user-signed `setApprovalForAll(operator, false)`; label Permit2 and decode Permit2 calls.
   Branch `phase-5/blockchain-approval-security`.
-- **Status:** Open.
+- **Status:** Fixed in `phase-5/blockchain-approval-security`.
+  - Discovery covers NFT operator approvals and Permit2's internal allowances (with expiry).
+  - Revokes are user-signed: `setApprovalForAll(operator, false)` and Permit2 `lockdown`, each
+    rebuilt and checked on the device.
+  - The canonical Permit2 address is labeled, and Copilot decodes Permit2 calls.
+  - Also fixed: ERC-721 single-token `Approval` logs were read as ERC-20 allowances, and an
+    allowance of max uint160 wasn't counted as unlimited.
+  - Remaining: signed but unused permits can't be discovered, and Solana delegates and TRC-20
+    approvals aren't listed ([blockchain-integrations.md](blockchain-integrations.md)).
 
 #### F-06 Security events are not measured or alerted on
 
@@ -158,10 +166,15 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
 
 - **Type:** Theoretical risk (known since Phase 2)
 - **Where:** `backend/src/modules/chains/*`
-- **What:** confirmations and balances are read from one provider at a time (failover, not quorum).
-- **Impact today:** testnets only. Before mainnet, a dishonest provider could fake a confirmation.
-- **Remediation:** quorum reads for confirmations; tracked in [blockchain-integrations.md](blockchain-integrations.md).
-- **Status:** Open.
+- **What:** balances, allowances, approval logs and fee estimates are read from one provider at a
+  time (failover, not quorum). *Correction to the first version of this report:* confirmations and
+  reorg checks already require two providers to agree, when two or more endpoints are configured
+  (`receiptAgreed`, `canonicalBlockHash`). With a single endpoint per network, nothing is compared.
+- **Impact today:** testnets only. A dishonest provider could show a wrong balance or allowance. It
+  could fake a confirmation only where a single endpoint is configured.
+- **Remediation:** at least two independent endpoints per network before mainnet; quorum reads for
+  allowances and limit-relevant balances. Tracked in [blockchain-integrations.md](blockchain-integrations.md#fallback-and-data-correctness-f-09).
+- **Status:** Partially mitigated (configuration-dependent). Code unchanged in Phase 5.
 
 #### F-20 Mobile signer took the chain id from the API's network list
 
