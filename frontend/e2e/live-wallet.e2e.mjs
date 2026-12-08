@@ -67,6 +67,8 @@ function totp(secret) {
 const email = `e2e+${Date.now()}@payzen.test`;
 const accountPassword = "Payzen-E2E-2026!";
 const walletPassword = "Wallet-E2E-2026#";
+// Set when two-step verification is turned on (9c): the setup key and the 30-second window already used.
+let mfa = null;
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe" });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
@@ -301,6 +303,7 @@ try {
     const dialog = page.getByRole("dialog");
     const secret = (await dialog.locator("p.break-all").innerText()).replace(/\s/g, "");
     await page.locator("#mfa-code").fill(totp(secret));
+    mfa = { secret, window: Math.floor(Date.now() / 30_000) };
     await dialog.getByRole("button", { name: /^turn on$/i }).click();
     await dialog.locator("ul > li").first().waitFor({ timeout: 30_000 });
     const codes = await dialog.locator("ul > li").allInnerTexts();
@@ -350,6 +353,66 @@ try {
   check("preference change saved to the account", settings.privacyMode === true);
   await page.getByRole("switch", { name: "Privacy Mode" }).click();
   await page.waitForTimeout(1200);
+
+  // 10b. Recovery on a new device: a fresh browser has no vault. Sign in with the password and the
+  //      authenticator code, restore from the phrase; the keys attach to the existing wallet.
+  if (mfa) {
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    await ctx2.addInitScript(() => {
+      try {
+        sessionStorage.setItem("pz-intro-seen", "1");
+      } catch {}
+    });
+    const p2 = await ctx2.newPage();
+    p2.on("pageerror", (e) => consoleErrors.push(e.message));
+    await p2.goto(`${BASE}/login`);
+    await p2.locator("#email").fill(email);
+    await p2.locator("#password").fill(accountPassword);
+    await p2.getByRole("button", { name: /^sign in/i }).click();
+    await p2.waitForURL(/verify-otp/, { timeout: 30_000 });
+    // A code is accepted once; wait for a window the enrollment didn't use.
+    while (Math.floor(Date.now() / 30_000) === mfa.window) await p2.waitForTimeout(1000);
+    const otp = totp(mfa.secret);
+    const otpBoxes = p2.locator('input[inputmode="numeric"]');
+    for (let i = 0; i < 6; i++) await otpBoxes.nth(i).fill(otp[i]);
+    await p2.waitForURL((u) => !/verify-otp|login/.test(u.pathname), { timeout: 30_000 });
+    check("a new device signs in with the password and an authenticator code", true, new URL(p2.url()).pathname);
+
+    await p2.goto(`${BASE}/security?tab=recovery`);
+    await p2.getByText(/keys not in this browser/).waitFor({ timeout: 30_000 });
+    check("a browser without the vault says the keys aren't here", true);
+
+    await p2.goto(`${BASE}/onboarding/import`);
+    for (let i = 0; i < 12; i++) await p2.getByLabel(new RegExp(`Word ${i + 1}$`)).fill(words[i]);
+    await p2.getByRole("button", { name: /^import wallet/i }).click();
+    await p2.waitForURL(/secure/, { timeout: 30_000 });
+    await p2.locator("#vault-pw").fill(walletPassword);
+    await p2.locator("#vault-pw2").fill(walletPassword);
+    await p2.getByRole("button", { name: /encrypt and finish/i }).click();
+    await p2.waitForURL(/onboarding\/done/, { timeout: 60_000 });
+    const restored = await p2.evaluate(
+      () =>
+        new Promise((res) => {
+          const req = indexedDB.open("payzen-vault", 1);
+          req.onsuccess = () => {
+            const t = req.result.transaction("vaults", "readonly").objectStore("vaults").getAll();
+            t.onsuccess = () => res(t.result);
+          };
+          req.onerror = () => res([]);
+        }),
+    );
+    const after = (await apiCall("GET", "/wallets")).json.data;
+    check(
+      "restoring the phrase re-attaches the same wallet instead of creating a second one",
+      after.length === 1 && after[0].id === wallets[0].id && restored.length === 1 && restored[0].address?.toLowerCase() === address.toLowerCase(),
+      `${after.length} wallet(s), vault for ${restored[0]?.address ?? "none"}`,
+    );
+    await p2.goto(`${BASE}/security?tab=recovery`);
+    await p2.getByText(/keys in this browser \(encrypted\)/).waitFor({ timeout: 30_000 });
+    check("the restored browser holds the wallet's keys (encrypted)", true);
+    check("no phrase in the restored browser's localStorage", !words.slice(0, 3).every((w) => JSON.stringify(restored).includes(w)) && !(await p2.evaluate(() => JSON.stringify(localStorage))).includes(words.slice(0, 3).join(" ")));
+    await ctx2.close();
+  }
 
   // 11. Expired session: the app notices on the next API call and asks to sign in again
   await ctx.clearCookies();
