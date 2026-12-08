@@ -1,4 +1,4 @@
-import { isAddress, isHex } from "viem";
+import { encodeFunctionData, getAddress, isAddress, isHex, parseAbi } from "viem";
 import { checkAmount, toBaseUnits } from "@/lib/live/amounts";
 
 /**
@@ -203,11 +203,32 @@ export function swapIntent(input: { from: string; networkId: string; router: str
   return { kind: "swap", networkId: input.networkId, from: input.from, router: input.router, value };
 }
 
-/** The intent for revoking an ERC-20 approval: `approve(spender, 0)` on the token, nothing else. */
-export function revokeIntent(input: { from: string; networkId: string; token: string; spender: string; maxFee?: string | null }): SigningIntent {
+/** Uniswap's Permit2, at the same address on every chain it's deployed to. Pinned here, not taken from the API. */
+export const PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+const lockdownAbi = parseAbi(["struct TokenSpenderPair { address token; address spender; }", "function lockdown(TokenSpenderPair[] approvals)"]);
+/** Permit2 `lockdown([(token, spender)])`: sets that Permit2 allowance to zero. */
+export const permit2LockdownData = (token: string, spender: string) =>
+  encodeFunctionData({ abi: lockdownAbi, functionName: "lockdown", args: [[{ token: getAddress(token), spender: getAddress(spender) }]] });
+
+/**
+ * The intent for revoking an approval, built on this device per kind; the call can only ever take
+ * a permission away:
+ * - ERC-20 allowance: `approve(spender, 0)` on the token
+ * - NFT operator: `setApprovalForAll(operator, false)` on the collection
+ * - Permit2 allowance: `lockdown([(token, spender)])` on the Permit2 contract
+ */
+export function revokeIntent(input: { from: string; networkId: string; kind?: "erc20" | "nft_operator" | "permit2"; token: string; spender: string; maxFee?: string | null }): SigningIntent {
   must(isAddress(input.token, { strict: false }) && isAddress(input.spender, { strict: false }), "the approval's addresses aren't valid");
   const maxFeeBase = input.maxFee && checkAmount(input.maxFee, NATIVE_DECIMALS) === null ? toBaseUnits(input.maxFee, NATIVE_DECIMALS) : null;
-  return { kind: "call", networkId: input.networkId, from: input.from, to: input.token, data: erc20ApproveData(input.spender, ZERO), value: ZERO, maxFeeBase };
+  const common = { kind: "call" as const, networkId: input.networkId, from: input.from, value: ZERO, maxFeeBase };
+  switch (input.kind ?? "erc20") {
+    case "nft_operator":
+      return { ...common, to: input.token, data: setApprovalForAllData(input.spender, false) };
+    case "permit2":
+      return { ...common, to: PERMIT2_ADDRESS, data: permit2LockdownData(input.token, input.spender) };
+    default:
+      return { ...common, to: input.token, data: erc20ApproveData(input.spender, ZERO) };
+  }
 }
 
 /** The only message the web wallet signs: PAYZEN's ownership challenge (wallets.service.ts). */

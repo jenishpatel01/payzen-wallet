@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkEvmTransaction, checkOwnershipMessage, erc20ApproveData, erc20TransferData, IntentMismatchError, revokeIntent, setApprovalForAllData, swapIntent, transferIntent, type SigningIntent } from "../intent";
+import { checkEvmTransaction, checkOwnershipMessage, erc20ApproveData, erc20TransferData, IntentMismatchError, PERMIT2_ADDRESS, permit2LockdownData, revokeIntent, setApprovalForAllData, swapIntent, transferIntent, type SigningIntent } from "../intent";
 
 /**
  * The web signer's last line of defence against a compromised or buggy API: every prepared
@@ -122,6 +122,23 @@ describe("checkEvmTransaction: contract calls and swaps", () => {
     refuses(revokeTx({ data: setApprovalForAllData(MALLORY, true) }), revoke, /call differs/);
     refuses(revokeTx({ to: MALLORY }), revoke, /different contract/);
     refuses(revokeTx({ value: "5" }), revoke, /amount differs/);
+  });
+
+  it("revokes NFT operators with setApprovalForAll(operator, false) and Permit2 allowances with lockdown", () => {
+    const COLLECTION = "0x00000000000000000000000000000000000c0113";
+    const nft = revokeIntent({ from: ME, networkId: "ethereum-sepolia", kind: "nft_operator", token: COLLECTION, spender: ROUTER });
+    const nftTx = (over: Record<string, unknown> = {}) => base({ to: COLLECTION, value: "0", data: setApprovalForAllData(ROUTER, false), gas: "50000", ...over });
+    expect(() => checkEvmTransaction(nftTx(), nft)).not.toThrow();
+    refuses(nftTx({ data: setApprovalForAllData(ROUTER, true) }), nft, /call differs/);
+    refuses(nftTx({ data: setApprovalForAllData(MALLORY, false) }), nft, /call differs/);
+
+    const p2 = revokeIntent({ from: ME, networkId: "ethereum-sepolia", kind: "permit2", token: USDC, spender: ROUTER });
+    const p2Tx = (over: Record<string, unknown> = {}) => base({ to: PERMIT2_ADDRESS, value: "0", data: permit2LockdownData(USDC, ROUTER), gas: "60000", ...over });
+    expect(permit2LockdownData(USDC, ROUTER).slice(0, 10)).toBe("0xcc53287f"); // lockdown((address,address)[])
+    expect(() => checkEvmTransaction(p2Tx(), p2)).not.toThrow();
+    // The Permit2 address is pinned in the build: a lookalike contract isn't accepted.
+    refuses(p2Tx({ to: MALLORY }), p2, /different contract/);
+    refuses(p2Tx({ data: permit2LockdownData(USDC, MALLORY) }), p2, /call differs/);
   });
 
   it("pins the router and the native amount of a swap", () => {
