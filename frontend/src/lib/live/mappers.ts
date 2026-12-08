@@ -162,6 +162,7 @@ export function mapApproval(a: ApprovalDto, networkKeyById: Map<string, string>)
     verified: !!a.spender.label,
     reason: a.riskIndicators.map((r) => r.message).join(" ") || undefined,
     tokenAddress: a.token.address,
+    kind: a.kind ?? "erc20",
     liveNetworkId: a.networkId,
   };
 }

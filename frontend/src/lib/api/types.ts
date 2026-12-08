@@ -311,10 +311,14 @@ export interface SessionDto {
 export interface ApprovalDto {
   id: string;
   networkId: string;
+  /** erc20: token allowance · nft_operator: setApprovalForAll on a collection · permit2: allowance held inside Permit2 */
+  kind: "erc20" | "nft_operator" | "permit2";
   token: { address: string; symbol: string | null; decimals: number | null };
   spender: { address: string; label: string | null };
   allowance: { base: string; formatted: string; unlimited: boolean } | null;
-  status: "active" | "revoked";
+  /** Permit2 allowances: expiry as last read from the chain. */
+  expiresAt: string | null;
+  status: "active" | "revoked" | "expired";
   riskIndicators: { code: string; basis: string; message: string }[];
   lastCheckedAt: string | null;
 }

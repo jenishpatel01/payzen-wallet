@@ -178,11 +178,11 @@ export function LiveApprovals() {
     setSubmitted(null);
   };
 
-  // A revoke signs exactly approve(spender, 0) on the approval's token, whatever the API prepared.
+  // A revoke signs exactly the removal call for the approval's kind, whatever the API prepared.
   const revoke: { intent: SigningIntent | null; err: unknown } = { intent: null, err: null };
   if (prepared && active && account) {
     try {
-      revoke.intent = revokeIntent({ from: account.address, networkId: active.liveNetworkId ?? "", token: active.tokenAddress ?? "", spender: active.spenderAddress, maxFee: prepared.fee.max });
+      revoke.intent = revokeIntent({ from: account.address, networkId: active.liveNetworkId ?? "", kind: active.kind, token: active.tokenAddress ?? "", spender: active.spenderAddress, maxFee: prepared.fee.max });
     } catch (e) {
       revoke.err = e;
     }
@@ -196,7 +196,7 @@ export function LiveApprovals() {
             <p className="flex items-center gap-2 text-[17px] font-medium tracking-snug">
               <ShieldCheck className="size-5 text-emerald-deep" /> Approval Firewall
             </p>
-            <p className="mt-1 max-w-xl text-[13.5px] text-ink-soft">Token approvals let apps spend your tokens. Revoking is an on-chain transaction you sign; an approval disappears only once the chain shows a zero allowance.</p>
+            <p className="mt-1 max-w-xl text-[13.5px] text-ink-soft">Approvals let apps spend your tokens or move your NFTs, directly or through Permit2. Revoking is an on-chain transaction you sign; an approval disappears only once the chain shows it removed.</p>
           </div>
           <Button size="sm" variant="secondary" leading={<Radar />} loading={scanning} disabled={!account} onClick={() => void scan()}>
             Scan for approvals
@@ -205,7 +205,7 @@ export function LiveApprovals() {
       </Card>
       {approvals.length === 0 ? (
         <Card>
-          <EmptyState icon={ShieldCheck} title="No active approvals found" body="Scan the supported testnets to check this wallet's ERC-20 approvals." />
+          <EmptyState icon={ShieldCheck} title="No active approvals found" body="Scan the supported testnets to check this wallet's token, NFT and Permit2 approvals." />
         </Card>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
@@ -223,7 +223,9 @@ export function LiveApprovals() {
                 </div>
                 <RiskBadge risk={a.risk} />
               </div>
-              <p className={cn("mt-3 text-[13px] font-medium", a.allowance === null ? "text-danger" : "text-ink")}>Spending limit: {a.allowance === null ? "Unlimited" : formatAmount(a.allowance, a.symbol)}</p>
+              <p className={cn("mt-3 text-[13px] font-medium", a.allowance === null || a.kind === "nft_operator" ? "text-danger" : "text-ink")}>
+                {a.kind === "nft_operator" ? "Can move every NFT in this collection" : `${a.kind === "permit2" ? "Permit2 limit" : "Spending limit"}: ${a.allowance === null ? "Unlimited" : formatAmount(a.allowance, a.symbol)}`}
+              </p>
               {a.reason && <p className="mt-1 text-[12.5px] text-ink-soft">{a.reason}</p>}
               <Button className="mt-3" size="sm" variant="destructive" onClick={() => void open(a)}>
                 Revoke

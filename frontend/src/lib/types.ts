@@ -166,8 +166,9 @@ export interface TokenApproval {
   risk: RiskLevel;
   verified: boolean;
   reason?: string;
-  /** Live approvals: what a revoke must call (token contract) and where (PAYZEN network id). */
+  /** Live approvals: the token or collection, the approval kind, and the PAYZEN network id. */
   tokenAddress?: string;
+  kind?: "erc20" | "nft_operator" | "permit2";
   liveNetworkId?: string;
 }
 
