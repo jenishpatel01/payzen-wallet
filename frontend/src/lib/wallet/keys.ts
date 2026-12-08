@@ -2,6 +2,7 @@ import { generateMnemonic, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { mnemonicToAccount } from "viem/accounts";
 import type { Hex } from "viem";
+import { checkEvmTransaction, type SigningIntent } from "./intent";
 import { VaultError } from "./vault-crypto";
 
 /**
@@ -41,12 +42,13 @@ export interface UnsignedEvmTx {
 }
 
 /**
- * Signs the backend-prepared transaction without changing any field.
- * Refuses if the phrase doesn't control `from` or if `from` isn't the
- * account the user reviewed. The backend then verifies the signed bytes
- * against the reviewed intent before broadcasting.
+ * Signs the backend-prepared transaction without changing any field, but only after checking it
+ * against what the user asked for (`intent`: recipient, amount, token, chain, fee ceiling; see
+ * ./intent.ts). Refuses if the phrase doesn't control `from` or if `from` isn't the account the
+ * user reviewed. The backend then verifies the signed bytes against its intent before broadcasting.
  */
-export async function signEvmWithPhrase(phrase: string, u: UnsignedEvmTx, expectedFrom: string): Promise<Hex> {
+export async function signEvmWithPhrase(phrase: string, u: UnsignedEvmTx, expectedFrom: string, intent: SigningIntent): Promise<Hex> {
+  checkEvmTransaction(u as unknown as Record<string, unknown>, intent);
   const account = mnemonicToAccount(normalisePhrase(phrase));
   const me = account.address.toLowerCase();
   if (String(u.from).toLowerCase() !== me || expectedFrom.toLowerCase() !== me)

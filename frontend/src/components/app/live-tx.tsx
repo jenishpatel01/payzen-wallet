@@ -8,6 +8,7 @@ import { Field, Input, RiskBadge } from "@/components/ui/primitives";
 import { ApiError, errorMessage, newIdempotencyKey } from "@/lib/api/client";
 import { txApi } from "@/lib/api/endpoints";
 import type { CopilotAnalysis, TransactionDto } from "@/lib/api/types";
+import { IntentMismatchError, type SigningIntent } from "@/lib/wallet/intent";
 import type { UnsignedEvmTx } from "@/lib/wallet/keys";
 import { VaultError } from "@/lib/wallet/vault-crypto";
 import { signEvmTransaction } from "@/lib/wallet/vault-store";
@@ -18,6 +19,9 @@ export function explainError(err: unknown): { message: string; hint: string | nu
   if (err instanceof VaultError) {
     const hint = err.code === "NO_VAULT" ? "Import this wallet with its recovery phrase to sign in this browser." : err.code === "WRONG_PASSWORD" ? "Use the wallet password you set for this wallet (not your account password)." : null;
     return { message: err.message, hint, code: err.code };
+  }
+  if (err instanceof IntentMismatchError) {
+    return { message: err.message, hint: "Your wallet stayed locked. Go back and review again; if this keeps happening, don't sign and contact support.", code: "INTENT_MISMATCH" };
   }
   const code = err instanceof ApiError ? err.code : "UNKNOWN";
   const hints: Record<string, string> = {
@@ -99,13 +103,15 @@ export function CopilotReview({ analysis }: { analysis: CopilotAnalysis }) {
 
 /**
  * The only place a live transaction is signed. Requires the wallet password
- * (explicit user action), signs the backend-prepared transaction unchanged,
+ * (explicit user action) and the user's own intent (what they typed and picked on
+ * this screen); the backend-prepared transaction is signed unchanged, and only if it
+ * matches that intent (lib/wallet/intent.ts),
  * submits with an idempotency key that is reused if the user retries the
  * same submission, and hands back the backend's transaction record.
  */
 export function SignAndSubmit({
   walletId,
-  from,
+  intent,
   intentId,
   unsigned,
   expiresAt,
@@ -114,7 +120,8 @@ export function SignAndSubmit({
   onSubmitted,
 }: {
   walletId: string;
-  from: string;
+  /** Built by the caller from the user's input, never from the prepared transaction. */
+  intent: SigningIntent;
   intentId: string;
   unsigned: Record<string, unknown>;
   expiresAt: string;
@@ -140,7 +147,7 @@ export function SignAndSubmit({
     if (!idem.current || idem.current.intentId !== intentId) idem.current = { intentId, key: newIdempotencyKey() };
     try {
       setStage("signing");
-      const signed = await signEvmTransaction(walletId, password, unsigned as unknown as UnsignedEvmTx, from);
+      const signed = await signEvmTransaction(walletId, password, unsigned as unknown as UnsignedEvmTx, intent.from, intent);
       setPassword("");
       setStage("submitting");
       const tx = await txApi.submit({ intentId, signedTransaction: signed }, idem.current.key);

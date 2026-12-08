@@ -1,6 +1,7 @@
 "use client";
 
 import { decryptPhrase, encryptPhrase, VaultError, type VaultRecord } from "./vault-crypto";
+import { checkEvmTransaction, checkOwnershipMessage, type SigningIntent } from "./intent";
 import { evmAddressForPhrase, signEvmWithPhrase, signMessageWithPhrase, type UnsignedEvmTx } from "./keys";
 
 /**
@@ -64,11 +65,20 @@ async function withPhrase<R>(walletId: string, password: string, fn: (phrase: st
   }
 }
 
-/** Signs a backend-prepared EVM transaction after the user typed the wallet password. */
-export const signEvmTransaction = (walletId: string, password: string, unsigned: UnsignedEvmTx, expectedFrom: string) =>
-  withPhrase(walletId, password, (p) => signEvmWithPhrase(p, unsigned, expectedFrom));
+/**
+ * Signs a backend-prepared EVM transaction after the user typed the wallet password. The intent
+ * is checked before the vault is decrypted, so a mismatched transaction never unlocks the key.
+ */
+export async function signEvmTransaction(walletId: string, password: string, unsigned: UnsignedEvmTx, expectedFrom: string, intent: SigningIntent) {
+  checkEvmTransaction(unsigned as unknown as Record<string, unknown>, intent);
+  return withPhrase(walletId, password, (p) => signEvmWithPhrase(p, unsigned, expectedFrom, intent));
+}
 
-export const signOwnershipMessage = (walletId: string, password: string, message: string) => withPhrase(walletId, password, (p) => signMessageWithPhrase(p, message));
+/** Signs PAYZEN's ownership challenge; any other message is refused before the vault is decrypted. */
+export async function signOwnershipMessage(walletId: string, password: string, message: string, expected: { address: string; accountId: string }) {
+  checkOwnershipMessage(message, expected);
+  return withPhrase(walletId, password, (p) => signMessageWithPhrase(p, message));
+}
 
 /** Explicit "show my recovery phrase" request. */
 export const revealPhrase = (walletId: string, password: string) => withPhrase(walletId, password, async (p) => p.split(" "));
