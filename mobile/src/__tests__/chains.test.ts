@@ -1,5 +1,5 @@
 import { addressesFromPhrase, deriveKey, seedFromPhrase } from "@/lib/wallet/chains/derive";
-import { checkEvmIntent, checkEvmSwap, erc20TransferData } from "@/lib/wallet/chains/evm";
+import { checkEvmCall, checkEvmIntent, checkEvmSwap, erc20TransferData, PERMIT2_ADDRESS, revokeCall } from "@/lib/wallet/chains/evm";
 import { IntentMismatchError } from "@/lib/wallet/chains/intent";
 import { associatedTokenAddress, parseMessage, signSolana } from "@/lib/wallet/chains/solana";
 import { b64 } from "@/lib/wallet/chains/bytes";
@@ -66,6 +66,32 @@ describe("EVM swap check", () => {
     expect(() => checkEvmSwap({ ...u, chainId: 1 }, { ...intent, chainId: 1 })).toThrow(/isn't enabled for signing/);
     expect(() => checkEvmSwap({ ...u, authorizationList: [] }, intent)).toThrow(/7702/);
     expect(() => checkEvmSwap({ ...u, data: "0x" }, intent)).toThrow(/swap call/);
+  });
+});
+
+describe("approval revoke calls", () => {
+  const from = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94";
+  const TOKEN = "0x94a9D9AC8a22534E3FaCa9F4e7F2E2cf85d5E4C8";
+  const SPENDER = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
+  const u = (call: { to: string; data: string }) => ({ chainId: 11155111, from, to: call.to, value: "0", data: call.data, nonce: 3, gas: "60000", type: "eip1559", maxFeePerGas: "10", maxPriorityFeePerGas: "1" });
+
+  it("builds a removal for each kind and refuses anything else", () => {
+    const erc20 = revokeCall("erc20", TOKEN, SPENDER);
+    expect(erc20.data.startsWith("0x095ea7b3") && erc20.data.endsWith("0".repeat(64))).toBe(true);
+    const nft = revokeCall("nft_operator", TOKEN, SPENDER);
+    expect(nft.to).toBe(TOKEN);
+    expect(nft.data.startsWith("0xa22cb465") && nft.data.endsWith("0".repeat(64))).toBe(true);
+    const p2 = revokeCall("permit2", TOKEN, SPENDER);
+    expect(p2.to).toBe(PERMIT2_ADDRESS);
+    expect(p2.data.slice(0, 10)).toBe("0xcc53287f");
+
+    for (const call of [erc20, nft, p2]) {
+      const intent = { from, to: call.to, data: call.data, value: 0n, chainId: 11155111 };
+      expect(() => checkEvmCall(u(call), intent)).not.toThrow();
+      // A server that swaps the revoke for an approval, or points it elsewhere, is refused.
+      expect(() => checkEvmCall(u({ to: call.to, data: call.data.slice(0, -1) + "1" }), intent)).toThrow(IntentMismatchError);
+      expect(() => checkEvmCall(u({ to: "0x000000000000000000000000000000000000dEaD", data: call.data }), intent)).toThrow(/different contract/);
+    }
   });
 });
 

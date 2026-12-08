@@ -1,5 +1,5 @@
 import { privateKeyToAccount } from "viem/accounts";
-import type { Hex } from "viem";
+import { encodeFunctionData, getAddress, parseAbi, type Hex } from "viem";
 import { toHex } from "./bytes";
 import { mismatch, type TransferIntent } from "./intent";
 
@@ -64,6 +64,21 @@ export async function signEvm(privateKey: Uint8Array, u: Record<string, unknown>
 /** ERC-20 `approve(spender, amount)` calldata (amount 0 = revoke). */
 export function erc20ApproveData(spender: string, amount: bigint) {
   return `0x095ea7b3${word(BigInt(spender))}${word(amount)}`;
+}
+
+/** Uniswap's Permit2, at the same address on every chain it's deployed to. Pinned here, not taken from the API. */
+export const PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+const lockdownAbi = parseAbi(["struct TokenSpenderPair { address token; address spender; }", "function lockdown(TokenSpenderPair[] approvals)"]);
+
+/**
+ * The call that revokes an approval, built on the phone per kind; it can only take a permission away.
+ * ERC-20: approve(spender, 0) on the token. NFT operator: setApprovalForAll(operator, false) on the
+ * collection. Permit2: lockdown([(token, spender)]) on Permit2.
+ */
+export function revokeCall(kind: "erc20" | "nft_operator" | "permit2", token: string, spender: string): { to: string; data: string } {
+  if (kind === "nft_operator") return { to: token, data: `0xa22cb465${word(BigInt(spender))}${word(0n)}` };
+  if (kind === "permit2") return { to: PERMIT2_ADDRESS, data: encodeFunctionData({ abi: lockdownAbi, functionName: "lockdown", args: [[{ token: getAddress(token), spender: getAddress(spender) }]] }) };
+  return { to: token, data: erc20ApproveData(spender, 0n) };
 }
 
 /** A contract call the user reviewed: exact target, calldata and value. */
