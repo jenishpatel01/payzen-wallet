@@ -108,6 +108,40 @@ Tested by `test/integration/retention.test.ts` on PostgreSQL: expired rows delet
 live and referenced rows kept, audit logs and security events untouched, a second run deletes
 nothing, two concurrent runs split the work without errors.
 
+## Query plans and concurrency
+
+Reviewed 2026-12-08 on a synthetic volume (200 users, 60,000 transactions, 20,000 notifications;
+`backend/scripts/load/seed.ts`) in PostgreSQL 18 with 1 CPU and 1 GB. The statements are the ones
+Prisma sends (captured with `log_statement`), run with `EXPLAIN (ANALYZE, BUFFERS)`.
+
+| Query | Plan | Time |
+| --- | --- | --- |
+| History, first page (`user_id` ordered by `submitted_at`, 21 rows) | Index scan on `(user_id, submitted_at DESC)` | 0.09 ms |
+| History, next page by cursor (`submitted_at < c OR (= c AND id < c.id)`) | Same index; near the top a filter over earlier rows, deep pages a BitmapOr of two index conditions | 0.07–0.15 ms |
+| History filtered by status | BitmapAnd of the user and status indexes | 1.1 ms |
+| Notifications page | Index on `(user_id, read_at, created_at DESC)` | 0.08 ms |
+| Unread count | Index-only scan, same index | 0.05 ms |
+| In-flight count (metrics) | Index-only scan on `(status, last_checked_at)` | 0.03 ms |
+| **Monitor claim, before** (`status::text IN (…)`) | **Sequential scan of the whole table**, 60,000 rows read | **25.8 ms** |
+| Monitor claim, after (enum compared to literals) | Index scan on `(status, last_checked_at)` | 0.035 ms |
+
+- The monitor claim runs every `TX_MONITOR_INTERVAL_MS` (10 s) on every API instance, and its cost
+  grew with the whole transaction history. Casting the enum to text hid the column from the index.
+  The same cast in the `payzen_tx_monitor_lag_seconds` gauge was removed too. A plan test keeps it
+  that way (`test/integration/db-integrity.test.ts`).
+- **No index was added.** Every user-facing list is answered by an existing index in well under a
+  millisecond at this volume. Keyset pagination with a `<=` bound was tried for the cursor pages
+  (0.15 → 0.10 ms on page 13, identical rows); not worth the change.
+- Volumes above this (millions of rows per table, or users with tens of thousands of transactions)
+  have not been measured.
+
+Concurrency and rollback, on the real database (`db-integrity.test.ts`): the same intent submitted
+five times at once records and broadcasts one transaction (the others get `INTENT_CONSUMED`);
+parallel retries with one `Idempotency-Key` record one transaction or one payment request (the
+others replay the answer or get `IDEMPOTENCY_IN_PROGRESS`); when recording a submission fails, the
+intent consumption rolls back with it and nothing is broadcast, and the error carries no database
+details.
+
 ## Backups
 
 - Managed Postgres with point-in-time recovery (WAL archiving), encrypted at rest. Window per plan: at least 7 days, 35 when the budget allows.

@@ -70,7 +70,7 @@ export class DomainMetrics implements OnModuleInit {
       async collect() {
         const rows = await prisma.$queryRaw<{ lag: number | null }[]>`
           SELECT EXTRACT(EPOCH FROM (now() - MIN(COALESCE(last_checked_at, submitted_at))))::float8 AS lag
-          FROM transactions WHERE status::text IN ('SUBMITTED', 'PENDING') AND direction::text <> 'IN'`.catch(() => null);
+          FROM transactions WHERE status IN ('SUBMITTED', 'PENDING') AND direction <> 'IN'`.catch(() => null);
         if (rows) this.set(Math.max(0, rows[0]?.lag ?? 0));
       },
     });

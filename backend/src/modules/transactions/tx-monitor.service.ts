@@ -4,7 +4,7 @@ import { ENV, type Env } from "../../config/env.js";
 import { fromBaseUnits } from "../../common/amounts.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import { JobsService } from "../../infra/jobs.service.js";
-import type { BlockchainNetwork, Transaction } from "../../generated/prisma/client.js";
+import { Prisma, type BlockchainNetwork, type Transaction } from "../../generated/prisma/client.js";
 import { RpcUnavailableError } from "../chains/chain.types.js";
 import { ChainsService, toNetworkRef } from "../chains/chains.service.js";
 import type { EvmAdapter } from "../chains/evm.adapter.js";
@@ -15,6 +15,24 @@ import { readApprovalState } from "../security/approval-state.js";
 
 const BATCH = 25;
 const RECHECK_SECONDS = 5;
+
+/**
+ * Claims up to BATCH in-flight outgoing transactions not checked in the last RECHECK_SECONDS.
+ * The enum columns are compared to plain literals (no ::text cast) so the (status, last_checked_at)
+ * index answers it: with a cast it read the whole table every tick. Exported for the plan test.
+ */
+export const claimBatchSql = () => Prisma.sql`
+  UPDATE transactions SET last_checked_at = now()
+  WHERE id IN (
+    SELECT id FROM transactions
+    WHERE status IN ('SUBMITTED', 'PENDING')
+      AND direction <> 'IN'
+      AND (last_checked_at IS NULL OR last_checked_at < now() - make_interval(secs => ${RECHECK_SECONDS}))
+    ORDER BY last_checked_at NULLS FIRST
+    LIMIT ${BATCH}
+    FOR UPDATE SKIP LOCKED
+  )
+  RETURNING id`;
 
 /**
  * Background confirmation tracker.
@@ -58,18 +76,7 @@ export class TxMonitorService implements OnModuleInit, OnApplicationShutdown {
     if (this.running) return;
     this.running = true;
     try {
-      const claimed = await this.prisma.$queryRaw<{ id: string }[]>`
-        UPDATE transactions SET last_checked_at = now()
-        WHERE id IN (
-          SELECT id FROM transactions
-          WHERE status::text IN ('SUBMITTED', 'PENDING')
-            AND direction::text <> 'IN'
-            AND (last_checked_at IS NULL OR last_checked_at < now() - make_interval(secs => ${RECHECK_SECONDS}))
-          ORDER BY last_checked_at NULLS FIRST
-          LIMIT ${BATCH}
-          FOR UPDATE SKIP LOCKED
-        )
-        RETURNING id`;
+      const claimed = await this.prisma.$queryRaw<{ id: string }[]>(claimBatchSql());
       // One transaction failing to check never blocks the rest of the batch; a failed
       // claim (database unavailable) propagates to the job runner, which records it.
       for (const { id } of claimed) await this.checkOne(id).catch((err) => this.log.warn({ err, id }, "Status check failed"));
