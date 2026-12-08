@@ -43,6 +43,8 @@ export class FakeEvm {
   tokens = new Map<string, Map<string, bigint>>();
   allowances = new Map<string, bigint>(); // token:owner:spender
   nonces = new Map<string, number>();
+  /** Mined nonce after each inclusion, so the nonce can be read at a past block. */
+  nonceHistory: { block: bigint; from: string; nonce: number }[] = [];
   code = new Set<string>();
   txs = new Map<string, StoredTx>();
   approvalLogs: { token: string; owner: string; spender: string; block: bigint }[] = [];
@@ -110,6 +112,16 @@ export class FakeEvm {
     this.mine();
     tx.receipt = { blockNumber: this.block, status: ok ? "0x1" : "0x0", gasUsed: 21_000n, effectiveGasPrice: this.baseFee + this.tip };
     this.nonces.set(tx.from, Math.max(this.nonces.get(tx.from) ?? 0, tx.nonce + 1));
+    this.nonceHistory.push({ block: this.block, from: tx.from, nonce: this.nonces.get(tx.from)! });
+    // A mined nonce evicts every other pending transaction that used it, as real mempools do.
+    for (const [h, other] of this.txs) if (other !== tx && other.from === tx.from && other.nonce === tx.nonce && !other.receipt) this.txs.delete(h);
+  }
+
+  /** Mined nonce of an address as of a past block (eth_getTransactionCount at a block number). */
+  private nonceAt(addr: string, block: bigint) {
+    const seen = this.nonceHistory.filter((e) => e.from === addr);
+    if (!seen.length) return this.nonces.get(addr) ?? 0;
+    return seen.filter((e) => e.block <= block).reduce((n, e) => Math.max(n, e.nonce), 0);
   }
 
   client(network: NetworkRef): PublicClient {
@@ -159,6 +171,7 @@ export class FakeEvm {
         // "pending" counts broadcast-but-unmined transactions, like a real node's mempool view.
         const addr = String(p[0]).toLowerCase();
         const mined = this.nonces.get(addr) ?? 0;
+        if (typeof p[1] === "string" && p[1].startsWith("0x")) return numberToHex(this.nonceAt(addr, BigInt(p[1])));
         if (p[1] !== "pending") return numberToHex(mined);
         const pending = [...this.txs.values()].filter((t) => t.from === addr && !t.receipt).map((t) => t.nonce + 1);
         return numberToHex(Math.max(mined, ...pending));
