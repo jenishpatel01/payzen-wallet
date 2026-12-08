@@ -1,5 +1,5 @@
 import request from "supertest";
-import { decodeFunctionData, erc20Abi } from "viem";
+import { decodeFunctionData, erc20Abi, RpcRequestError } from "viem";
 import { nftOperatorAbi, permit2Abi, PERMIT2_ADDRESS } from "../../src/modules/chains/approvals-abi.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { TxMonitorService } from "../../src/modules/transactions/tx-monitor.service.js";
@@ -21,7 +21,7 @@ let signer: ReturnType<typeof newSigner>;
 beforeEach(async () => {
   await resetDb(ctx.prisma, ctx.app);
   const fake = ctx.evm[NET]!;
-  Object.assign(fake, { down: false, rejectNext: null, block: 50_000n });
+  Object.assign(fake, { down: false, rejectNext: null, logsError: null, block: 50_000n });
   fake.txs.clear();
   fake.nonces.clear();
   fake.approvalLogs = [];
@@ -288,6 +288,21 @@ describe("approval firewall: NFT operators and Permit2", () => {
     const scan = (await api(alice).post("/security/approvals/scan", { accountId, networkId: NET, blocks: 5000 })).body.data;
     expect(scan.discovered).toBe(0);
     expect(scan.approvals).toEqual([]);
+  });
+
+  // Both are what public testnet providers answer to a log query they won't serve.
+  it.each([
+    ["a JSON-RPC refusal", () => Object.assign(new Error("Please specify an address in your request"), { code: -32701 })],
+    [
+      "an HTTP 413 range limit",
+      () => Object.assign(new RpcRequestError({ url: "https://rpc.invalid", body: {}, error: { code: -32614, message: "eth_getLogs is limited to a 200 range" } }), { status: 413 }),
+    ],
+  ])("reports %s on a scan as an unavailable provider", async (_name, error) => {
+    const { accountId } = await addEvmWallet(alice, signer.address);
+    ctx.evm[NET]!.logsError = error();
+    const res = await api(alice).post("/security/approvals/scan", { accountId, networkId: NET, blocks: 5000 });
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe("RPC_UNAVAILABLE");
   });
 });
 

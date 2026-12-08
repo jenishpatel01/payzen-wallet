@@ -60,6 +60,8 @@ export class FakeEvm {
   down = false;
   /** Next sendRawTransaction rejects with this node error message. */
   rejectNext: string | null = null;
+  /** When set, eth_getLogs fails with this error: a provider that refuses the query. */
+  logsError: Error | null = null;
   calls: string[] = [];
 
   constructor(readonly chainId: number) {}
@@ -229,6 +231,7 @@ export class FakeEvm {
         throw Object.assign(new Error("execution reverted"), { code: 3 });
       }
       case "eth_getLogs": {
+        if (this.logsError) throw this.logsError;
         const filter = p[0] as { fromBlock: Hex; toBlock: Hex; address?: Hex | Hex[]; topics?: (Hex | Hex[] | null)[] };
         const from = BigInt(filter.fromBlock);
         const to = BigInt(filter.toBlock);
