@@ -33,6 +33,7 @@ export const live = {
       walletId: h.walletId,
       accountId: h.accountId,
       symbol: h.symbol,
+      marketId: h.marketId ?? null,
       name: TOKEN_NAMES[h.symbol] ?? h.symbol,
       networkId: h.networkId,
       networkName: netName(nets, h.networkId),
