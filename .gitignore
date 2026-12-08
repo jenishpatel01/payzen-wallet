@@ -6,3 +6,6 @@
 
 # Local monitoring stack secrets (ops/monitoring/docker-compose.monitoring.yml)
 ops/monitoring/secrets/
+
+# Load-test run data: seeded tokens, metrics token, raw results (ops/load/README.md)
+ops/load/.data/
