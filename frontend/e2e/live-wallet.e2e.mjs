@@ -187,14 +187,15 @@ try {
   await shot("03-dashboard");
 
   // API helper from inside the page: same-origin, session cookie + CSRF header, exactly like the app.
-  const apiCall = (method, p, body) =>
+  // `headers` adds request headers; `csrf: false` leaves the CSRF token out, as a forged cross-site request would.
+  const apiCall = (method, p, body, { headers = {}, csrf = true } = {}) =>
     page.evaluate(
-      async ({ method, p, body }) => {
-        const m = document.cookie.match(/(?:^|;\s*)(?:__Host-)?pz_csrf=([^;]+)/);
-        const res = await fetch(`/api/v1${p}`, { method, headers: { "Content-Type": "application/json", ...(m ? { "X-CSRF-Token": decodeURIComponent(m[1]) } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      async ({ method, p, body, headers, csrf }) => {
+        const m = csrf && document.cookie.match(/(?:^|;\s*)(?:__Host-)?pz_csrf=([^;]+)/);
+        const res = await fetch(`/api/v1${p}`, { method, headers: { "Content-Type": "application/json", ...(m ? { "X-CSRF-Token": decodeURIComponent(m[1]) } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
         return { status: res.status, json: await res.json().catch(() => null) };
       },
-      { method, p, body },
+      { method, p, body, headers, csrf },
     );
 
   // 6. Receive shows the address derived from the phrase (the backend only ever got this public address)
@@ -218,6 +219,17 @@ try {
   await page.waitForTimeout(1200);
   check("payments page lists the real request", (await page.locator("main").innerText()).includes("0.01"));
 
+  // 7b. A request retried in parallel with one Idempotency-Key is created once
+  const reqBody = { networkId: reqs[0].network.id, assetId: reqs[0].asset.id, amount: "0.02", receiveAccountId: wallets[0].accounts[0].id };
+  const key = { headers: { "Idempotency-Key": `e2e-request-${Date.now()}` } };
+  const dup = await Promise.all([apiCall("POST", "/payments/requests", reqBody, key), apiCall("POST", "/payments/requests", reqBody, key)]);
+  const after = (await apiCall("GET", "/payments/requests?limit=10")).json.data;
+  check(
+    "a duplicate submission creates one payment request",
+    dup.every((r) => r.status === 201 || (r.status === 409 && r.json?.error?.code === "IDEMPOTENCY_IN_PROGRESS")) && after.filter((r) => r.amount.formatted === "0.02").length === 1,
+    dup.map((r) => r.status).join(","),
+  );
+
   // 8. Send refuses an unfunded amount; the backend independently refuses to prepare it
   await page.goto(`${BASE}/send`);
   await page.waitForLoadState("networkidle");
@@ -232,6 +244,28 @@ try {
   const eth = (await apiCall("GET", `/assets?networkId=${net.id}`)).json.data.find((a) => a.kind === "native");
   const prep = await apiCall("POST", "/transactions/prepare", { accountId: wallets[0].accounts[0].id, networkId: net.id, assetId: eth.id, to: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", amount: "0.001" });
   check("backend refuses to prepare a transfer the wallet can't fund", prep.status === 422 && ["INSUFFICIENT_BALANCE", "INSUFFICIENT_FEE_BALANCE"].includes(prep.json?.error?.code), prep.json?.error?.code);
+
+  // 8b. Bad transfer input is refused with a clear error, in the form and again by the backend
+  await page.locator("#ls-to").fill("0x1234");
+  await page.waitForTimeout(300);
+  check("send rejects a malformed address in the form", /Enter a 0x… address/.test(await page.locator("main").innerText()) && (await page.getByRole("button", { name: /review transaction/i }).isDisabled()));
+  const transfer = { accountId: wallets[0].accounts[0].id, networkId: net.id, assetId: eth.id, to: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", amount: "0.001" };
+  const refused = async (name, body, codes) => {
+    const r = await apiCall("POST", "/transactions/prepare", { ...transfer, ...body });
+    const code = r.json?.error?.code;
+    // A refusal is a 4xx with a stable code and a message, never a stack trace or a database error.
+    const leak = /prisma|stack|at \w+ \(|\.ts:\d+/i.test(JSON.stringify(r.json ?? ""));
+    check(name, r.status >= 400 && r.status < 500 && codes.includes(code) && !leak, `${r.status} ${code}`);
+  };
+  await refused("backend refuses a malformed recipient address", { to: "0x1234" }, ["INVALID_ADDRESS", "VALIDATION_FAILED"]);
+  await refused("backend refuses an unknown network", { networkId: "dogecoin" }, ["UNSUPPORTED_NETWORK"]);
+  await refused("backend refuses a mainnet transfer", { networkId: "ethereum" }, ["UNSUPPORTED_NETWORK", "MAINNET_DISABLED"]);
+  await refused("backend refuses a zero amount", { amount: "0" }, ["INVALID_AMOUNT", "VALIDATION_FAILED"]);
+  await refused("backend refuses sending from an account the user doesn't own", { accountId: "00000000-0000-4000-8000-000000000000" }, ["NOT_FOUND", "VALIDATION_FAILED"]);
+
+  // 8c. A state-changing request without the CSRF token is refused (what a forged cross-site request looks like)
+  const forged = await apiCall("POST", "/payments/requests", { ...reqBody, amount: "0.03" }, { csrf: false });
+  check("a request without the CSRF token is refused", forged.status === 403 && forged.json?.error?.code === "CSRF_FAILED", `${forged.status} ${forged.json?.error?.code}`);
 
   // 9. Security Center uses the backend checklist and real sessions (no client-side score)
   await page.goto(`${BASE}/security`);
@@ -323,6 +357,15 @@ try {
   await page.goto(`${BASE}/dashboard`);
   await page.waitForURL(/\/login/, { timeout: 30_000 });
   check("signed-out session goes back to sign-in", true, page.url());
+
+  // 12. A wrong password signs nobody in and says so without revealing whether the account exists
+  await page.locator("#email").fill(email);
+  await page.locator("#password").fill("Not-The-Password-1!");
+  await page.getByRole("button", { name: /^sign in/i }).click();
+  await page.getByText(/details didn't match/i).waitFor({ timeout: 30_000 });
+  const session = (await ctx.cookies()).find((c) => /pz_session/.test(c.name));
+  check("a wrong password is refused and no session is issued", /\/login/.test(page.url()) && !session, page.url());
+  await shot("11-wrong-password");
 } catch (e) {
   check("flow completed", false, e.message.split("\n")[0]);
   await shot("99-failure").catch(() => {});
