@@ -142,9 +142,14 @@ export interface TransactionDto {
 
 export interface RiskIndicator {
   code: string;
-  severity: "info" | "low" | "medium" | "high";
+  severity: "info" | "low" | "medium" | "high" | "critical";
   basis: "verified" | "heuristic";
+  /** What was found and why it matters. */
   message: string;
+  /** Rule that produced it (risk engine), e.g. "permission.grant". */
+  rule?: string;
+  /** What the user can do about it. */
+  recommendation?: string;
 }
 
 export interface CopilotAnalysis {
@@ -155,9 +160,14 @@ export interface CopilotAnalysis {
   asset: { symbol: string; decimals: number } | null;
   amount: Amount | null;
   estimatedFee: (Amount & { symbol: string }) | null;
-  requestedPermissions: { kind: string; token: string | null; spender: string; amount: string | null; unlimited: boolean }[];
+  requestedPermissions: { kind: string; token: string | null; spender: string; amount: string | null; unlimited: boolean; revokes?: boolean }[];
   riskIndicators: RiskIndicator[];
+  /** Capped at "high"; riskSeverity has the full scale. */
   riskLevel: "low" | "medium" | "high";
+  riskSeverity?: "low" | "medium" | "high" | "critical";
+  /** Always false: the analysis informs, it never blocks. */
+  blocking?: false;
+  threatIntel?: { provider: string | null; status: "not_configured" | "checked" | "unavailable"; matches: number };
   warnings: string[];
   limitations: string[];
   analysisTimestamp: string;
