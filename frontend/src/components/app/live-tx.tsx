@@ -70,7 +70,7 @@ export function CopilotReview({ analysis }: { analysis: CopilotAnalysis }) {
         <span className="flex items-center gap-1.5 text-[13.5px] font-medium">
           <Sparkles className="size-4 text-mint" /> Copilot: before you sign
         </span>
-        <RiskBadge risk={analysis.riskLevel} />
+        <RiskBadge risk={analysis.riskSeverity ?? analysis.riskLevel} />
       </div>
       <p className="mt-2.5 text-[14.5px] leading-relaxed">{analysis.transactionSummary}</p>
       {[
@@ -81,10 +81,14 @@ export function CopilotReview({ analysis }: { analysis: CopilotAnalysis }) {
           <div key={title as string} className="mt-3">
             <p className="text-[11.5px] font-medium uppercase tracking-eyebrow text-silver">{title as string}</p>
             <ul className="mt-1.5 space-y-1.5 text-[13px] text-paper/85">
-              {(list as typeof verified).map((r) => (
-                <li key={r.code} className="flex gap-2">
-                  <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", r.severity === "high" ? "bg-danger" : r.severity === "medium" ? "bg-warning" : "bg-emerald")} />
-                  {r.message}
+              {(list as typeof verified).map((r, i) => (
+                <li key={`${r.rule ?? r.code}-${i}`} className="flex gap-2">
+                  <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", r.severity === "high" || r.severity === "critical" ? "bg-danger" : r.severity === "medium" ? "bg-warning" : "bg-emerald")} />
+                  <span>
+                    {r.severity === "critical" && <strong className="font-medium text-[#ff9b9b]">Critical: </strong>}
+                    {r.message}
+                    {r.recommendation && <span className="block text-[12px] text-silver">{r.recommendation}</span>}
+                  </span>
                 </li>
               ))}
             </ul>
