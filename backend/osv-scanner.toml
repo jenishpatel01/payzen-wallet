@@ -1,0 +1,7 @@
+# OSV-Scanner exceptions for backend/package-lock.json. Each one is a reviewed decision recorded in
+# docs/security/security-findings.md (F-12). ignoreUntil forces a re-review; the scan fails again after it.
+
+[[IgnoredVulns]]
+id = "GHSA-7589-6fvf-x4pw"
+ignoreUntil = 2027-03-31
+reason = "effect (dev only, via the prisma CLI config loader). Not in the API runtime; accepted in Phase 4. Re-check on the next Prisma upgrade."
