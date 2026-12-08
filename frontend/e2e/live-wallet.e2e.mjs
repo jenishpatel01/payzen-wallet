@@ -309,8 +309,8 @@ try {
     const codes = await dialog.locator("ul > li").allInnerTexts();
     await shot("08-backup-codes");
     await dialog.getByRole("button", { name: /saved them/i }).click();
-    const mfa = (await apiCall("GET", "/auth/mfa")).json?.data;
-    check("two-step verification turned on with backup codes", codes.length >= 8 && mfa?.enabled === true, `${codes.length} codes`);
+    const status = (await apiCall("GET", "/auth/mfa")).json?.data;
+    check("two-step verification turned on with backup codes", codes.length >= 8 && status?.enabled === true, `${codes.length} codes`);
   } else check("two-step verification is offered (set MFA_ENCRYPTION_KEY on the backend)", false);
 
   // 9d. Approvals: a scan that couldn't reach the chain must not read as "nothing found"
