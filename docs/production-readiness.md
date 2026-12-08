@@ -10,7 +10,7 @@ For the controlled testnet beta, see [release/beta-readiness.md](release/beta-re
 | --- | --- | --- |
 | 1 | Independent security review + penetration test (backend and frontend) | ❌ |
 | 2 | Real client signer implemented and reviewed (embedded wallet, hardware, WalletConnect) | 🟡 embedded web wallet implemented (encrypted vault, on-device signing, see [wallet-connection.md](wallet-connection.md)); not yet independently reviewed; WalletConnect and hardware wallets not built |
-| 3 | At least one real testnet transfer per network, prepared → signed → broadcast → confirmed, through PAYZEN | ❌ (needs a funded testnet wallet) |
+| 3 | At least one real testnet transfer per network, prepared → signed → broadcast → confirmed, through PAYZEN | 🟡 native transfers on 3 testnets, locally ([testing.md](testing.md#live-testnet-transfers-2026-12-08)); the other 6 and all token transfers ❌ |
 | 4 | Multi-provider RPC with quorum checks for confirmations and balances on mainnet | 🟡 provider pool with failover, circuit breakers, identity pinning and quorum for receipts, TRON tx info and block hashes; needs 2+ configured providers per network; balances are single-provider reads |
 | 5 | Legal and compliance review (licensing, KYC/AML scope, terms, privacy policy replacing placeholders) | ❌ |
 | 6 | `ALLOW_MAINNET` turned on deliberately per environment after 1–5 | ✅ off by default |

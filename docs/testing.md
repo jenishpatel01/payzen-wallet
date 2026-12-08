@@ -146,9 +146,28 @@ proof, two-step verification, settings):
 | Session cleared | Next navigation goes back to sign-in |
 | Wrong account password | Error shown, no session cookie issued |
 
+## Live testnet transfers (2026-12-08)
+
+One native-coin transfer per network family, each prepared, signed, broadcast and confirmed through
+the PAYZEN API. Setup: the API from `main` on a developer machine, one public RPC endpoint per
+network, and a throwaway wallet funded from the public faucets. A script played the phone's part with
+the mobile app's own derivation, intent check and signing code.
+
+| Network | Sent | Fee | Balance before → after | Transaction |
+| --- | --- | --- | --- | --- |
+| Solana Devnet | 0.01 SOL | 0.000005 SOL | 5 → 4.989995 | [explorer](https://explorer.solana.com/tx/3v6F6iMvZ91cNbXi7bvFfRRaUZu6KHhskrVLKRJxQgncAih742z9iMMqtTG2UR1HFtDMs7xk6cZN7KdTEQUn14WT?cluster=devnet) |
+| Ethereum Sepolia | 0.001 ETH | 0.000000019113720384 ETH | 0.05 → 0.048999980886279616 | [explorer](https://sepolia.etherscan.io/tx/0x6ead37559b752e336132c382ad2bac2c5089bab10124425a1ac7f4136c7e49b2) |
+| TRON Nile | 1 TRX | 0 TRX | 1000 → 999 | [explorer](https://nile.tronscan.org/#/transaction/06bf4a31762ee9a2a533c4c8843cf4c515a760d8ad15fb2ed2bb382ea13a38f2) |
+
+Each was also checked directly against the network's RPC, and each balance after PAYZEN's refresh
+equals the balance before, less the amount and the fee.
+
+Not shown by this: sending from the web or mobile **screens**, token (ERC-20, TRC-20, SPL) transfers,
+the other six testnets, a failed or dropped transaction on a live network, or a hosted environment.
+
 ## Not covered yet
 
-- A live transaction on any network, old or new (needs funded testnet wallets). No network is labelled supported until then.
+- Live transactions beyond [the three native transfers above](#live-testnet-transfers-2026-12-08): tokens, the other six testnets, sending from the app screens. The network registry's labels have not been changed.
 - The indexer against live testnets over a sustained period, and a real reorganisation (only simulated).
 
 - A real testnet broadcast (needs a funded wallet; faucets require a human). The full prepare → sign → submit path is unit- and contract-tested and the backend refuses unfunded transfers live, but no transaction has been confirmed on-chain from the web wallet.
