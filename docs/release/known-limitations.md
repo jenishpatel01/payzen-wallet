@@ -7,10 +7,10 @@ section; the rest is for the team. Each item links to its detailed documentation
 
 - **Testnets only.** Mainnet is disabled in every environment (`ALLOW_MAINNET=false`). Testnet coins
   have no value. Never send real funds to a PAYZEN address.
-- **No transaction has been confirmed on chain end to end through PAYZEN yet**, on any network. That
-  needs a funded testnet wallet ([testing.md](../testing.md#not-covered-yet)). The first sends in the
-  beta will likely be the first real ones. Report anything about a status or balance that looks
-  wrong.
+- **Real sends are barely proven.** One native-coin transfer each has been confirmed on Ethereum
+  Sepolia, TRON Nile and Solana Devnet, run by a script rather than from the app's screens
+  ([testing.md](../testing.md#live-testnet-transfers-2026-12-08)). Token transfers and the other six
+  testnets have never been sent for real. Report anything about a status or balance that looks wrong.
 - **Balances are read on request.** They show when they were read and at which block. To update them,
   pull to refresh (mobile) or press Refresh balances (web). They are not pushed live.
 - **A dropped transfer is final in PAYZEN.** If the network hasn't seen a transfer for 30 minutes,

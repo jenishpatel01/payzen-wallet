@@ -7,22 +7,23 @@ and record the evidence each time.
 ## Verdict: not ready for a private beta yet
 
 The product works end to end in the lab, and the browser E2E proves sign-up, wallet creation,
-recovery, refusals and data handling on every pull request. **But the core money path has never run
-against a real network**, nothing is hosted, and nobody would be alerted if it broke. The beta can
-start once the blocking items below are closed. None of them needs new product code. They need a
-funded testnet wallet, accounts with hosting and monitoring providers, and people.
+recovery, refusals and data handling on every pull request. Native-coin transfers have now been
+confirmed on three live testnets from a developer machine. **But nothing is hosted, nobody would be
+alerted if it broke, and the mobile app has never run on a phone.** The beta can start once the open
+blocking items below are closed. None of them needs new product code. They need accounts with hosting
+and monitoring providers, a phone, and people.
 
 ### Blocking
 
 | # | Item | Why it blocks | How to close it |
 | --- | --- | --- | --- |
-| B1 | No transfer has been prepared, signed, broadcast **and confirmed** on a live testnet through PAYZEN | Transaction workflow unverified; the status and balance logic has only met stubs and in-memory nodes | Fund a testnet wallet from a faucet and send one transfer per enabled network family (EVM, TRON, Solana) on staging. Record the hashes in [testing.md](../testing.md) |
+| B1 | ~~No transfer confirmed on a live testnet through PAYZEN~~ **Closed 2026-12-08** | Was: transaction workflow unverified | One native transfer each on Ethereum Sepolia, TRON Nile and Solana Devnet, run locally ([testing.md](../testing.md#live-testnet-transfers-2026-12-08)). Still to do on staging, from the app screens, as part of the [release checklist](release-checklist.md) |
 | B2 | No staging environment | Nothing above can run anywhere real; no release can be rehearsed | [production-readiness.md](../production-readiness.md#remaining-manual-tasks-outside-the-repository), tasks 2–5 |
 | B3 | Monitoring not connected; no alert has reached a person | Monitoring requirement below; testers' problems would go unnoticed | Connect metrics, alerts and logs; send one test alert to the on-call person |
 | B4 | Rollback and restore not rehearsed on hosted infrastructure; no way to stop transactions decided | Recovery procedure unverified | [rollback-plan.md](rollback-plan.md#6-rehearse-before-the-beta) |
 | B5 | Mobile app never run on a physical phone, including restore from the phrase | Mobile recovery workflow unverified | Preview build on one iPhone and one Android phone: create, back up, restore, send |
 | B6 | No on-call person, feedback channel, or owner approval to invite testers | Testers need somewhere to report, and someone to answer | Name people; set up the channel in [Beta feedback](#beta-feedback); record the approval |
-| B7 | Phase 6 pull requests not merged | The fixes and evidence below live on branches until merged | Review and merge [#14–#21](#phase-6-pull-requests) |
+| B7 | ~~Phase 6 pull requests not merged~~ **Closed 2026-12-08** | Was: fixes and evidence lived on branches | [#14–#22](#phase-6-pull-requests) merged; CI on `main` passed, including the browser E2E |
 
 ### Not blocking for a testnet beta (blocking before mainnet or real funds)
 
@@ -45,8 +46,8 @@ no funds and refuses broadcasts. It passed 47/47 locally and on GitHub Actions.
 | **Recovery:** restore from the phrase on a new device re-attaches the same wallet | CI | — | Verified (web); mobile not on a device (B5) |
 | Receive: the wallet's real address | CI | — | Verified (web) |
 | Send: refusals (unfunded, malformed address, unknown network, mainnet, zero, someone else's account, no CSRF token) | CI and API tests | Unit tests (intent checks) | Verified |
-| **Send: sign, broadcast, confirm on a live testnet** | — | — | **Not verified (B1)** |
-| Transaction tracking: confirmed, failed, dropped, replaced, rebroadcast | API tests against stub nodes ([PR #14](https://github.com/jenishpatel01/payzen-wallet/pull/14)) | — | Verified against stubs only (B1) |
+| **Send: sign, broadcast, confirm on a live testnet** | Not from the screens | Signing code run by a script; not on a device | Verified through the API for native coins on 3 testnets; tokens and the other 6 testnets not |
+| Transaction tracking: confirmed, failed, dropped, replaced, rebroadcast | API tests against stub nodes ([PR #14](https://github.com/jenishpatel01/payzen-wallet/pull/14)) | — | Confirmed verified live on 3 testnets; failed, dropped, replaced and rebroadcast against stubs only |
 | Payment request; duplicate submit creates one | CI | — | Verified (web) |
 | Ownership proof (sign a message) | CI | — | Verified (web) |
 | **Data integrity:** constraints, monitor claim, no older balance over a newer one | API integration tests ([#15](https://github.com/jenishpatel01/payzen-wallet/pull/15), [#16](https://github.com/jenishpatel01/payzen-wallet/pull/16)) | — | Verified in the lab |
@@ -84,7 +85,9 @@ and sign-in is the limit (about 2 per second per 0.5 CPU, with busy refusals bey
 
 All **testnet only**. Mainnets are defined but disabled (`ALLOW_MAINNET=false`). Labels follow
 [blockchain.md](../blockchain.md): a network is called "supported" only after a live transaction
-through PAYZEN, and none has had one yet (B1).
+through PAYZEN. Ethereum Sepolia, TRON Nile and Solana Devnet have had one native transfer each
+([testing.md](../testing.md#live-testnet-transfers-2026-12-08)); the other six have not, and the
+labels in the app are unchanged.
 
 | Network | Family | State |
 | --- | --- | --- |
