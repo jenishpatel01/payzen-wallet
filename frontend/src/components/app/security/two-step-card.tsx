@@ -137,6 +137,7 @@ export function TwoStepCard() {
                 <div className="rounded-2xl bg-card p-4 shadow-sm">
                   <p className="break-all font-mono text-[14px] tracking-wide text-ink">{step.secret.match(/.{1,4}/g)?.join(" ")}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
+                    {/* nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_secret -- copies the user's own setup key from the API, shown once during enrollment */}
                     <Button size="sm" variant="soft" leading={<Copy />} onClick={() => copy(step.secret, "Setup key")}>
                       Copy key
                     </Button>

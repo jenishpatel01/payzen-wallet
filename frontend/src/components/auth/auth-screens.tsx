@@ -136,6 +136,7 @@ export function SignupScreen() {
     const next: Record<string, string> = {};
     if (!name.trim()) next.name = "Tell us your name.";
     if (!EMAIL.test(email)) next.email = "Enter a valid email address.";
+    // nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_password -- a validation message, not a password
     if (password.length < 10 || s < 3) next.password = "Use 10+ characters with upper and lower case, a number and a symbol.";
     if (!agree) next.agree = "Please accept the terms to continue.";
     setErrors(next);
