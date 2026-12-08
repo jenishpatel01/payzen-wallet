@@ -45,7 +45,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const req = ctx.getRequest<AppRequest>();
     const { status, code, message, details } = this.map(exception);
     if (SECURITY_REJECTION_CODES.has(code)) this.metrics.securityRejections.inc({ code });
-    if (status >= 500) {
+    if (exception instanceof AppError && exception.retryAfter !== undefined) res.setHeader("Retry-After", String(exception.retryAfter));
+    if (code === ErrorCode.SERVER_BUSY) {
+      // Expected under overload, one per rejected request: count it, log it briefly, no stack.
+      this.metrics.serverErrors.inc({ code });
+      this.log.warn({ requestId: req.id, code }, "Rejected: server busy");
+    } else if (status >= 500) {
       this.log.error({ err: exception, requestId: req.id }, "Unhandled error");
       this.metrics.serverErrors.inc({ code });
       // 503s are dependency outages (database, RPC): metrics and alerts cover them, and one

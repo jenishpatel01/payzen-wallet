@@ -1,6 +1,7 @@
 import type { ArgumentsHost } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 import { AllExceptionsFilter } from "../../src/common/exception.filter.js";
+import { busy } from "../../src/common/errors.js";
 
 /** Runs one exception through the filter and returns the response it wrote. */
 function respond(exception: unknown) {
@@ -35,5 +36,13 @@ describe("exception filter", () => {
       expect(res.body.error).toMatchObject({ code: "DATABASE_UNAVAILABLE", message: "The service is temporarily unavailable" });
       expect(res.reported).toBe(0);
     }
+  });
+
+  it("tells a client when to retry after a busy refusal", () => {
+    const res = respond(busy("PAYZEN is busy right now. Please try again in a few seconds.", 5));
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe("SERVER_BUSY");
+    expect(res.headers["Retry-After"]).toBe("5");
+    expect(res.reported).toBe(0);
   });
 });

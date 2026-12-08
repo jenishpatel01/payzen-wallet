@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ConcurrencyGate, GateTimeoutError } from "../../src/common/concurrency-gate.js";
+import { AppError, ErrorCode } from "../../src/common/errors.js";
+import type { Env } from "../../src/config/env.js";
+import { PasswordService } from "../../src/modules/auth/password.service.js";
 
 /** A task that runs until `finish()` is called. */
 function held() {
@@ -53,5 +56,26 @@ describe("ConcurrencyGate", () => {
     await expect(gate.run(async () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
     expect(gate.running).toBe(0);
     expect(await gate.run(async () => 1)).toBe(1);
+  });
+});
+
+describe("PasswordService under load", () => {
+  it("answers SERVER_BUSY with Retry-After instead of a wrong-password result when no slot frees up", async () => {
+    const p = new PasswordService({ PASSWORD_HASH_CONCURRENCY: 1, PASSWORD_HASH_MAX_WAIT_MS: 100 } as Env);
+    const h = await p.hash("Valid-Password-9");
+    const blocker = held();
+    // Occupy the only slot the way a long-running hash would.
+    const occupied = (p as unknown as { gate: ConcurrencyGate }).gate.run(blocker.task);
+
+    const err = await p.verify(h, "Valid-Password-9").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe(ErrorCode.SERVER_BUSY);
+    expect((err as AppError).status).toBe(503);
+    expect((err as AppError).retryAfter).toBe(1);
+    await expect(p.hash("Another-Password-1")).rejects.toMatchObject({ code: ErrorCode.SERVER_BUSY });
+
+    blocker.finish();
+    await occupied;
+    expect(await p.verify(h, "Valid-Password-9")).toBe(true);
   });
 });
