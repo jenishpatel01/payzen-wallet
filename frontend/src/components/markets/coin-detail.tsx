@@ -6,7 +6,7 @@ import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Check, Copy, ExternalLink, Flam
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, Pill, Segmented, Skeleton } from "@/components/ui/primitives";
 import { CoinLogo } from "@/components/ui/token-badge";
-import { PriceChart } from "./price-chart";
+import { PriceChart } from "@/components/app/lazy-charts";
 import { CurrencyToggle, FavoriteButton, MarketError, MarketLogo, MarketSourceNote, NetworkLabel, PriceChangeIndicator } from "./market-ui";
 import { BuyCryptoModal, SellCryptoModal } from "@/components/trade/trade-modals";
 import { useCoinChart, useCoinDetail, useMarkets } from "@/hooks/use-market";

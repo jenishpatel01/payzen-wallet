@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, ChangeText, EmptyState, Segmented } from "@/components/ui/primitives";
 import { Fiat, TokenAmount } from "@/components/ui/amount";
 import { NetworkDot, TokenBadge } from "@/components/ui/token-badge";
-import { PerformanceChart } from "@/components/app/charts";
+import { PerformanceChart } from "@/components/app/lazy-charts";
 import { TxRow } from "@/components/app/tx-row";
 import { TxDetailSheet } from "@/components/app/tx-detail-sheet";
 import { useWallet } from "@/lib/store/wallet";

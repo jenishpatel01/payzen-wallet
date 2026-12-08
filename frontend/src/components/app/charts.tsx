@@ -5,6 +5,7 @@ import { Area, AreaChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAx
 import { usePrefs } from "@/lib/store/prefs";
 import { formatFiat } from "@/lib/format";
 import type { PricePoint, TimeRange } from "@/lib/types";
+import { ALLOCATION_SHADES } from "./chart-colors";
 
 const fmtTick = (t: number, range: TimeRange) =>
   new Intl.DateTimeFormat("en-US", range === "1D" ? { hour: "2-digit", minute: "2-digit" } : range === "1W" ? { weekday: "short" } : { month: "short", day: "numeric" }).format(new Date(t));
@@ -52,8 +53,6 @@ export function PerformanceChart({ data, range, height = 240, positive = true }:
     </div>
   );
 }
-
-export const ALLOCATION_SHADES = ["var(--color-ink)", "#00C987", "#6b7571", "#8FF0C9", "#A6B0AC", "var(--color-ink-soft)", "#D6F7E9", "#7b8581", "#c9d0cd"];
 
 /** Allocation donut. */
 export function AllocationDonut({ data, size = 180 }: { data: { symbol: string; name: string; accent: string; pct: number; valueUsd: number }[]; size?: number }) {
