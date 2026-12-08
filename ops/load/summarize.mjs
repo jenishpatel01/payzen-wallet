@@ -15,7 +15,7 @@ const reqs = m.http_reqs ?? {};
 const failed = m.http_req_failed ?? {};
 const dur = m.http_req_duration ?? {};
 const durationS = s.state?.testRunDurationMs ? s.state.testRunDurationMs / 1000 : (reqs.count ?? 0) / (reqs.rate || 1);
-lines.push(`Run: ${path.basename(dir)} · ${durationS.toFixed(0)} s · ${reqs.count ?? 0} requests · ${(reqs.rate ?? 0).toFixed(1)} req/s · errors ${((failed.value ?? failed.rate ?? 0) * 100).toFixed(2)} % · 429s ${m.rate_limited?.count ?? 0} · checks ${((m.checks?.value ?? m.checks?.rate ?? 0) * 100).toFixed(2)} %`);
+lines.push(`Run: ${path.basename(dir)} · ${durationS.toFixed(0)} s · ${reqs.count ?? 0} requests · ${(reqs.rate ?? 0).toFixed(1)} req/s · errors ${((failed.value ?? failed.rate ?? 0) * 100).toFixed(2)} % · 429s ${m.rate_limited?.count ?? 0} · busy 503s ${m.server_busy?.count ?? 0} · checks ${((m.checks?.value ?? m.checks?.rate ?? 0) * 100).toFixed(2)} %`);
 lines.push("");
 lines.push("| Requests | median | p90 | p95 | p99 | max |");
 lines.push("| --- | --- | --- | --- | --- | --- |");

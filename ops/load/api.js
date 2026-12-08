@@ -32,6 +32,12 @@ const PASSWORD = data.password;
 const half = Math.floor(users.length / 2);
 
 const rateLimited = new Counter("rate_limited");
+// 503 SERVER_BUSY: the API refused at once because its password-hash queue was full (fast, by design).
+const busy = new Counter("server_busy");
+const countRefusals = (r) => {
+  if (r.status === 429) rateLimited.add(1);
+  if (r.status === 503 && /"SERVER_BUSY"/.test(r.body ?? "")) busy.add(1);
+};
 const pageTwo = new Trend("history_page2_duration", true);
 
 const read = (stages, extra = {}) => ({ executor: "ramping-vus", exec: "browse", startVUs: stages[0].target, stages, gracefulRampDown: "10s", ...extra });
@@ -91,7 +97,7 @@ const headersFor = (u, vu) => ({
 
 function get(path, headers, name) {
   const r = http.get(`${BASE}/api/v1${path}`, { headers, tags: { name, kind: "read" } });
-  if (r.status === 429) rateLimited.add(1);
+  countRefusals(r);
   check(r, { [`${name} 200`]: (x) => x.status === 200 });
   return r;
 }
@@ -126,7 +132,7 @@ export function login() {
     headers: { "Content-Type": "application/json", "X-PAYZEN-Client": "mobile", "X-Device-Key": u.deviceKey, "X-Forwarded-For": ipFor(100_000 + exec.scenario.iterationInTest), "User-Agent": "PAYZEN/1.0 (k6 load test)" },
     tags: { name: "POST /auth/login", kind: "login" },
   });
-  if (r.status === 429) rateLimited.add(1);
+  countRefusals(r);
   check(r, { "login signed in": (x) => x.status === 200 && x.json("data.status") === "AUTHENTICATED" });
 }
 
@@ -134,6 +140,6 @@ export function refresh() {
   const n = exec.scenario.iterationInTest;
   const u = users[n % half];
   const r = http.post(`${BASE}/api/v1/wallets/${u.walletId}/balances/refresh`, null, { headers: headersFor(u, 200_000 + (n % half)), tags: { name: "POST /wallets/:id/balances/refresh", kind: "refresh" } });
-  if (r.status === 429) rateLimited.add(1);
-  check(r, { "refresh 200": (x) => x.status === 200, "every network read": (x) => x.status === 200 && x.json("data.results").every((res) => res.ok) });
+  countRefusals(r);
+  check(r, { "refresh 201": (x) => x.status === 201, "every network read": (x) => x.status === 201 && x.json("data.results").every((res) => res.ok) });
 }
