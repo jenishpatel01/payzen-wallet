@@ -15,6 +15,7 @@ import { signOwnershipMessage } from "@/lib/wallet/vault-store";
 import type { PreparedRevoke, TransactionDto } from "@/lib/api/types";
 import { getNetwork } from "@/lib/data/catalog";
 import { formatAmount, shortAddress, timeAgo } from "@/lib/format";
+import { scanSummary } from "@/lib/live/scan-summary";
 import { useLive } from "@/lib/live/session";
 import { usePrefs } from "@/lib/store/prefs";
 import { toast } from "@/lib/store/toast";
@@ -133,6 +134,7 @@ export function LiveApprovals() {
   const walletDtos = useLive((s) => s.walletDtos);
   const networks = useLive((s) => s.networks);
   const [scanning, setScanning] = useState(false);
+  const [unchecked, setUnchecked] = useState<string[]>([]);
   const [active, setActive] = useState<TokenApproval | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [prepared, setPrepared] = useState<PreparedRevoke | null>(null);
@@ -144,18 +146,22 @@ export function LiveApprovals() {
   const scan = async () => {
     if (!account) return;
     setScanning(true);
+    setUnchecked([]);
     let found = 0;
+    const failed: string[] = [];
     for (const n of evmNets) {
       try {
         const r = await securityApi.scanApprovals({ accountId: account.id, networkId: n.id });
         found += r.discovered;
       } catch {
-        /* one network failing doesn't stop the others */
+        failed.push(n.name); // one network failing doesn't stop the others
       }
     }
     await useLive.getState().sync(["security"]);
+    setUnchecked(failed);
     setScanning(false);
-    toast.info("Scan finished", found ? `${found} approval${found > 1 ? "s" : ""} found across ${evmNets.length} testnets.` : `No token approvals found across ${evmNets.length} testnets.`);
+    const summary = scanSummary(found, evmNets.length, failed);
+    toast[summary.tone](summary.title, summary.description);
   };
 
   const open = async (a: TokenApproval) => {
@@ -203,9 +209,15 @@ export function LiveApprovals() {
           </Button>
         </div>
       </Card>
+      {unchecked.length > 0 && (
+        <p role="status" className="flex gap-3 rounded-2xl bg-warning/10 p-3.5 text-[13px] text-ink-soft">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+          These networks couldn&apos;t be checked: {unchecked.join(", ")}. Approvals there may be missing from this list.
+        </p>
+      )}
       {approvals.length === 0 ? (
         <Card>
-          <EmptyState icon={ShieldCheck} title="No active approvals found" body="Scan the supported testnets to check this wallet's token, NFT and Permit2 approvals." />
+          <EmptyState icon={ShieldCheck} title={unchecked.length ? "Nothing to show yet" : "No active approvals found"} body="Scan the supported testnets to check this wallet's token, NFT and Permit2 approvals." />
         </Card>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
