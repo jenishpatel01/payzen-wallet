@@ -78,10 +78,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
         : "HTTP_ERROR";
       return { status, code, message: status >= 500 ? "Something went wrong" : e.message };
     }
-    // body-parser errors (malformed JSON, payload too large) carry a numeric status
-    const s = (e as { status?: unknown; type?: unknown })?.status;
-    if (typeof s === "number" && s >= 400 && s < 500) {
-      const tooLarge = (e as { type?: unknown }).type === "entity.too.large";
+    // body-parser errors (malformed JSON, payload too large) carry a numeric status and a string
+    // type. Upstream client libraries also set `status`, so the status alone says nothing.
+    const { status: s, type } = (e ?? {}) as { status?: unknown; type?: unknown };
+    if (typeof type === "string" && typeof s === "number" && s >= 400 && s < 500) {
+      const tooLarge = type === "entity.too.large";
       return { status: s, code: tooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST", message: tooLarge ? "Request body is too large" : "Malformed request body" };
     }
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, code: ErrorCode.INTERNAL, message: "Something went wrong" };
