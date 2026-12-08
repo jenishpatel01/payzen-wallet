@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Star } from "@/components/icons";
-import { fiat, sumMoney } from "@/lib/format";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CreditCard, Star } from "@/components/icons";
+import { fiat, price, sumMoney } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { useApp } from "@/store/app";
 import { useSend } from "@/store/session";
 import { space, useTheme } from "@/theme";
 import { Card, EmptyState, ErrorState, Notice, PressScale, Screen, SectionHeader, Skeleton, Txt } from "@/components/ui";
-import { AssetIcon, Change, Money, PortfolioChart, QuickActionButton, QuickActions, TokenAmount, TransactionHistoryItem } from "@/components/wallet";
-import { useActivity, useAssetHistory, useOverview } from "@/data/hooks";
+import { AssetIcon, Change, CoinChart, Money, PortfolioChart, QuickActionButton, QuickActions, TokenAmount, TransactionHistoryItem } from "@/components/wallet";
+import { useActivity, useAssetHistory, useMarket, useOverview } from "@/data/hooks";
 import type { Range } from "@/data/types";
 
 export default function AssetDetail() {
@@ -17,11 +17,15 @@ export default function AssetDetail() {
   const { c } = useTheme();
   const overview = useOverview();
   const activity = useActivity();
-  const { favorites, toggleFavorite, currency, privacy } = useApp();
+  const { favorites, toggleFavorite, currency, privacy, mode } = useApp();
   const resetSend = useSend((s) => s.reset);
   const h = overview.data?.holdings.find((x) => x.key === key);
   const [range, setRange] = useState<Range>("1M");
   const history = useAssetHistory(h?.symbol ?? "", range, h?.price ? Number(h.price) : null);
+  // Preview keeps its labelled sample figures; live shows the market, for listed coins only.
+  const marketId = mode === "live" ? (h?.marketId ?? null) : null;
+  const market = useMarket(!!marketId);
+  const coin = market.data?.coins.find((x) => x.id === marketId);
 
   const txs = useMemo(() => (activity.data?.pages.flatMap((p) => p.items) ?? []).filter((t) => h && (t.symbol === h.symbol || t.toSymbol === h.symbol) && (t.networkId === h.networkId || t.networkName === h.networkName)), [activity.data, h]);
   const pendingIn = useMemo(() => sumMoney(txs.filter((t) => t.direction === "in" && t.status === "pending").map((t) => t.amount)), [txs]);
@@ -59,13 +63,18 @@ export default function AssetDetail() {
           {h.isTestnet ? " · Testnet" : ""}
         </Txt>
         <Txt v="balance" tabular>
-          {h.price ? fiat(h.price, currency, { dp: Number(h.price) < 1 ? 4 : 2 }) : "—"}
+          {coin ? price(coin.price, currency) : h.price ? fiat(h.price, currency, { dp: Number(h.price) < 1 ? 4 : 2 }) : "—"}
         </Txt>
-        {h.price ? <Change value={h.change24h} withIcon /> : <Txt v="small" c="textTertiary">{h.unavailable ?? "No market price"}</Txt>}
+        {coin || h.price ? <Change value={coin ? coin.change24hPct : h.change24h} withIcon /> : <Txt v="small" c="textTertiary">{h.unavailable ?? "No market price"}</Txt>}
+        {coin && h.isTestnet ? <Txt v="caption" c="textTertiary">Market price of real {h.symbol}</Txt> : null}
       </View>
 
       <Card style={{ marginBottom: space.xl }}>
-        <PortfolioChart series={history.data} range={range} onRange={setRange} positive={!h.change24h?.startsWith("-")} height={150} formatValue={(v) => fiat(v.toFixed(v < 1 ? 4 : 2), currency)} />
+        {marketId ? (
+          <CoinChart coinId={marketId} symbol={h.symbol} />
+        ) : (
+          <PortfolioChart series={history.data} range={range} onRange={setRange} positive={!h.change24h?.startsWith("-")} height={150} formatValue={(v) => fiat(v.toFixed(v < 1 ? 4 : 2), currency)} />
+        )}
       </Card>
 
       <QuickActions>
@@ -80,7 +89,15 @@ export default function AssetDetail() {
         />
         <QuickActionButton icon={<ArrowDownLeft size={22} color={c.text} />} label="Receive" onPress={() => router.push({ pathname: "/receive", params: { key: h.key } })} />
         <QuickActionButton icon={<ArrowLeftRight size={22} color={c.text} />} label="Swap" onPress={() => router.navigate({ pathname: "/(tabs)/swap", params: { from: h.key } })} />
+        {marketId ? <QuickActionButton icon={<CreditCard size={22} color={c.text} />} label="Buy / Sell" onPress={() => router.push({ pathname: "/trade/[id]", params: { id: marketId } })} /> : null}
       </QuickActions>
+      {marketId ? (
+        <PressScale onPress={() => router.push({ pathname: "/coin/[id]", params: { id: marketId } })} style={{ alignSelf: "flex-start", paddingVertical: space.sm, marginBottom: space.md }} accessibilityLabel={`About ${h.name}: stats and information`}>
+          <Txt v="small" c="accent">
+            About {h.name}: stats and information
+          </Txt>
+        </PressScale>
+      ) : null}
 
       <SectionHeader title="Your holdings" />
       <Card style={{ gap: space.md }}>

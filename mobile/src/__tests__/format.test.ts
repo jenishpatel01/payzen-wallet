@@ -1,4 +1,4 @@
-import { cmpDecimal, fiat, fraction, isValidAmountInput, mulDecimal, pct, roundDecimal, sumMoney, token } from "@/lib/format";
+import { cmpDecimal, compactFiat, fiat, fraction, isValidAmountInput, mulDecimal, pct, price, roundDecimal, sumMoney, token } from "@/lib/format";
 
 describe("money formatting is exact (decimal strings, no floats)", () => {
   it("formats fiat with grouping, rounding half-up and privacy", () => {
@@ -46,5 +46,21 @@ describe("amount input", () => {
     expect(fraction("8420.5", 100, 6)).toBe("8420.5");
     expect(fraction("10", 50, 0)).toBe("5");
     expect(fraction("10", 100, 0)).toBe("10");
+  });
+});
+
+describe("market numbers", () => {
+  it("keeps tiny prices readable", () => {
+    expect(price("46665", "USD")).toBe("$46,665.00");
+    expect(price("0.00000368", "USD")).toBe("$0.000003680");
+    expect(price("0.12345678", "INR")).toBe("₹0.1235");
+    expect(price(null)).toBe("—");
+  });
+
+  it("shortens market caps", () => {
+    expect(compactFiat("933400000000", "USD")).toBe("$933.4B");
+    expect(compactFiat("1700000000000", "USD")).toBe("$1.7T");
+    expect(compactFiat("12345678.9", "EUR")).toBe("€12.3M");
+    expect(compactFiat("950000", "USD")).toBe("$950,000.00");
   });
 });

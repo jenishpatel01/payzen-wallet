@@ -131,3 +131,22 @@ export function fraction(amount: string, pctInt: number, decimals: number) {
   const out = decimals ? `${s.slice(0, -decimals)}.${s.slice(-decimals)}` : s;
   return out.includes(".") ? out.replace(/0+$/, "").replace(/\.$/, "") : out;
 }
+
+/** Market price: cents from 1 upwards, otherwise enough places for 4 significant digits (meme coins). */
+export function price(value: string | null | undefined, currency: Currency = "USD") {
+  if (value === null || value === undefined || value === "") return "—";
+  const { int, frac } = split(value);
+  const zeros = frac.length - frac.replace(/^0+/, "").length;
+  return fiat(value, currency, { dp: int !== "0" ? 2 : Math.min(zeros + 4, 12) });
+}
+
+/** "$933.4B" for market caps and volumes. */
+export function compactFiat(value: string | null | undefined, currency: Currency = "USD") {
+  if (value === null || value === undefined || value === "") return "—";
+  const digits = split(value).int.length;
+  const unit = digits > 12 ? { shift: 12, name: "T" } : digits > 9 ? { shift: 9, name: "B" } : digits > 6 ? { shift: 6, name: "M" } : null;
+  if (!unit) return fiat(value, currency);
+  const { int } = split(value);
+  const scaled = `${int.slice(0, -unit.shift)}.${int.slice(-unit.shift)}`;
+  return `${fiat(scaled, currency, { dp: 1 })}${unit.name}`;
+}

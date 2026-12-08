@@ -189,6 +189,137 @@
         ]
       }
     },
+    "/api/v1/market/coins": {
+      "get": {
+        "operationId": "MarketController_coins",
+        "parameters": [
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "USD",
+              "type": "string",
+              "enum": [
+                "USD",
+                "EUR",
+                "GBP",
+                "INR",
+                "AED",
+                "SGD"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Live market list (display only). Reports available: false when there is no data to show.",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/coins/{id}": {
+      "get": {
+        "operationId": "MarketController_coin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "USD",
+              "type": "string",
+              "enum": [
+                "USD",
+                "EUR",
+                "GBP",
+                "INR",
+                "AED",
+                "SGD"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Background on a listed coin (display only)",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/coins/{id}/chart": {
+      "get": {
+        "operationId": "MarketController_chart",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "USD",
+              "type": "string",
+              "enum": [
+                "USD",
+                "EUR",
+                "GBP",
+                "INR",
+                "AED",
+                "SGD"
+              ]
+            }
+          },
+          {
+            "name": "range",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "1D",
+              "type": "string",
+              "enum": [
+                "1H",
+                "1D",
+                "1W",
+                "1M",
+                "1Y"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Price history of a listed coin (display only)",
+        "tags": [
+          "market"
+        ]
+      }
+    },
     "/api/v1/health/live": {
       "get": {
         "operationId": "HealthController_live",

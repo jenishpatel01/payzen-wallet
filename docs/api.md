@@ -1,6 +1,6 @@
 # API
 
-Base path `/api/v1`. Interactive docs at `/api/docs` (non-production); machine-readable spec in [openapi.json](openapi.json) (regenerate with `npm run docs:openapi` in `backend/`). **92 operations.**
+Base path `/api/v1`. Interactive docs at `/api/docs` (non-production); machine-readable spec in [openapi.json](openapi.json) (regenerate with `npm run docs:openapi` in `backend/`). **107 operations.**
 
 ## Conventions
 
@@ -33,6 +33,7 @@ Public routes are marked 🌐; everything else needs a session.
 - `POST /wallets/:id/assets/custom {accountId, networkId, contractAddress}`: tracks a custom token; metadata is read from the chain (extra fields such as `symbol` are rejected). Returns `{ wallet, asset, symbolCollision }`. Throttled 10/min.
 - Account `family` accepts `TRON` (base58 addresses). TRON ownership proofs use TIP-191 (`signWith` says so). TRON signed transactions are the JSON transaction object.
 - 🌐 `GET /assets?networkId=` · 🌐 `GET /assets/:id/price?currency=` (with source/asOf/stale, or a reason when unavailable)
+- 🌐 `GET /market/coins?currency=` (live market list for display: price, 24 h change, market cap, 7-day sparkline, logo URL; cached in memory for 60 s; `available: false` with a reason when no provider is configured or it has no data) · 🌐 `GET /market/coins/:id?currency=` (description, website, supply, all-time high/low) · 🌐 `GET /market/coins/:id/chart?currency=&range=1H|1D|1W|1M|1Y` (price history, at most 121 points). Only listed coins; anything else is 404. Portfolio holdings carry `marketId` for verified, non-custom assets that are listed coins
 
 **Auth** ([authentication.md](authentication.md))
 - 🌐 `POST /auth/register` (always 202) · 🌐 `POST /auth/verify-email` · 🌐 `POST /auth/verify-email/resend`

@@ -1,5 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useApp } from "@/store/app";
+import { market } from "@/lib/api/endpoints";
+import type { ChartRange } from "@/lib/api/types";
 import { live } from "./live";
 import * as P from "./preview";
 import type { NetworkItem, Range } from "./types";
@@ -90,6 +92,33 @@ export function useSecurity() {
 export function useProfile() {
   const mode = useMode();
   return useQuery({ queryKey: [mode, "profile"], queryFn: mode === "live" ? ({ signal }) => live.profile(signal) : fixture(P.PREVIEW_PROFILE) });
+}
+
+/**
+ * Live market list. The same public data in preview mode, because there are no sample prices to show
+ * instead. Fetched only while the Market view is open.
+ */
+export function useMarket(enabled: boolean) {
+  const currency = useApp((s) => s.currency);
+  return useQuery({ queryKey: ["market", currency], queryFn: ({ signal }) => market.coins(currency, { signal }), enabled, staleTime: 60_000, refetchInterval: 60_000 });
+}
+
+/** Background text and supply figures for one listed coin. */
+export function useCoinProfile(id: string) {
+  const currency = useApp((s) => s.currency);
+  return useQuery({ queryKey: ["market-coin", id, currency], queryFn: ({ signal }) => market.coin(id, currency, { signal }), enabled: !!id, staleTime: 30 * 60_000 });
+}
+
+export function useCoinChart(id: string, range: ChartRange) {
+  const currency = useApp((s) => s.currency);
+  return useQuery({
+    queryKey: ["market-chart", id, currency, range],
+    queryFn: ({ signal }) => market.chart(id, currency, range, { signal }),
+    enabled: !!id,
+    staleTime: range === "1H" || range === "1D" ? 2 * 60_000 : 15 * 60_000,
+    // The server couldn't reach the provider: ask again shortly instead of leaving an empty chart.
+    refetchInterval: (q) => (q.state.data && !q.state.data.available ? 20_000 : false),
+  });
 }
 
 export function useNetworks() {

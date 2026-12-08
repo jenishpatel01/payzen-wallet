@@ -8,7 +8,7 @@ import { Segmented } from "@/components/ui/Segmented";
 import { Txt } from "@/components/ui/Text";
 import type { Range, Series } from "@/data/types";
 
-const RANGES: { value: Range; label: string }[] = ["1D", "1W", "1M", "1Y", "ALL"].map((r) => ({ value: r as Range, label: r }));
+const RANGES: Range[] = ["1D", "1W", "1M", "1Y", "ALL"];
 
 /** Builds a smooth-ish line path (geometry only; values are display numbers, not money maths). */
 function buildPath(points: { t: number; v: number }[], w: number, h: number) {
@@ -27,7 +27,25 @@ function buildPath(points: { t: number; v: number }[], w: number, h: number) {
  * Compact line chart with range switch and touch scrubbing.
  * Unavailable history shows the backend's reason instead of a made-up curve.
  */
-export function PortfolioChart({ series, range, onRange, height = 150, formatValue, positive = true }: { series?: Series; range: Range; onRange: (r: Range) => void; height?: number; formatValue: (v: number) => string; positive?: boolean }) {
+export function PortfolioChart<R extends string = Range>({
+  series,
+  range,
+  onRange,
+  height = 150,
+  formatValue,
+  positive = true,
+  ranges = RANGES as unknown as R[],
+  label = "Portfolio value chart",
+}: {
+  series?: Series;
+  range: R;
+  onRange: (r: R) => void;
+  height?: number;
+  formatValue: (v: number) => string;
+  positive?: boolean;
+  ranges?: R[];
+  label?: string;
+}) {
   const { c } = useTheme();
   const reduced = useReducedMotion();
   const [w, setW] = useState(0);
@@ -50,7 +68,7 @@ export function PortfolioChart({ series, range, onRange, height = 150, formatVal
       <View style={{ height: 18, alignItems: "center" }}>
         {active ? (
           <Txt v="caption" c="textSecondary" tabular>
-            {formatValue(active.v)} · {new Date(active.t).toLocaleString(undefined, { day: "numeric", month: "short", hour: range === "1D" ? "2-digit" : undefined, minute: range === "1D" ? "2-digit" : undefined })}
+            {formatValue(active.v)} · {new Date(active.t).toLocaleString(undefined, { day: "numeric", month: "short", hour: range === "1D" || range === "1H" ? "2-digit" : undefined, minute: range === "1D" || range === "1H" ? "2-digit" : undefined })}
           </Txt>
         ) : series?.sample ? (
           <Txt v="caption" c="warning">
@@ -67,7 +85,7 @@ export function PortfolioChart({ series, range, onRange, height = 150, formatVal
         onResponderMove={(e) => pick(e.nativeEvent.locationX)}
         onResponderRelease={() => setScrub(null)}
         onResponderTerminate={() => setScrub(null)}
-        accessibilityLabel="Portfolio value chart"
+        accessibilityLabel={label}
         accessibilityHint="Drag to see values over time"
       >
         {series && !series.available ? (
@@ -97,7 +115,7 @@ export function PortfolioChart({ series, range, onRange, height = 150, formatVal
           </Animated.View>
         ) : null}
       </View>
-      <Segmented options={RANGES} value={range} onChange={onRange} label="Chart range" />
+      <Segmented options={ranges.map((r) => ({ value: r, label: r }))} value={range} onChange={onRange} label="Chart range" />
     </View>
   );
 }

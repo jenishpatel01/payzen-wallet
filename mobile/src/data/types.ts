@@ -5,6 +5,8 @@ export type TxDirection = "out" | "in" | "self" | "swap" | "approval" | "contrac
 
 export interface Holding {
   key: string;
+  /** The listed market coin this is; absent for custom and unknown tokens */
+  marketId?: string | null;
   assetId: string | null;
   walletId: string;
   accountId: string;

@@ -8,6 +8,7 @@ import { auth } from "@/lib/api/endpoints";
 import { unregisterPush } from "@/lib/push";
 import { biometricLabel, biometricSupport, confirmWithDevice, type BiometricSupport } from "@/lib/wallet/biometrics";
 import { useApp, type Appearance, type Currency } from "@/store/app";
+import { usePractice } from "@/store/practice";
 import { useSession } from "@/store/session";
 import { radius, space, useTheme } from "@/theme";
 import { Card, Divider, PressScale, Row, Screen, Sheet, Txt } from "@/components/ui";
@@ -59,6 +60,7 @@ export default function Profile() {
       }
       session.setSignedOut();
       resetLiveCache();
+      usePractice.getState().clear();
       qc.clear();
       app.reset();
       router.replace("/welcome");
@@ -75,7 +77,7 @@ export default function Profile() {
   };
 
   return (
-    <Screen nav="none" title="Profile" tabRoot>
+    <Screen title="Profile">
       <Card style={styles.idCard}>
         <View style={[styles.avatar, { backgroundColor: c.accentSoft }]}>
           <Txt v="title2" c="accent">

@@ -1,68 +1,51 @@
-import { Tabs } from "expo-router";
-import { StyleSheet, View } from "react-native";
-import type { BottomTabBarProps } from "expo-router/tabs";
-import { ArrowLeftRight, CircleUserRound, History, House, WalletCards } from "@/components/icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { haptic } from "@/lib/haptics";
-import { space, useTheme } from "@/theme";
-import { PressScale, Txt } from "@/components/ui";
+import { useEffect } from "react";
+import { Appearance, Platform } from "react-native";
+import { DarkTheme, ThemeProvider } from "expo-router";
+import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { useTheme } from "@/theme";
 
-const ICONS = { index: House, assets: WalletCards, swap: ArrowLeftRight, activity: History, profile: CircleUserRound } as const;
-const LABELS = { index: "Home", assets: "Assets", swap: "Swap", activity: "Activity", profile: "Profile" } as const;
+// The browser build has no SF Symbols to draw, so it keeps the text.
+const iconsOnly = Platform.OS !== "web";
 
-/** Five-tab navigation. State is preserved per tab (no remount on switch). */
+/**
+ * The system tab bar. On iOS 26 and later it is Apple's Liquid Glass bar: a floating capsule whose
+ * lens swells as it moves between tabs, with search as a separate round button. Icons only; the
+ * hidden labels remain the accessibility names. iOS fits four tabs beside search.
+ */
 export default function TabsLayout() {
+  const { c, scheme } = useTheme();
+
+  // The glass takes its light or dark look from the system, so tell it which theme the app shows.
+  useEffect(() => {
+    if (Platform.OS !== "web") Appearance.setColorScheme(scheme);
+  }, [scheme]);
+
+  const navigation = { ...DarkTheme, dark: scheme === "dark", colors: { ...DarkTheme.colors, background: c.bg, card: c.bg, text: c.text, primary: c.accent, border: c.border } };
+
   return (
-    <Tabs screenOptions={{ headerShown: false, animation: "fade", lazy: true }} tabBar={(p) => <TabBar {...p} />}>
-      <Tabs.Screen name="index" options={{ title: "Home" }} />
-      <Tabs.Screen name="assets" options={{ title: "Assets" }} />
-      <Tabs.Screen name="swap" options={{ title: "Swap" }} />
-      <Tabs.Screen name="activity" options={{ title: "Activity" }} />
-      <Tabs.Screen name="profile" options={{ title: "Profile" }} />
-    </Tabs>
+    <ThemeProvider value={navigation}>
+      <NativeTabs tintColor={c.text} iconColor={c.text}>
+        <NativeTabs.Trigger name="index" disableAutomaticContentInsets>
+          <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} md="home" />
+          <NativeTabs.Trigger.Label hidden={iconsOnly}>Home</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="assets" disableAutomaticContentInsets>
+          <NativeTabs.Trigger.Icon sf={{ default: "wallet.pass", selected: "wallet.pass.fill" }} md="account_balance_wallet" />
+          <NativeTabs.Trigger.Label hidden={iconsOnly}>Assets</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="swap" disableAutomaticContentInsets>
+          <NativeTabs.Trigger.Icon sf="arrow.left.arrow.right" md="swap_horiz" />
+          <NativeTabs.Trigger.Label hidden={iconsOnly}>Swap</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="activity" disableAutomaticContentInsets>
+          <NativeTabs.Trigger.Icon sf={{ default: "clock", selected: "clock.fill" }} md="history" />
+          <NativeTabs.Trigger.Label hidden={iconsOnly}>Activity</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="search" role="search" disableAutomaticContentInsets>
+          <NativeTabs.Trigger.Icon sf="magnifyingglass" md="search" />
+          <NativeTabs.Trigger.Label hidden={iconsOnly}>Search</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+      </NativeTabs>
+    </ThemeProvider>
   );
 }
-
-function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
-  const { c } = useTheme();
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={[styles.bar, { backgroundColor: c.tabBar, borderTopColor: c.border, paddingBottom: Math.max(insets.bottom, 8) }]} accessibilityRole="tablist">
-      {state.routes.map((route, i) => {
-        const name = route.name as keyof typeof ICONS;
-        const Icon = ICONS[name] ?? House;
-        const focused = state.index === i;
-        return (
-          <PressScale
-            key={route.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={LABELS[name]}
-            scaleTo={0.92}
-            onPress={() => {
-              const e = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-              if (!focused && !e.defaultPrevented) {
-                haptic.tap();
-                navigateToTab(route.key);
-              }
-            }}
-            style={styles.item}
-          >
-            <View style={[styles.iconWrap, focused && { backgroundColor: c.accentSoft }]}>
-              <Icon size={22} color={focused ? c.accent : c.textTertiary} strokeWidth={focused ? 2.3 : 1.9} />
-            </View>
-            <Txt v="micro" c={focused ? "text" : "textTertiary"} style={{ letterSpacing: 0.2 }}>
-              {LABELS[name]}
-            </Txt>
-          </PressScale>
-        );
-      })}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  bar: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 6 },
-  item: { flex: 1, alignItems: "center", gap: 3, minHeight: 48, justifyContent: "center" },
-  iconWrap: { width: 52, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", marginBottom: space.xxs },
-});

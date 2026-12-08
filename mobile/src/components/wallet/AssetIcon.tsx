@@ -3,13 +3,17 @@ import { networkLogo, tokenLogo } from "@/lib/logos";
 import { fonts, useTheme } from "@/theme";
 import { Txt } from "@/components/ui/Text";
 
-/** Token logo with a small network badge (bottom-right) so the chain is always visible. */
-export function AssetIcon({ symbol, networkId, size = 40, showNetwork = true }: { symbol: string; networkId?: string; size?: number; showNetwork?: boolean }) {
+/**
+ * Token logo with a small network badge (bottom-right) so the chain is always visible.
+ * `uri` is a market-data logo, used for coins the app does not ship a logo for.
+ */
+export function AssetIcon({ symbol, networkId, size = 40, showNetwork = true, uri }: { symbol: string; networkId?: string; size?: number; showNetwork?: boolean; uri?: string | null }) {
   const { c } = useTheme();
-  const src = tokenLogo(symbol);
+  const src = tokenLogo(symbol) ?? (uri ? { uri } : undefined);
   const net = networkId ? networkLogo(networkId) : undefined;
   const badge = Math.round(size * 0.42);
-  const sameAsNetwork = networkId && (networkId.startsWith(symbol.toLowerCase()) || (symbol === "ETH" && networkId.startsWith("ethereum")));
+  // A coin on its own chain (ETH on Ethereum, BNB on BNB Chain) needs no badge.
+  const sameAsNetwork = net !== undefined && net === tokenLogo(symbol);
   return (
     <View style={{ width: size, height: size }} accessibilityElementsHidden>
       {src ? (
