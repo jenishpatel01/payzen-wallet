@@ -8,6 +8,7 @@ import { Public } from "../../common/http.js";
 import { ApiZQuery, ZQuery } from "../../common/zod.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import { presentAsset } from "../chains/chains.module.js";
+import { isListed, MARKET_CATALOGUE, type MarketCategory } from "./market-catalog.js";
 
 export const CURRENCIES = ["USD", "EUR", "GBP", "INR", "AED", "SGD"] as const;
 export type Currency = (typeof CURRENCIES)[number];
@@ -18,10 +19,47 @@ export interface ProviderQuote {
   asOf: Date;
 }
 
+/** One row of the market list. Money values are exact decimal strings; the sparkline is for drawing only. */
+export interface MarketRow {
+  id: string;
+  symbol: string;
+  name: string;
+  image: string | null;
+  price: string | null;
+  change24hPct: string | null;
+  marketCap: string | null;
+  marketCapRank: number | null;
+  volume24h: string | null;
+  high24h: string | null;
+  low24h: string | null;
+  /** Last 7 days, oldest first, thinned to at most 42 points */
+  sparkline: number[];
+}
+
+export const CHART_RANGES = ["1H", "1D", "1W", "1M", "1Y"] as const;
+export type ChartRange = (typeof CHART_RANGES)[number];
+export type ChartPoint = { t: number; v: number };
+
+/** Background on one coin. Supplies and all-time figures are exact decimal strings. */
+export interface CoinProfile {
+  id: string;
+  description: string | null;
+  homepage: string | null;
+  genesisDate: string | null;
+  circulatingSupply: string | null;
+  totalSupply: string | null;
+  maxSupply: string | null;
+  allTimeHigh: string | null;
+  allTimeLow: string | null;
+}
+
 /** Market-data provider contract (swap CoinGecko for another vendor without touching callers). */
 export interface MarketDataProvider {
   readonly name: string;
   getPrices(ids: string[], currency: Currency): Promise<Map<string, ProviderQuote>>;
+  getMarkets?(ids: string[], currency: Currency): Promise<MarketRow[]>;
+  getProfile?(id: string, currency: Currency): Promise<CoinProfile>;
+  getChart?(id: string, currency: Currency, range: ChartRange): Promise<ChartPoint[]>;
 }
 
 export const MARKET_PROVIDER = Symbol("MARKET_PROVIDER");
@@ -41,6 +79,20 @@ const num = (v: unknown): Decimal | null => {
   return null;
 };
 
+/** Provider descriptions carry HTML; the apps show plain text. */
+export function plainText(html: unknown, max = 1200): string | null {
+  if (typeof html !== "string") return null;
+  const entities: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'", "&lt;": "<", "&gt;": ">", "&nbsp;": " " };
+  const text = html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(amp|quot|#39|lt|gt|nbsp);/g, (e) => entities[e]!)
+    .replace(/\r/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!text) return null;
+  return text.length <= max ? text : `${text.slice(0, text.lastIndexOf(" ", max) > 0 ? text.lastIndexOf(" ", max) : max)}…`;
+}
+
 export class CoinGeckoProvider implements MarketDataProvider {
   readonly name = "coingecko";
   constructor(
@@ -49,18 +101,90 @@ export class CoinGeckoProvider implements MarketDataProvider {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
+  private async get(path: string): Promise<unknown> {
+    const base = this.plan === "pro" ? "https://pro-api.coingecko.com/api/v3" : "https://api.coingecko.com/api/v3";
+    const request = () =>
+      this.fetchImpl(base + path, {
+        headers: { [this.plan === "pro" ? "x-cg-pro-api-key" : "x-cg-demo-api-key"]: this.apiKey, accept: "application/json" },
+        signal: AbortSignal.timeout(7_000),
+      });
+    // One more try if there was no answer at all. An HTTP error (rate limit, bad key) is not retried.
+    const res = await request().catch(() => request());
+    if (!res.ok) throw new Error(`CoinGecko responded ${res.status}`);
+    return parseJsonExact(await res.text());
+  }
+
+  async getMarkets(ids: string[], currency: Currency): Promise<MarketRow[]> {
+    const body = await this.get(`/coins/markets?vs_currency=${currency.toLowerCase()}&ids=${encodeURIComponent(ids.join(","))}&per_page=250&page=1&sparkline=true&price_change_percentage=24h`);
+    if (!Array.isArray(body)) throw new Error("CoinGecko returned an unexpected market list");
+    const text = (v: unknown) => (typeof v === "string" ? v : "");
+    return (body as Record<string, unknown>[]).map((row) => {
+      const week = (row.sparkline_in_7d as { price?: unknown[] } | undefined)?.price ?? [];
+      const step = Math.max(1, Math.ceil(week.length / 42));
+      const image = text(row.image);
+      const decimal = (key: string) => num(row[key])?.toFixed() ?? null;
+      return {
+        id: text(row.id),
+        symbol: text(row.symbol).toUpperCase(),
+        name: text(row.name),
+        image: image.startsWith("https://") ? image : null,
+        price: decimal("current_price"),
+        change24hPct: decimal("price_change_percentage_24h"),
+        marketCap: decimal("market_cap"),
+        marketCapRank: num(row.market_cap_rank)?.toNumber() ?? null,
+        volume24h: decimal("total_volume"),
+        high24h: decimal("high_24h"),
+        low24h: decimal("low_24h"),
+        sparkline: week.filter((_, i) => i % step === 0 || i === week.length - 1).flatMap((v) => num(v)?.toNumber() ?? []).slice(-42),
+      };
+    });
+  }
+
+  async getProfile(id: string, currency: Currency): Promise<CoinProfile> {
+    const body = (await this.get(`/coins/${encodeURIComponent(id)}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false`)) as {
+      description?: { en?: unknown };
+      links?: { homepage?: unknown[] };
+      genesis_date?: unknown;
+      market_data?: Record<string, unknown>;
+    };
+    const md = body.market_data ?? {};
+    const vs = currency.toLowerCase();
+    const decimal = (v: unknown) => num(v)?.toFixed() ?? null;
+    const perCurrency = (key: string) => decimal((md[key] as Record<string, unknown> | undefined)?.[vs]);
+    const homepage = body.links?.homepage?.find((u): u is string => typeof u === "string" && u.startsWith("https://"));
+    return {
+      id,
+      description: plainText(body.description?.en),
+      homepage: homepage ?? null,
+      genesisDate: typeof body.genesis_date === "string" ? body.genesis_date : null,
+      circulatingSupply: decimal(md.circulating_supply),
+      totalSupply: decimal(md.total_supply),
+      maxSupply: decimal(md.max_supply),
+      allTimeHigh: perCurrency("ath"),
+      allTimeLow: perCurrency("atl"),
+    };
+  }
+
+  async getChart(id: string, currency: Currency, range: ChartRange): Promise<ChartPoint[]> {
+    const days = { "1H": 1, "1D": 1, "1W": 7, "1M": 30, "1Y": 365 }[range];
+    const body = (await this.get(`/coins/${encodeURIComponent(id)}/market_chart?vs_currency=${currency.toLowerCase()}&days=${days}`)) as { prices?: unknown[][] };
+    let points = (body.prices ?? []).flatMap(([t, v]) => {
+      const time = num(t)?.toNumber();
+      const value = num(v)?.toNumber();
+      return time === undefined || value === undefined ? [] : [{ t: time, v: value }];
+    });
+    // The provider has no one-hour series: take the end of the one-day, five-minute one.
+    const end = points.at(-1)?.t ?? 0;
+    if (range === "1H") points = points.filter((p) => p.t >= end - 3_600_000);
+    const step = Math.max(1, Math.ceil(points.length / 120));
+    return points.filter((_, i) => i % step === 0 || i === points.length - 1);
+  }
+
   async getPrices(ids: string[], currency: Currency) {
     const out = new Map<string, ProviderQuote>();
     if (!ids.length) return out;
-    const base = this.plan === "pro" ? "https://pro-api.coingecko.com/api/v3" : "https://api.coingecko.com/api/v3";
     const vs = currency.toLowerCase();
-    const url = `${base}/simple/price?ids=${encodeURIComponent(ids.join(","))}&vs_currencies=${vs}&include_last_updated_at=true&include_24hr_change=true`;
-    const res = await this.fetchImpl(url, {
-      headers: { [this.plan === "pro" ? "x-cg-pro-api-key" : "x-cg-demo-api-key"]: this.apiKey, accept: "application/json" },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) throw new Error(`CoinGecko responded ${res.status}`);
-    const body = parseJsonExact(await res.text()) as Record<string, Record<string, unknown>>;
+    const body = (await this.get(`/simple/price?ids=${encodeURIComponent(ids.join(","))}&vs_currencies=${vs}&include_last_updated_at=true&include_24hr_change=true`)) as Record<string, Record<string, unknown>>;
     for (const id of ids) {
       const row = body[id];
       const price = num(row?.[vs]);
@@ -144,7 +268,91 @@ export class PriceService {
   }
 }
 
+export type MarketList =
+  | { available: true; currency: Currency; source: string; asOf: Date; stale: boolean; coins: (MarketRow & { categories: MarketCategory[] })[] }
+  | { available: false; currency: Currency; reason: "PROVIDER_NOT_CONFIGURED" | "PRICE_UNAVAILABLE"; coins: [] };
+
+const MARKET_TTL_MS = 60_000;
+const MARKET_RETRY_MS = 15_000;
+const MARKET_MAX_STALE_MS = 60 * 60_000;
+const PROFILE_TTL_MS = 30 * 60_000;
+const CHART_TTL_MS: Record<ChartRange, number> = { "1H": 2 * 60_000, "1D": 5 * 60_000, "1W": 15 * 60_000, "1M": 30 * 60_000, "1Y": 60 * 60_000 };
+
+type Reason = "PROVIDER_NOT_CONFIGURED" | "PRICE_UNAVAILABLE";
+type Read<T> = { ok: true; value: T; asOf: Date; stale: boolean } | { ok: false; reason: Reason };
+
+/**
+ * Market list, coin background and price history, cached in memory so any number of users costs the
+ * provider one call per item and period. Display only: balances, valuations and transfers never read
+ * this cache. When the provider fails, a copy up to an hour past its period is served flagged stale.
+ */
+@Injectable()
+export class MarketService {
+  private readonly log = new Logger("Markets");
+  private readonly cache = new Map<string, { at: number; value: unknown }>();
+  private readonly loading = new Map<string, Promise<void>>();
+  private readonly failedAt = new Map<string, number>();
+
+  constructor(@Inject(MARKET_PROVIDER) private readonly provider: MarketDataProvider | null) {}
+
+  async list(currency: Currency): Promise<MarketList> {
+    const provider = this.provider;
+    const read = await this.read(`list:${currency}`, MARKET_TTL_MS, provider?.getMarkets && (() => provider.getMarkets!(Object.keys(MARKET_CATALOGUE), currency)));
+    if (!read.ok) return { available: false, currency, reason: read.reason, coins: [] };
+    return {
+      available: true,
+      currency,
+      source: provider!.name,
+      asOf: read.asOf,
+      stale: read.stale,
+      coins: read.value.map((c) => ({ ...c, categories: MARKET_CATALOGUE[c.id] ?? [] })),
+    };
+  }
+
+  async profile(id: string, currency: Currency) {
+    const provider = this.provider;
+    const read = await this.read(`profile:${id}:${currency}`, PROFILE_TTL_MS, provider?.getProfile && (() => provider.getProfile!(id, currency)));
+    return read.ok ? { available: true as const, ...read.value } : { available: false as const, id, reason: read.reason };
+  }
+
+  async chart(id: string, currency: Currency, range: ChartRange) {
+    const provider = this.provider;
+    const read = await this.read(`chart:${id}:${currency}:${range}`, CHART_TTL_MS[range], provider?.getChart && (() => provider.getChart!(id, currency, range)));
+    return read.ok
+      ? { available: true as const, id, currency, range, asOf: read.asOf, stale: read.stale, points: read.value }
+      : { available: false as const, id, currency, range, reason: read.reason, points: [] as ChartPoint[] };
+  }
+
+  private async read<T>(key: string, ttlMs: number, load: (() => Promise<T>) | undefined): Promise<Read<T>> {
+    if (!load) return { ok: false, reason: "PROVIDER_NOT_CONFIGURED" };
+    const age = () => Date.now() - (this.cache.get(key)?.at ?? -Infinity);
+    if (age() >= ttlMs && Date.now() - (this.failedAt.get(key) ?? -Infinity) >= MARKET_RETRY_MS) await this.refresh(key, load);
+    const hit = this.cache.get(key);
+    if (!hit || age() > ttlMs + MARKET_MAX_STALE_MS) return { ok: false, reason: "PRICE_UNAVAILABLE" };
+    return { ok: true, value: hit.value as T, asOf: new Date(hit.at), stale: age() >= ttlMs };
+  }
+
+  /** One provider call at a time per item; callers that arrive meanwhile share it. */
+  private refresh(key: string, load: () => Promise<unknown>) {
+    let pending = this.loading.get(key);
+    if (!pending) {
+      pending = load()
+        .then((value) => {
+          this.cache.set(key, { at: Date.now(), value });
+        })
+        .catch((err: unknown) => {
+          this.failedAt.set(key, Date.now());
+          this.log.warn({ err, key }, "Market data refresh failed");
+        })
+        .finally(() => this.loading.delete(key));
+      this.loading.set(key, pending);
+    }
+    return pending;
+  }
+}
+
 const CurrencyQuery = z.object({ currency: z.enum(CURRENCIES).default("USD") });
+const ChartQuery = CurrencyQuery.extend({ range: z.enum(CHART_RANGES).default("1D") });
 const AssetsQuery = z.object({ networkId: z.string().max(40).optional() });
 
 @ApiTags("assets")
@@ -184,9 +392,41 @@ class AssetsController {
   }
 }
 
+@ApiTags("market")
+@Controller("market")
+class MarketController {
+  constructor(private readonly markets: MarketService) {}
+
+  @Public()
+  @Get("coins")
+  @ApiOperation({ summary: "Live market list (display only). Reports available: false when there is no data to show." })
+  @ApiZQuery(CurrencyQuery)
+  coins(@ZQuery(CurrencyQuery) q: z.infer<typeof CurrencyQuery>) {
+    return this.markets.list(q.currency);
+  }
+
+  @Public()
+  @Get("coins/:id")
+  @ApiOperation({ summary: "Background on a listed coin (display only)" })
+  @ApiZQuery(CurrencyQuery)
+  coin(@Param("id") id: string, @ZQuery(CurrencyQuery) q: z.infer<typeof CurrencyQuery>) {
+    if (!isListed(id)) throw notFound("Coin");
+    return this.markets.profile(id, q.currency);
+  }
+
+  @Public()
+  @Get("coins/:id/chart")
+  @ApiOperation({ summary: "Price history of a listed coin (display only)" })
+  @ApiZQuery(ChartQuery)
+  chart(@Param("id") id: string, @ZQuery(ChartQuery) q: z.infer<typeof ChartQuery>) {
+    if (!isListed(id)) throw notFound("Coin");
+    return this.markets.chart(id, q.currency, q.range);
+  }
+}
+
 @Global()
 @Module({
-  controllers: [AssetsController],
+  controllers: [AssetsController, MarketController],
   providers: [
     {
       provide: MARKET_PROVIDER,
@@ -195,6 +435,7 @@ class AssetsController {
         env.MARKET_DATA_PROVIDER === "coingecko" && env.MARKET_DATA_API_KEY ? new CoinGeckoProvider(env.MARKET_DATA_API_KEY, env.MARKET_DATA_PLAN) : null,
     },
     PriceService,
+    MarketService,
   ],
   exports: [PriceService],
 })
