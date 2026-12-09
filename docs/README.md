@@ -27,6 +27,9 @@
 | [wallet-connection.md](wallet-connection.md) | Web wallet: embedded non-custodial keys, vault encryption, signing workflow, what was verified |
 | [mobile.md](mobile.md) | Native mobile app (Expo/React Native): architecture, screens, security model, integration, run/build |
 | [mobile-qa.md](mobile-qa.md) | Mobile app QA results and what still needs device testing |
+| [compliance/](compliance/regulatory-assessment.md) | Phase 7 [regulatory assessment](compliance/regulatory-assessment.md), [data protection](compliance/data-protection-assessment.md), [operational controls](compliance/operational-controls.md), [questions for counsel](compliance/external-legal-review.md). Not legal advice; no approval exists |
+| [operations/](operations/production-readiness.md) | Phase 7 [go-live gates](operations/production-readiness.md), [on-call runbook](operations/on-call-runbook.md), [incident escalation](operations/incident-escalation.md), [secret rotation](operations/secret-rotation.md), [service dependencies](operations/service-dependency-map.md) |
+| [audit/production-readiness-scorecard.md](audit/production-readiness-scorecard.md) | Phase 7 readiness by category, and the [final report](audit/phase-7-final-report.md) |
 
 Backend code: [`../backend`](../backend/README.md). Web frontend: [`../frontend`](../frontend/README.md); web paths in these documents (`src/`, `e2e/`, `scripts/trailer/`, `exports/`, `public/`, `next.config.ts`) are relative to that folder, and web commands run from it. Mobile app: [`../mobile`](../mobile/README.md).
 
