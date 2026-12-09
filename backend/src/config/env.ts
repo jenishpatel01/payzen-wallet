@@ -118,6 +118,8 @@ const EnvSchema = z
     /** Rows per DELETE statement, and statements per table per run. */
     RETENTION_BATCH_SIZE: z.coerce.number().int().min(1).max(50_000).default(1_000),
     RETENTION_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(50),
+    /** Days after deactivation before the account's personal data is scrubbed (runs with the retention job). */
+    ACCOUNT_ERASURE_GRACE_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
 
     /** Incoming-transfer indexer. Off by default: it reads every new block of every enabled network. */
     INDEXER_ENABLED: bool(false),

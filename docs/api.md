@@ -46,6 +46,7 @@ Public routes are marked 🌐; everything else needs a session.
 **Users**
 - `GET /users/me` · `PATCH /users/me` · `DELETE /users/me` (password + `confirm: "DEACTIVATE"`)
 - `PUT /users/me/username` · `GET /users/me/settings` · `PATCH /users/me/settings`
+- `GET /users/me/export` → everything stored about the account as a JSON download (no hashes or secrets; recent sign-in required, 5 per hour). Personal data of a deactivated account is scrubbed after `ACCOUNT_ERASURE_GRACE_DAYS` (30)
 
 **Wallets** ([blockchain.md](blockchain.md))
 - `GET /wallets` · `POST /wallets` (public addresses only) · `GET|PATCH|DELETE /wallets/:id`

@@ -202,9 +202,11 @@ model User {
   lastLoginAt       DateTime?  @map("last_login_at")
   createdAt         DateTime   @default(now()) @map("created_at")
   updatedAt         DateTime   @updatedAt @map("updated_at")
-  /// Set when the account is deactivated. Scrubbing personal data after the grace period is not
-  /// implemented yet (docs/database.md#retention).
+  /// Set when the account is deactivated. Personal data is scrubbed ACCOUNT_ERASURE_GRACE_DAYS later
+  /// (docs/database.md#retention).
   deletedAt         DateTime?  @map("deleted_at")
+  /// Set when the personal data was scrubbed. Financial records stay, pseudonymous.
+  erasedAt          DateTime?  @map("erased_at")
 
   profile            UserProfile?
   settings           UserSettings?
