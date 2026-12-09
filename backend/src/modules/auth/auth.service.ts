@@ -259,17 +259,12 @@ export class AuthService {
    * sensitive action. Wrong passwords count toward the sign-in lockout.
    */
   async reauthenticate(user: AuthUser, input: { password: string; code?: string }, client: ClientInfo) {
-    const row = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    if (row.lockedUntil && row.lockedUntil > new Date()) {
-      await this.passwords.verify(null, input.password);
-      throw invalidCredentials();
-    }
-    if (!(await this.passwords.verify(row.passwordHash, input.password))) {
-      await this.securityEvents.record(user.id, "REAUTHENTICATION_FAILED", { severity: "LOW", client });
-      await this.recordFailedLogin(user.id, row.email, row.failedLoginCount + 1, client);
-      throw invalidCredentials();
-    }
-    if (row.failedLoginCount) await this.prisma.user.update({ where: { id: user.id }, data: { failedLoginCount: 0 } });
+    await this.confirmPassword(user.id, input.password, client, {
+      onWrong: async () => {
+        await this.securityEvents.record(user.id, "REAUTHENTICATION_FAILED", { severity: "LOW", client });
+        return invalidCredentials();
+      },
+    });
     if (await this.mfa.isEnabled(user.id)) {
       if (!input.code) throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.MFA_REQUIRED, "Enter the code from your authenticator app or a backup code.");
       const method = await this.mfa.verify(user.id, input.code, client);
@@ -278,6 +273,29 @@ export class AuthService {
     const r = await this.sessions.markReauthenticated(user.sessionId);
     await this.securityEvents.record(user.id, "REAUTHENTICATED", { client });
     return { reauthenticated: true, ...r };
+  }
+
+  /**
+   * Checks the password of a signed-in user before an account action (reauthentication, password
+   * change, deactivation). It shares the sign-in lockout: a locked account is refused even with the
+   * right password, and every wrong password counts toward the lock, so these endpoints can't be used
+   * to keep guessing once sign-in has paused (Phase 7 finding P7-01). `onWrong` gives each caller its
+   * own error (sign-in style 401, or 422 where a 401 would end the client's session).
+   */
+  async confirmPassword(userId: string, password: string, client: ClientInfo, opts: { onWrong?: () => AppError | Promise<AppError> } = {}) {
+    const wrong = async () => (opts.onWrong ? await opts.onWrong() : invalidCredentials());
+    const row = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (row.lockedUntil && row.lockedUntil > new Date()) {
+      // Same work and the same answer as a wrong password, so the lock isn't an oracle either.
+      await this.passwords.verify(null, password);
+      throw await wrong();
+    }
+    if (!(await this.passwords.verify(row.passwordHash, password))) {
+      await this.recordFailedLogin(userId, row.email, row.failedLoginCount + 1, client);
+      throw await wrong();
+    }
+    if (row.failedLoginCount) await this.prisma.user.update({ where: { id: userId }, data: { failedLoginCount: 0 } });
+    return row;
   }
 
   private async recordFailedLogin(userId: string, email: string, count: number, client: ClientInfo) {
@@ -426,9 +444,10 @@ export class AuthService {
   }
 
   async changePassword(user: AuthUser, input: { currentPassword: string; newPassword: string }, client: ClientInfo) {
-    const row = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    if (!(await this.passwords.verify(row.passwordHash, input.currentPassword)))
-      throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CREDENTIALS, "Your current password is incorrect");
+    // 422, not 401: the user is signed in, and a 401 would make the clients end the session.
+    const row = await this.confirmPassword(user.id, input.currentPassword, client, {
+      onWrong: () => new AppError(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_CREDENTIALS, "Your current password is incorrect"),
+    });
     this.passwords.assertStrong(input.newPassword, { email: row.email });
     await this.prisma.user.update({
       where: { id: user.id },
