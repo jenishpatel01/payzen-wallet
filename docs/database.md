@@ -99,14 +99,26 @@ supervisor (failure metrics and alerts like every job). `RETENTION_ENABLED=false
 | `swap_quotes` | expired + 7 days and no swap order references it | delete | ✅ job |
 | `notifications` | 180 days | delete | ✅ job |
 | `push_tokens` | disabled + 30 days | delete | ✅ job |
-| `transactions`, `payment_requests`, swap orders | life of account + legal retention | anonymise on account erasure | **never deleted by the job** |
+| `transactions`, `payment_requests`, swap orders | life of account + legal retention | kept pseudonymous on account erasure (notes removed) | **never deleted by the job** |
 | `audit_logs` | 7 years (financial record-keeping; confirm with counsel) | archive to cold storage | **never deleted**; archiving not implemented |
 | `security_events` | proposed 2 years | delete | **never deleted**: kept until the period is confirmed with counsel |
-| Deactivated users | 30-day grace | scrub email/profile, keep pseudonymous financial records | ❌ **not implemented** (the `deletedAt` field is set; scrubbing is manual until built) |
+| Deactivated users | `ACCOUNT_ERASURE_GRACE_DAYS` (30) after `deleted_at` | scrub email/profile, keep pseudonymous financial records | ✅ `account-erasure` job (`account-erasure.service.ts`), sets `users.erased_at` |
 
 Tested by `test/integration/retention.test.ts` on PostgreSQL: expired rows deleted in batches,
 live and referenced rows kept, audit logs and security events untouched, a second run deletes
 nothing, two concurrent runs split the work without errors.
+
+**Account erasure** (`account-erasure` job, same schedule as the cleanup): once a deactivated
+account is past the grace period, one transaction per account replaces the email with
+`erased+<id>@invalid` (so the address can register again) and blanks the password hash and the
+profile. It deletes devices, sessions, push tokens, codes, two-step verification, the address book,
+connected apps, notifications, idempotency records and portfolio snapshots. It removes the notes
+on transactions and payment requests and the names of wallets, accounts, payment links and
+recurring payments, and it switches off links and recurring payments. Wallet addresses and financial
+records stay, with nothing personal pointing at them. Security events and audit logs stay until their
+retention period is decided with counsel. Rows are claimed with `FOR UPDATE SKIP LOCKED`, and a
+second run changes nothing. Tested by `test/integration/account-erasure.test.ts`; counted in
+`payzen_accounts_erased_total`.
 
 ## Query plans and concurrency
 

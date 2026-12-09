@@ -37,7 +37,7 @@ For the controlled testnet beta, see [release/beta-readiness.md](release/beta-re
 | Notifications | In-app | ✅ · email fan-out ❌ · push ❌ |
 | Admin | Roles, suspension, audit log, system view | ✅ · four-eyes approval ❌ · admin MFA ❌ |
 | Data | Migrations, constraints, exact money types | ✅ |
-| Data | Retention cleanup jobs | 🟡 expired operational data deleted by `retention-cleanup` (batched, indexed, idempotent, metrics); deactivated-user scrubbing and audit-log archiving ❌ ([database.md](database.md#retention)) |
+| Data | Retention cleanup jobs | 🟡 expired operational data deleted by `retention-cleanup` (batched, indexed, idempotent, metrics); deactivated accounts scrubbed after 30 days by `account-erasure`; audit-log archiving ❌ ([database.md](database.md#retention)) |
 | Data | Backups with PITR + restore drills | 🟡 daily encrypted backup workflow to S3-compatible storage with upload verification, retention and alerting; quarterly restore-drill workflow; full cycle verified locally. Hosted PITR, storage, enabled schedule and a drill from a hosted backup ❌ ([backup-and-recovery.md](backup-and-recovery.md)) |
 | Security | Helmet, CORS, rate limits, validation, redaction, audit log | ✅ |
 | Security | Frontend CSP | ✅ production CSP with a per-request script nonce, no third-party scripts, `connect-src 'self'` (inline styles still allowed) |

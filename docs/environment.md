@@ -70,6 +70,7 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `SENTRY_DSN` | ✅ | — (off) | — | optional, own project/DSN | optional, own DSN (https only) |
 | `RETENTION_ENABLED` | | `true` | | | |
 | `RETENTION_INTERVAL_MINUTES` / `RETENTION_BATCH_SIZE` / `RETENTION_MAX_BATCHES` | | 360 / 1000 / 50 | | | see [database.md](database.md#retention) |
+| `ACCOUNT_ERASURE_GRACE_DAYS` | | 30 | | | days after deactivation before personal data is scrubbed ([database.md](database.md#retention)) |
 
 Production rules enforced at boot: `COOKIE_SECURE=true`, real `EMAIL_PROVIDER`, non-empty
 `CORS_ORIGINS`, JSON logs; `APP_ENV=staging|production` requires `NODE_ENV=production`.
