@@ -32,7 +32,8 @@
     "postinstall": "prisma generate",
     "prebuild": "prisma generate",
     "docs:openapi": "node --import @swc-node/register/esm-register scripts/export-openapi.ts",
-    "check:live": "node --import @swc-node/register/esm-register scripts/live-readonly-check.ts"
+    "check:live": "node --import @swc-node/register/esm-register scripts/live-readonly-check.ts",
+    "mfa:rotate-key": "node --import @swc-node/register/esm-register scripts/rotate-mfa-key.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
