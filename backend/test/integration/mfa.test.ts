@@ -3,8 +3,8 @@ import { ThrottlerStorage } from "@nestjs/throttler";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SharedThrottlerStorage } from "../../src/infra/rate-limit.storage.js";
-import { base32Decode, hotp, timeStep } from "../../src/modules/auth/totp.js";
 import { api, createTestApp, PASSWORD, resetDb, signUp, type Session, type TestContext } from "../helpers/app.js";
+import { codeAt, enableMfa } from "../helpers/mfa.js";
 
 /**
  * Two-step verification (TOTP + backup codes), reauthentication for sensitive actions, password
@@ -26,21 +26,9 @@ beforeEach(async () => {
 
 const resetThrottles = () => (ctx.app.get(ThrottlerStorage) as SharedThrottlerStorage).resetLocal();
 
-/** Code for the current step plus `offset` (the server accepts ±1 step; each step only once). */
-const codeAt = (secret: string, offset = 0) => hotp(base32Decode(secret), timeStep(Date.now()) + BigInt(offset));
-
 /** Moves the session's last sign-in back in time so it no longer counts as recent. */
 const makeStale = (s: Session) =>
   ctx.prisma.userSession.updateMany({ where: { userId: s.userId, revokedAt: null }, data: { authenticatedAt: new Date(Date.now() - 3_600_000) } });
-
-async function enableMfa(s: Session) {
-  const setup = await api(s).post("/auth/mfa/totp/setup");
-  expect(setup.status).toBe(200);
-  const secret = setup.body.data.secret as string;
-  const enable = await api(s).post("/auth/mfa/totp/enable", { code: codeAt(secret) });
-  expect(enable.status).toBe(200);
-  return { secret, backupCodes: enable.body.data.backupCodes as string[] };
-}
 
 /** Password sign-in from a device the server has never seen. */
 async function passwordLogin(email: string) {
@@ -279,6 +267,7 @@ describe("account recovery", () => {
     const { backupCodes } = await enableMfa(s);
     const anon = request(ctx.app.getHttpServer());
     await anon.post("/api/v1/auth/forgot-password").send({ email: "ada@example.com" });
+    await ctx.settle();
     const token = ctx.mail.latest("ada@example.com", "password-reset")?.vars?.token as string;
     expect(token).toBeTruthy();
 
@@ -305,6 +294,7 @@ describe("emailed code cap per account", () => {
       expect(r.status).toBe(202);
       expect(r.body).toEqual({ data: { accepted: true } });
     }
+    await ctx.settle();
     expect(ctx.mail.outbox.filter((m) => m.template === "password-reset")).toHaveLength(6);
     const user = await ctx.prisma.user.findUniqueOrThrow({ where: { email: "ada@example.com" } });
     expect(await ctx.prisma.securityEvent.count({ where: { userId: user.id, type: "CHALLENGE_LIMIT_REACHED" } })).toBe(2);
