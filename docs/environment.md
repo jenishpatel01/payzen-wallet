@@ -45,9 +45,11 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `COOKIE_SECURE` | | `true` | `false` (plain http) | `true` | `true` (**enforced**) |
 | `LOGIN_OTP_NEW_DEVICE` | | `true` | | `true` | `true` |
 | `MFA_ENCRYPTION_KEY` | ✅ | — (two-step verification unavailable) | random | random (unique) | random (unique); **never remove** once users enrolled |
+| `MFA_ENCRYPTION_KEY_PREVIOUS` | | — | — | — | only during a key rotation (see [Rotation](#rotation)) |
 | `REAUTH_WINDOW_MINUTES` | | `10` | | | |
 | `MAX_SESSIONS_PER_USER` | | `20` | | | |
 | `ALLOW_MAINNET` | | `false` | `false` | `false` | **`false`** until audit |
+| `TRANSACTIONS_PAUSED` | | `false` | `false` | `false` | incident switch: `true` refuses new transfers, payments, contract calls and swaps (`503 TRANSACTIONS_PAUSED`), including ones prepared earlier; revoking approvals still works. Restart to apply |
 | `RPC_URLS_<NETWORK>` | ✅ if URL has a key | — | public testnet URLs | own provider keys, 2+ per network | own provider keys, 2+ per network |
 | `RPC_TIMEOUT_MS` | | `10000` | | | |
 | `TRONGRID_API_KEY` | ✅ | — | | optional | optional |
@@ -154,7 +156,7 @@ second role.
 | Secret | How | Effect |
 | --- | --- | --- |
 | `SESSION_SECRET` | set new value, redeploy | CSRF tokens and live one-time codes become invalid (users retry); sessions survive (stored as SHA-256 hashes). Rotate in low traffic. |
-| `MFA_ENCRYPTION_KEY` | **no in-place rotation yet**: it decrypts every stored TOTP secret and keys backup-code hashes | Changing it locks enrolled users out of two-step verification. If it leaked: rotate, then have enrolled users turn two-step verification off (support-assisted) and on again. A dual-key re-encryption job is open work ([security/authentication.md](security/authentication.md)) |
+| `MFA_ENCRYPTION_KEY` | 1. Set the new key as `MFA_ENCRYPTION_KEY` and the old one as `MFA_ENCRYPTION_KEY_PREVIOUS`, redeploy. 2. Run `npm run mfa:rotate-key` (re-encrypts every authenticator secret; prints counts only; exits 1 if any secret opens with neither key). 3. Remove `MFA_ENCRYPTION_KEY_PREVIOUS` once no unused backup code depends on it | Nobody is locked out during the rotation: secrets under the old key are re-encrypted on use, and old backup codes keep working while the previous key is set. Backup codes can't be re-encrypted (only hashes are stored), so after the old key is removed, codes made before the rotation stop working: ask enrolled users to generate new ones first, or accept it if the old key leaked |
 | Database passwords | create the new password on the role, update `DATABASE_URL` / `DIRECT_DATABASE_URL`, redeploy, then revoke the old one | zero downtime when the provider allows two passwords or a new role swap |
 | `METRICS_TOKEN` | update API, the scraper's token file and the GitHub environment secret together | scrapes and deploy verification fail between the changes |
 | `REDIS_URL` password | rotate at the provider, update, redeploy | limits fall back to per instance during the switch |

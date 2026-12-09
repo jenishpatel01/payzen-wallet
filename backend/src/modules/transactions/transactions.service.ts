@@ -79,6 +79,7 @@ export class TransactionsService {
   // ── Prepare ──────────────────────────────────────────────────────────────
 
   async prepare(userId: string, input: PrepareInput, client: ClientInfo) {
+    this.chains.assertTransactionsOpen("TRANSFER");
     const account = await this.wallets.ownedAccount(userId, input.accountId);
     if (account.wallet.kind === "WATCH_ONLY") throw unprocessable(ErrorCode.FORBIDDEN, "Watch-only wallets can't send");
 
@@ -221,6 +222,7 @@ export class TransactionsService {
    * against what the user signed.
    */
   async prepareCall(userId: string, input: PrepareCallInput, client: ClientInfo) {
+    this.chains.assertTransactionsOpen("CONTRACT_CALL");
     const account = await this.wallets.ownedAccount(userId, input.accountId);
     if (account.wallet.kind === "WATCH_ONLY") throw unprocessable(ErrorCode.FORBIDDEN, "Watch-only wallets can't send");
     const network = await this.chains.transactableNetwork(input.networkId);
@@ -328,6 +330,8 @@ export class TransactionsService {
     if (!intent) throw notFound("Prepared transaction");
     if (intent.consumedAt) throw unprocessable(ErrorCode.INTENT_CONSUMED, "This transaction was already submitted");
     if (intent.expiresAt <= new Date()) throw unprocessable(ErrorCode.INTENT_EXPIRED, "This review expired. Prepare the transaction again for fresh fees.");
+    // Also here: an intent prepared just before the pause must not go out after it.
+    this.chains.assertTransactionsOpen(intent.kind);
 
     const network = await this.chains.transactableNetwork(intent.networkId);
     const net = toNetworkRef(network);

@@ -59,6 +59,13 @@ funds. A compromised session or server can still mislead users about what to sig
 clients check each transaction against what the user asked for
 ([wallet-security.md](wallet-security.md)).
 
+**Pausing transactions.** When PAYZEN might be helping users sign something wrong (a compromised
+provider, a bad deploy, a suspected API compromise), set `TRANSACTIONS_PAUSED=true` and restart the
+API. New transfers, payments, contract calls and swaps are refused with `503 TRANSACTIONS_PAUSED`,
+including ones prepared before the switch; revoking token approvals still works. Balances, history
+and sign-in are unaffected. The admin system status and the startup log show the switch. Set it back
+to `false` and restart once the cause is fixed.
+
 ### Login failure surge
 
 Credential stuffing, a password-spraying run, or a broken client retrying.

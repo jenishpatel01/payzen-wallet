@@ -35,4 +35,4 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 }
 
 await app.listen(env.PORT, "0.0.0.0");
-app.get(Logger).log(`PAYZEN API listening on :${env.PORT} (env ${env.APP_ENV}, docs ${env.NODE_ENV === "production" ? "off" : "/api/docs"}, mainnet ${env.ALLOW_MAINNET ? "ENABLED" : "disabled"})`, "Bootstrap");
+app.get(Logger).log(`PAYZEN API listening on :${env.PORT} (env ${env.APP_ENV}, docs ${env.NODE_ENV === "production" ? "off" : "/api/docs"}, mainnet ${env.ALLOW_MAINNET ? "ENABLED" : "disabled"}${env.TRANSACTIONS_PAUSED ? ", transactions PAUSED" : ""})`, "Bootstrap");

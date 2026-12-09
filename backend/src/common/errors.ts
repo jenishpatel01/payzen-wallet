@@ -43,6 +43,8 @@ export const ErrorCode = {
   QUOTE_EXPIRED: "QUOTE_EXPIRED",
   PROVIDER_NOT_CONFIGURED: "PROVIDER_NOT_CONFIGURED",
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
+  /** Outgoing transactions are switched off on this server (TRANSACTIONS_PAUSED); retry later */
+  TRANSACTIONS_PAUSED: "TRANSACTIONS_PAUSED",
   /** The swap quote names a router or approval spender that isn't on the pinned list */
   SWAP_ROUTE_REFUSED: "SWAP_ROUTE_REFUSED",
   RPC_UNAVAILABLE: "RPC_UNAVAILABLE",
