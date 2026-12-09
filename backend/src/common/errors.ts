@@ -17,6 +17,8 @@ export const ErrorCode = {
   INVALID_CODE: "INVALID_CODE",
   /** The account uses two-step verification and the request didn't include a valid second factor */
   MFA_REQUIRED: "MFA_REQUIRED",
+  /** Staff routes need two-step verification turned on for the account */
+  ADMIN_MFA_REQUIRED: "ADMIN_MFA_REQUIRED",
   /** Too many wrong second-factor codes; try again later */
   MFA_LOCKED: "MFA_LOCKED",
   /** Two-step verification isn't configured on this server (MFA_ENCRYPTION_KEY unset) */
