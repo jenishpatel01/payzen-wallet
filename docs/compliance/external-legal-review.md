@@ -22,7 +22,7 @@ Mainnet stays off (`ALLOW_MAINNET=false`) until the blocking decisions below are
 | L-10 | Retention periods for audit logs, security events and financial records after account erasure | Scrubbing job design (DP-2, DP-8) | Production |
 | L-11 | Terms of service and privacy notice text (replacing the placeholders at `/legal/terms` and `/legal/privacy`) | Placeholders must not reach users | Public launch |
 | L-12 | Advertising and app-store wording: ASCI VDA guidelines, UK financial promotions, Apple/Google crypto policies | Marketing and distribution | Marketing; store release |
-| L-13 | Whether adding fiat on/off-ramps (through a licensed partner) changes any of the above | Payments regulation | Fiat feature |
+| L-13 | Whether connecting a real fiat on/off-ramp partner to the existing (simulated) buy/sell screens changes any of the above, and what the partner contract must cover | Payments regulation | Fiat feature |
 | L-14 | Corporate structure: which entity operates PAYZEN and where | Every question above depends on it | Everything |
 
 ## What to give counsel

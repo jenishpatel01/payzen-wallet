@@ -16,7 +16,7 @@ be the only jurisdiction: an app-store or web release reaches users wherever it 
 | The backend **prepares unsigned transactions**, receives transactions the user has signed, **broadcasts** them to public networks, and tracks their status | `transactions` module |
 | Swaps and bridges are quoted and routed through LI.FI, a third party. PAYZEN adds no fee in code | `swaps/swap-provider.ts` |
 | Payment requests, payment links, address book, recurring payments (each run needs manual approval) | `payments` module |
-| No fiat on-ramp or off-ramp, no card, no bank account, no stored value | — |
+| No real fiat on-ramp or off-ramp, card, bank account or stored value. The web app has buy/sell screens (INR/USD, Apple Pay option) that run **only against a built-in simulator**; connecting a real provider is a code change (`frontend/src/lib/payments/index.ts`) | `frontend/src/lib/payments/`, `components/trade/` |
 | Accounts need an email address. **No KYC** (no name, ID, address proof or phone) | `prisma/schema.prisma` |
 | **Testnets only.** `ALLOW_MAINNET=false`; mainnet networks are refused at the API and the clients | `config/env.ts`, client chain pins |
 | No company, revenue model, marketing or public release exists in the repository | — |
