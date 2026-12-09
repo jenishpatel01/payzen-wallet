@@ -44,6 +44,8 @@ jobs:
     outputs:
       api: ${{ steps.release.outputs.api }}
       migrate: ${{ steps.release.outputs.migrate }}
+      api_digest: ${{ steps.release.outputs.api_digest }}
+      migrate_digest: ${{ steps.release.outputs.migrate_digest }}
     env:
       RELEASE: ${{ inputs.release }}
       RUN_MIGRATIONS: ${{ inputs.run_migrations }}
@@ -99,6 +101,9 @@ jobs:
       RUN_MIGRATIONS: ${{ inputs.run_migrations }}
       API_IMAGE: ${{ needs.verify.outputs.api }}
       MIGRATE_IMAGE: ${{ needs.verify.outputs.migrate }}
+      # Exactly what the verify job checked (and the approver saw in its summary).
+      API_DIGEST: ${{ needs.verify.outputs.api_digest }}
+      MIGRATE_DIGEST: ${{ needs.verify.outputs.migrate_digest }}
       DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
       DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
       METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
