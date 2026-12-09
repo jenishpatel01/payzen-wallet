@@ -101,17 +101,40 @@ export function checkEvmCall(u: Record<string, unknown>, intent: EvmCallIntent) 
 }
 
 /**
- * A provider-built swap call. Its calldata can't be re-derived on the phone, so
- * the check pins everything else: account, chain, the provider's contract, the
- * exact native value (the swap amount for native assets, zero for tokens), and
- * no account delegation.
+ * Contracts a swap may call, per chain id (P7-05): pinned here, never taken from the API. Same list
+ * as the backend (backend/src/modules/swaps/swap-allowlist.ts). LI.FI's Diamond on the chains it
+ * shares with PAYZEN (docs.li.fi/smart-contracts/deployments, checked 2026-12-09). Testnets have no
+ * entry: LI.FI doesn't route there, so this app refuses every swap until mainnet is enabled.
  */
-export function checkEvmSwap(u: Record<string, unknown>, intent: { from: string; chainId: number | null; value: bigint; router: string | null }) {
+const LIFI_DIAMOND = "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae";
+export const SWAP_CONTRACTS: Readonly<Record<number, readonly string[]>> = {
+  1: [LIFI_DIAMOND],
+  10: [LIFI_DIAMOND],
+  56: [LIFI_DIAMOND],
+  137: [LIFI_DIAMOND],
+  8453: [LIFI_DIAMOND],
+  42161: [LIFI_DIAMOND],
+  43114: [LIFI_DIAMOND],
+};
+
+/**
+ * A provider-built swap call. Its calldata can't be re-derived on the phone, so
+ * the check pins everything else: account, chain, the provider's contract (which
+ * must also be on the pinned list), the exact native value (the swap amount for
+ * native assets, zero for tokens), and no account delegation.
+ */
+export function checkEvmSwap(
+  u: Record<string, unknown>,
+  intent: { from: string; chainId: number | null; value: bigint; router: string | null },
+  allowed: Readonly<Record<number, readonly string[]>> = SWAP_CONTRACTS,
+) {
   mismatch(lower(u.from) === lower(intent.from), "it's from a different account");
   checkChain(u, intent.chainId);
   mismatch(String(u.type ?? "eip1559") === "eip1559" || u.type === "legacy", "unsupported transaction type");
   mismatch(u.authorizationList === undefined, "it delegates the account (EIP-7702)");
-  if (intent.router) mismatch(lower(u.to) === lower(intent.router), "it calls a different contract than the quoted one");
+  mismatch(!!intent.router, "the quote doesn't name the swap contract");
+  mismatch(lower(u.to) === lower(intent.router), "it calls a different contract than the quoted one");
+  mismatch((allowed[Number(u.chainId)] ?? []).includes(lower(u.to)), "it calls a swap contract PAYZEN doesn't recognise");
   mismatch(BigInt(String(u.value ?? "0")) === intent.value, "it sends a different amount than quoted");
   mismatch(lower(u.data).length > 10, "it isn't a swap call");
 }

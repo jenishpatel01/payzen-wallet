@@ -1,5 +1,5 @@
 import { addressesFromPhrase, deriveKey, seedFromPhrase } from "@/lib/wallet/chains/derive";
-import { checkEvmCall, checkEvmIntent, checkEvmSwap, erc20TransferData, PERMIT2_ADDRESS, revokeCall } from "@/lib/wallet/chains/evm";
+import { checkEvmCall, checkEvmIntent, checkEvmSwap, erc20TransferData, PERMIT2_ADDRESS, revokeCall, SWAP_CONTRACTS } from "@/lib/wallet/chains/evm";
 import { IntentMismatchError } from "@/lib/wallet/chains/intent";
 import { associatedTokenAddress, parseMessage, signSolana } from "@/lib/wallet/chains/solana";
 import { b64 } from "@/lib/wallet/chains/bytes";
@@ -56,16 +56,30 @@ describe("EVM swap check", () => {
   const ROUTER = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
   const u = { chainId: 11155111, from, to: ROUTER, value: "5000", data: "0x4630a0d8" + "00".repeat(64), nonce: 2, gas: "300000", type: "eip1559", maxFeePerGas: "10", maxPriorityFeePerGas: "1" };
   const intent = { from, chainId: 11155111, value: 5000n, router: ROUTER };
+  // LI.FI doesn't route on testnets, so the pinned list has no Sepolia entry; these checks run
+  // against a test list that does, to exercise everything else.
+  const testList = { 11155111: [ROUTER.toLowerCase()] };
   it("pins account, chain, provider contract and value", () => {
-    expect(() => checkEvmSwap(u, intent)).not.toThrow();
-    expect(() => checkEvmSwap({ ...u, to: "0x000000000000000000000000000000000000dEaD" }, intent)).toThrow(/different contract/);
-    expect(() => checkEvmSwap({ ...u, value: "9000" }, intent)).toThrow(/different amount/);
-    expect(() => checkEvmSwap({ ...u, chainId: 84532 }, intent)).toThrow(/different network/);
-    expect(() => checkEvmSwap({ ...u, chainId: 1 }, intent)).toThrow(IntentMismatchError);
+    expect(() => checkEvmSwap(u, intent, testList)).not.toThrow();
+    expect(() => checkEvmSwap({ ...u, to: "0x000000000000000000000000000000000000dEaD" }, intent, testList)).toThrow(/different contract/);
+    expect(() => checkEvmSwap({ ...u, value: "9000" }, intent, testList)).toThrow(/different amount/);
+    expect(() => checkEvmSwap({ ...u, chainId: 84532 }, intent, testList)).toThrow(/different network/);
+    expect(() => checkEvmSwap({ ...u, chainId: 1 }, intent, testList)).toThrow(IntentMismatchError);
     // A network list that claims mainnet's chain id for a testnet doesn't get a mainnet signature.
-    expect(() => checkEvmSwap({ ...u, chainId: 1 }, { ...intent, chainId: 1 })).toThrow(/isn't enabled for signing/);
-    expect(() => checkEvmSwap({ ...u, authorizationList: [] }, intent)).toThrow(/7702/);
-    expect(() => checkEvmSwap({ ...u, data: "0x" }, intent)).toThrow(/swap call/);
+    expect(() => checkEvmSwap({ ...u, chainId: 1 }, { ...intent, chainId: 1 }, testList)).toThrow(/isn't enabled for signing/);
+    expect(() => checkEvmSwap({ ...u, authorizationList: [] }, intent, testList)).toThrow(/7702/);
+    expect(() => checkEvmSwap({ ...u, data: "0x" }, intent, testList)).toThrow(/swap call/);
+  });
+
+  it("refuses a router that isn't pinned, even when the quote names it (P7-05)", () => {
+    const evil = "0x000000000000000000000000000000000000dEaD";
+    // The quote and the transaction agree, but the contract isn't on the list.
+    expect(() => checkEvmSwap({ ...u, to: evil }, { ...intent, router: evil }, testList)).toThrow(/doesn't recognise/);
+    // A quote that names no contract is refused.
+    expect(() => checkEvmSwap(u, { ...intent, router: null }, testList)).toThrow(/doesn't name/);
+    // The built-in list has no testnet routers: swaps on Sepolia are refused.
+    expect(() => checkEvmSwap(u, intent)).toThrow(/doesn't recognise/);
+    expect(SWAP_CONTRACTS[1]).toEqual(["0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae"]);
   });
 });
 
