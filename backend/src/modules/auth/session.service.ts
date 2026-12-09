@@ -78,7 +78,7 @@ export class SessionService {
    * New session. `authenticatedAt` is when the user last proved who they are: now for a sign-in,
    * the previous session's value for a rotation (rotating must not make a session "recently authenticated").
    */
-  async create(userId: string, deviceId: string | null, client: ClientInfo, opts: { authenticatedAt?: Date | null; rotatedFrom?: { id: string; familyId: string | null } } = {}) {
+  async create(userId: string, deviceId: string | null, client: ClientInfo, opts: { authenticatedAt?: Date | null; rotatedFrom?: { id: string; familyId: string | null }; expiresAt?: Date } = {}) {
     const token = randomToken(32);
     const now = Date.now();
     const id = randomUUID();
@@ -93,7 +93,7 @@ export class SessionService {
         tokenHash: sha256(token),
         ipPrefix: client.ipPrefix,
         userAgent: client.userAgent,
-        expiresAt: new Date(now + this.env.SESSION_TTL_HOURS * 3_600_000),
+        expiresAt: opts.expiresAt ?? new Date(now + this.env.SESSION_TTL_HOURS * 3_600_000),
         idleExpiresAt: new Date(now + this.env.SESSION_IDLE_MINUTES * 60_000),
         authenticatedAt: opts.authenticatedAt === undefined ? new Date(now) : opts.authenticatedAt,
       },
@@ -211,8 +211,10 @@ export class SessionService {
     if (deviceId) await this.prisma.pushToken.deleteMany({ where: { deviceId } });
   }
 
+  /** Revokes a live session; false if it was already revoked (another request got there first). */
   async revoke(sessionId: string, reason: string) {
-    await this.prisma.userSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: reason } });
+    const r = await this.prisma.userSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: reason } });
+    return r.count === 1;
   }
 
   async revokeAll(userId: string, reason: string, exceptSessionId?: string) {

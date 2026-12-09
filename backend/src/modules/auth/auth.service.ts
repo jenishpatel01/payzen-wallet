@@ -371,13 +371,17 @@ export class AuthService {
   async refresh(user: AuthUser, req: Request, res: Response, client: ClientInfo) {
     const current = await this.prisma.userSession.findUnique({ where: { id: user.sessionId } });
     if (!current) throw unauthenticated();
+    // Retire the old token first, atomically: of two refreshes racing with the same token only one
+    // wins, so one sign-in can't fork into two live sessions (P7-02). The loser is told its session
+    // ended, exactly like a token used just after rotation.
+    if (!(await this.sessions.revoke(current.id, "rotated")))
+      throw unauthenticated(ErrorCode.SESSION_EXPIRED, "Your session has ended. Sign in again.");
     const { token, session } = await this.sessions.create(user.id, current.deviceId, client, {
       authenticatedAt: current.authenticatedAt,
       rotatedFrom: { id: current.id, familyId: current.familyId },
+      // The new session keeps the original absolute expiry: rotation can't extend a session forever.
+      expiresAt: current.expiresAt,
     });
-    // The new session keeps the original absolute expiry: rotation can't extend a session forever.
-    await this.prisma.userSession.update({ where: { id: session.id }, data: { expiresAt: current.expiresAt } });
-    await this.sessions.revoke(current.id, "rotated");
     const issued = this.sessions.issue(req, res, token, session.id, current.expiresAt);
     return { rotated: true, expiresAt: current.expiresAt, ...(issued ? { session: issued } : {}) };
   }
