@@ -149,9 +149,18 @@ jobs:
         env:
           API: ${{ steps.verify.outputs.api || needs.images.outputs.api }}
           MIGRATE: ${{ steps.verify.outputs.migrate || needs.images.outputs.migrate }}
+          API_DIGEST: ${{ steps.verify.outputs.api_digest }}
+          MIGRATE_DIGEST: ${{ steps.verify.outputs.migrate_digest }}
         run: |
           [ -n "$API" ] && [ -n "$MIGRATE" ] || { echo "no image references"; exit 1; }
-          { echo "API_IMAGE=$API"; echo "MIGRATE_IMAGE=$MIGRATE"; } >> "$GITHUB_ENV"
+          # Manual runs carry the digests verify-release.sh checked; after a build, pin what was just pushed.
+          if [ -z "$API_DIGEST" ]; then API_DIGEST=$(./.github/scripts/image-digest.sh "$API"); fi
+          if [ -z "$MIGRATE_DIGEST" ]; then MIGRATE_DIGEST=$(./.github/scripts/image-digest.sh "$MIGRATE"); fi
+          {
+            echo "API_IMAGE=$API"; echo "MIGRATE_IMAGE=$MIGRATE"
+            echo "API_DIGEST=$API_DIGEST"; echo "MIGRATE_DIGEST=$MIGRATE_DIGEST"
+          } >> "$GITHUB_ENV"
+          echo "Staging images: \`$API\` = \`$API_DIGEST\`, \`$MIGRATE\` = \`$MIGRATE_DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Apply migrations (forward-only, before the new API version)
         if: steps.cfg.outputs.ready == 'true' && steps.cfg.outputs.migrate == 'true'
         run: ./.github/scripts/migrate.sh

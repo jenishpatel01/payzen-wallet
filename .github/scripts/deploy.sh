@@ -6,6 +6,8 @@
 # Inputs (environment):
 #   DEPLOY_HOOK_URL   provider deploy hook (secret). Render's hook accepts the image as &imgURL=
 #   API_IMAGE         image to deploy, e.g. ghcr.io/org/payzen-api:<sha>
+#   API_DIGEST        what API_IMAGE resolved to when it was verified (sha256:...). The tag is
+#                     resolved again just before the hook; a different digest stops the deploy.
 #   API_BASE_URL      public API origin, e.g. https://api.example.com
 #   RELEASE           git SHA the image was built from
 #   METRICS_TOKEN     the API's metrics token (secret): payzen_build_info names the serving release
@@ -14,6 +16,7 @@
 set -euo pipefail
 
 : "${DEPLOY_HOOK_URL:?}" "${API_IMAGE:?}" "${API_BASE_URL:?}" "${RELEASE:?}" "${METRICS_TOKEN:?METRICS_TOKEN is required to verify the release identity}"
+: "${API_DIGEST:?API_DIGEST is required: only a verified image digest is deployed}"
 timeout="${VERIFY_TIMEOUT:-600}"
 base="${API_BASE_URL%/}"
 env_name="${ENVIRONMENT_NAME:-the environment}"
@@ -26,6 +29,7 @@ on_error() {
   {
     echo "### ❌ Deploy of \`$RELEASE\` to $env_name failed at: $stage"
     case "$stage" in
+      digest) echo "- Could not confirm that \`$API_IMAGE\` still resolves to the verified digest \`$API_DIGEST\`. Nothing was deployed. If the registry answered with another digest, the tag was re-pushed after verification: find out who pushed it before doing anything else." ;;
       trigger) echo "- The deploy hook was not accepted; nothing changed on the platform. Check the hook in the provider (it may have been regenerated) and the DEPLOY_HOOK_URL secret." ;;
       verify) echo "- The platform did not serve \`$RELEASE\` healthily within ${timeout}s. It normally keeps the previous version running when the new one fails its health check; confirm in the provider's dashboard." ;;
       smoke) echo "- \`$RELEASE\` is serving but a smoke check failed." ;;
@@ -34,6 +38,14 @@ on_error() {
   } >> "$summary"
 }
 trap on_error ERR
+
+# The hosting hook takes the image by tag. Make sure the tag still points at the image that was
+# verified (and that migrations ran from): a re-pushed tag stops the deploy here.
+stage="digest"
+current_digest=$("$(dirname "$0")/image-digest.sh" "$API_IMAGE")
+[ "$current_digest" = "$API_DIGEST" ] || false
+echo "✓ $API_IMAGE still resolves to $API_DIGEST"
+stage="trigger"
 
 # The hook URL is a credential: never echo it. Only the image reference is added.
 sep='?'
