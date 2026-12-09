@@ -88,11 +88,11 @@ jobs:
       - run: npm run build
 
       - name: Production dependency audit
-        # Gate on critical; the accepted high advisory (effect via the Prisma CLI) is
-        # documented in docs/security.md. New highs are caught by dependency-review on PRs.
+        # Gate on high (raised from critical in Phase 7: the one accepted high, effect via the
+        # Prisma CLI, is fixed by an override; docs/security.md). The full report prints first.
         run: |
           npm audit --omit=dev || true
-          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high
 
   web:
     name: Web (typecheck, lint, tests, build)
@@ -120,7 +120,7 @@ jobs:
       - name: Production dependency audit
         run: |
           npm audit --omit=dev || true
-          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high
 
   e2e:
     name: Browser E2E (production web build → API → Postgres)
@@ -224,6 +224,11 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --ci
+      - name: Production dependency audit
+        # The app bundle ships these packages to phones; same gate as the API and web.
+        run: |
+          npm audit --omit=dev || true
+          npm audit --omit=dev --audit-level=high
       - name: Expo config resolves
         run: npx expo config --type public > /dev/null
       - name: No secrets in public build config
