@@ -41,6 +41,8 @@ export const ErrorCode = {
   QUOTE_EXPIRED: "QUOTE_EXPIRED",
   PROVIDER_NOT_CONFIGURED: "PROVIDER_NOT_CONFIGURED",
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
+  /** The swap quote names a router or approval spender that isn't on the pinned list */
+  SWAP_ROUTE_REFUSED: "SWAP_ROUTE_REFUSED",
   RPC_UNAVAILABLE: "RPC_UNAVAILABLE",
   /** Too much work of one kind queued (e.g. password checks during a sign-in burst); retry after `Retry-After` seconds */
   SERVER_BUSY: "SERVER_BUSY",
