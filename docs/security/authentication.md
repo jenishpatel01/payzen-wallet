@@ -114,7 +114,7 @@ password) the answer is unchanged beyond the cap, so the cap can't reveal regist
 
 | Variable | Effect |
 | --- | --- |
-| `MFA_ENCRYPTION_KEY` | 32 random bytes, base64url. Must differ from `SESSION_SECRET` (enforced). **Never remove it once anyone has enrolled**: their sign-ins would fail with `MFA_UNAVAILABLE` |
+| `MFA_ENCRYPTION_KEY` | 32 random bytes, base64url. Must differ from `SESSION_SECRET` (enforced). **Never remove it once anyone has enrolled**: their sign-ins would fail with `MFA_UNAVAILABLE`. Rotate it with `MFA_ENCRYPTION_KEY_PREVIOUS` and `npm run mfa:rotate-key` ([environment.md](../environment.md#rotation)) |
 | `REAUTH_WINDOW_MINUTES` | 1–60, default 10 |
 
 Key rotation: not supported in place yet. A dual-key period (decrypt with old or new, re-encrypt on
