@@ -77,7 +77,7 @@ Reviewed on `phase-5/api-security-hardening`, 2026-12-08, by reading the code.
 | --- | --- | --- |
 | Backend, web, mobile tests (including everything above) | `ci.yml` | any test fails |
 | `npm audit --omit=dev` per package (API, web, mobile) | `ci.yml` | a high or critical advisory in production dependencies |
-| Trivy, API and web images | `ci.yml` | a fixable critical OS or library vulnerability |
+| Trivy, API, migrate and web images | `ci.yml` | a fixable critical OS or library vulnerability |
 | gitleaks, full history | `secret-scan.yml` | a possible secret in any commit |
 | promtool, amtool | `ci.yml` | alert rules or their tests fail, including the security alerts |
 | **Semgrep** (`p/javascript`, `p/typescript`, `p/react`, `p/nodejsscan`) | `security-scan.yml` | an ERROR-severity finding in `backend/src`, `frontend/src` or `mobile/src` |
