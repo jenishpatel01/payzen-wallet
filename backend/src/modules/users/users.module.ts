@@ -1,4 +1,5 @@
-import { Controller, Delete, Get, HttpCode, Injectable, Module, Patch, Put, Res } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Injectable, Module, Patch, Put, Res, UseGuards } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { z } from "zod";
@@ -7,9 +8,11 @@ import { Client, CurrentUser, type AuthUser, type ClientInfo } from "../../commo
 import { ApiZBody, ZBody } from "../../common/zod.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
+import { RecentAuthGuard } from "../auth/guards.js";
 import { PasswordService } from "../auth/password.service.js";
 import { SessionService } from "../auth/session.service.js";
 import { SecurityEventsService } from "../security/security-events.service.js";
+import { AccountExportService } from "./account-export.service.js";
 
 export const USERNAME = /^[a-z0-9_]{3,20}$/;
 const RESERVED = new Set(["admin", "support", "payzen", "help", "security", "root", "system", "official", "team", "staff"]);
@@ -175,7 +178,11 @@ export function presentSettings(s: {
 @ApiCookieAuth()
 @Controller("users/me")
 class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(
+    private readonly users: UsersService,
+    private readonly exports: AccountExportService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: "Current user, profile and settings" })
@@ -207,6 +214,18 @@ class UsersController {
     return this.users.updateSettings(user.id, body);
   }
 
+  @Get("export")
+  @UseGuards(RecentAuthGuard) // the whole account in one response: confirm it's the owner first
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
+  @ApiOperation({ summary: "Everything PAYZEN stores about the account, as JSON (data access request). Needs a recent sign-in." })
+  async export(@CurrentUser() user: AuthUser, @Client() client: ClientInfo, @Res({ passthrough: true }) res: Response) {
+    const data = await this.exports.export(user.id);
+    await this.audit.record({ actorUserId: user.id, action: "user.export", targetType: "user", targetId: user.id, client });
+    res.setHeader("Content-Disposition", `attachment; filename="payzen-account-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.setHeader("Cache-Control", "no-store");
+    return data;
+  }
+
   @Delete()
   @HttpCode(200)
   @ApiOperation({ summary: "Deactivate the account (password required). Wallet keys are unaffected: PAYZEN never held them." })
@@ -216,5 +235,5 @@ class UsersController {
   }
 }
 
-@Module({ controllers: [UsersController], providers: [UsersService], exports: [UsersService] })
+@Module({ controllers: [UsersController], providers: [UsersService, AccountExportService], exports: [UsersService] })
 export class UsersModule {}
