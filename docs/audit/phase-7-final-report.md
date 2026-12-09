@@ -182,9 +182,9 @@ expecting a refusal, which is the P7-04 fix.
 
 | Area | Result |
 | --- | --- |
-| Backend (branch with fixes) | typecheck ✓, lint ✓, `prisma validate` ✓, migration gate 0 blocking; **464 passed, 3 skipped** (38 files) |
+| Backend (branch with fixes) | typecheck ✓, lint ✓, `prisma validate` ✓, migration gate 0 blocking; **464 passed, 3 skipped** (38 files); the 3 Redis tests then **passed** against a throwaway Redis |
 | Phase 7 reproduction | 5 of 6 new tests failed on unchanged code and 6 of 6 pass after; P7-04 test failed before and passes after |
-| Web | typecheck ✓, lint ✓ (1 existing warning), **47 passed**, production build ✓ |
+| Web | typecheck ✓, lint ✓ (1 existing warning, fixed in #32), **47 passed**, production build ✓ |
 | Mobile | typecheck ✓, lint ✓, **51 passed** |
 | GitHub CI on PR #25 | all jobs pass, including browser E2E and the Compose smoke test (dependency review skipped: plan) |
 | Docker | API, migration and web images build (web includes `next build`); run as uid 10001; npm absent at runtime; Compose files refuse to start without required secrets and are valid with them |

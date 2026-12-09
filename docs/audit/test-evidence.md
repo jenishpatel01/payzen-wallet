@@ -39,14 +39,14 @@ security suites:
 - wallets security
 - Phase 7 findings
 
-The 3 skipped tests are the shared-Redis rate-limit tests (`describe.skipIf(!REDIS)` in `rate-limit.test.ts`): no Redis was running locally. CI runs them against its Redis service. Phase 7 skipped nothing.
+The 3 skipped tests are the shared-Redis rate-limit tests (`describe.skipIf(!REDIS)` in `rate-limit.test.ts`): no Redis was running in the full local run. They were then run on their own against a throwaway Redis 8 container (`TEST_REDIS_URL`): **4 passed, 0 skipped**. CI runs them against its Redis service. Phase 7 skipped nothing.
 
 ## Web (frontend)
 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` | ✓ |
-| `npm run lint` | ✓, 0 errors, 1 warning (`<img>` in `components/ui/iphone.tsx`, already present on `main`) |
+| `npm run lint` | ✓, 0 errors, 1 warning (`<img>` in `components/ui/iphone.tsx`, already present on `main`). Fixed in PR #32: 0 warnings, 47 tests and the production build still pass |
 | `npx vitest run` | **7 files, 47 passed** |
 | Production build | ✓ inside the web Docker image build (`next build`, standalone output), see below. CI builds in backend mode on every PR |
 
