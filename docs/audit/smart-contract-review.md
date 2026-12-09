@@ -68,7 +68,7 @@ production RPC provider has been contracted (see
 | --- | --- | --- | --- |
 | Token contracts (above) | per network | balance reads, `transfer` calldata built by the API and rebuilt on the device | Allow-listed in the seed; custom tokens are added per user after an on-chain read of symbol/decimals (`token-registry.service.ts`) and marked unverified |
 | Uniswap Permit2 | `0x000000000022d473030f116ddee9f6b43ac78ba3` (pinned in `approvals-abi.ts` and `mobile/src/lib/wallet/chains/evm.ts`) | reading Permit2 allowances, revoking with `lockdown` | Address pinned in both the API and the app, not taken from any response |
-| Swap routers (LI.FI) | taken from each LI.FI quote | executing swaps (off unless `SWAP_PROVIDER=lifi`) | **Not allow-listed** (finding P7-05). The device pins the router and value the API returns, but cannot rebuild the calldata |
+| Swap routers (LI.FI) | LI.FI Diamond `0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae` on chains 1, 10, 56, 137, 8453, 42161, 43114 (pinned in `swap-allowlist.ts`, `mobile/src/lib/wallet/chains/evm.ts`, `frontend/src/lib/wallet/intent.ts`) | executing swaps (off unless `SWAP_PROVIDER=lifi`) | Router and approval spender must be the pinned address (P7-05, fixed); anything else is refused by the API and by the signer. The device still cannot rebuild the calldata |
 | Contracts called by dApps (WalletConnect, mobile) | arbitrary | `eth_sendTransaction` → `prepare-call` → simulated, analysed by the Copilot, reviewed, signed | None: the user decides; the Copilot decodes known approval/permit patterns |
 
 ## Malicious contract and metadata handling
@@ -94,7 +94,7 @@ production RPC provider has been contracted (see
 
 - One RPC provider per network can still lie about balances and history (F-09); two endpoints give
   confirmation cross-checks.
-- Swap calldata can't be verified on the device (P7-05).
+- Swap calldata can't be verified on the device; the router it calls is pinned (P7-05).
 - No transaction-simulation service (state-diff preview) is integrated; simulation is limited to
   "would it revert" and fee estimation.
 - No threat-intelligence feed is configured (F-15).
@@ -107,4 +107,4 @@ production RPC provider has been contracted (see
 2. TRON and Solana transaction decoding on the API (raw-data parsing paths).
 3. The approval discovery logic (log ranges, Permit2 event decoding, on-chain re-check).
 4. The WalletConnect request policy (`mobile/src/lib/walletconnect/policy.ts`).
-5. The decision whether to allow-list swap routers before mainnet (P7-05).
+5. The pinned swap router list and how it is kept current with the provider (P7-05).

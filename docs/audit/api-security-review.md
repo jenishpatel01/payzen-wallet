@@ -28,9 +28,11 @@ Rate-limit counters are per instance unless `REDIS_URL` is set (required with mo
   owned parent); a foreign id answers 404, never 403, so ids can't be probed.
   `test/integration/authorization-matrix.test.ts` exercises every id-taking route with a second
   user's ids.
-- **Roles:** `USER`, `SUPPORT`, `ADMIN`. Only `/admin/*` uses roles. No route changes a role.
+- **Roles:** `USER`, `SUPPORT`, `ADMIN`. Only `/admin/*` uses roles. No route changes a role. A
+  role route also needs two-step verification on the account (`ADMIN_MFA_REQUIRED`, P7-06).
 - **Recent sign-in** (`RecentAuthGuard`, 10 minutes): MFA setup/enable/disable/backup codes, trusting
-  a device, signing out other sessions. Not on admin writes (P7-06).
+  a device, signing out other sessions, and changing an account's status (`PATCH
+  /admin/users/:id/status`, P7-06).
 - **Public routes:** auth entry points, health, network and asset reference data, market data
   (allow-listed coin ids), public payment links (`/pay/:slug`), metrics (bearer token, 404 when unset).
 
@@ -153,8 +155,9 @@ Rate-limit counters are per instance unless `REDIS_URL` is set (required with mo
 ## Findings from this review
 
 See [phase-7-security-assessment.md](phase-7-security-assessment.md): P7-01 (password checks and
-lockout, fixed), P7-02 (refresh race, fixed), P7-03 (timing, partly fixed), P7-06 (admin
-authentication, open). IDOR, CSRF, CORS, injection, SSRF, error leakage and webhooks: no new issue
+lockout, fixed), P7-02 (refresh race, fixed), P7-03 (timing, fixed), P7-06 (admin
+authentication, fixed), P7-10 (targeted lockout, fixed for trusted devices). The P7-03, P7-06 and
+P7-10 fixes are on branch `phase-7/security-remediation`. IDOR, CSRF, CORS, injection, SSRF, error leakage and webhooks: no new issue
 (P7-12).
 
 ## Suggested focus for the external review
@@ -165,4 +168,4 @@ authentication, open). IDOR, CSRF, CORS, injection, SSRF, error leakage and webh
 3. Payment requests and recurring executions resolving recipients server-side
    (`TransactionsService.resolveLink`).
 4. Rate limiting with and without Redis, and `TRUST_PROXY` behind the chosen hosting stack.
-5. Admin routes (P7-06).
+5. Admin routes and the staff MFA requirement in `RolesGuard` (P7-06).
