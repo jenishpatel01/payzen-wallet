@@ -71,7 +71,7 @@ flowchart LR
 | B1 | Device ↔ API | The API for availability and data display | Every unsigned transaction is checked on the device against what the user typed before the key is unlocked (recipient, amount, token, chain id, fee ceiling) |
 | B2 | API ↔ chain | Nothing in an RPC answer is taken as truth | Endpoint identity (`eth_chainId`, TRON block-0 id, Solana genesis hash) per endpoint; signed payloads decoded and compared with the stored intent; confirmations counted from receipts |
 | B3 | API ↔ database | The database | Every query is scoped by the signed-in user id; foreign ids answer 404 (authorization matrix test) |
-| B4 | API ↔ providers | Provider availability | Provider data is display-only, except LI.FI swap routes (finding P7-05) |
+| B4 | API ↔ providers | Provider availability | Provider data is display-only, except LI.FI swap routes, whose router and spender must be pinned addresses (P7-05) |
 | B5 | CI ↔ production | GitHub-hosted runners, pinned actions | Production deploy refuses to run without required reviewers on the `production` environment (currently not configured: see [production-infrastructure-verification.md](production-infrastructure-verification.md)) |
 
 ## 3. Wallet lifecycle

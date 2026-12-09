@@ -14,7 +14,8 @@ reviewed by an external party yet.
 - [ ] Decide the engagement type: source-code review + application penetration test (web, API,
       mobile), with a wallet/signing focus. A smart-contract audit is **not** needed: PAYZEN owns no
       contracts.
-- [ ] Fix or explicitly accept the open MEDIUM findings (P7-05, P7-06, P7-07) or put them in scope.
+- [ ] Fix or explicitly accept the open MEDIUM findings or put them in scope. P7-05 and P7-06 are fixed
+      on branch `phase-7/security-remediation` (merge it first); P7-07 is open.
 - [ ] Freeze a commit for the review and tag it (`audit-YYYY-MM-DD`); later changes go through a
       fix-review round.
 

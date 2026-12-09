@@ -5,6 +5,7 @@ import { AppError, ErrorCode, unauthenticated } from "../../common/errors.js";
 import type { AuthUser, ClientInfo } from "../../common/http.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import { AuditService } from "../../infra/audit.service.js";
+import { BackgroundTasks } from "../../infra/background-tasks.service.js";
 import { MailService } from "../mail/mail.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { SecurityEventsService } from "../security/security-events.service.js";
@@ -44,6 +45,7 @@ export class AuthService {
     private readonly notifications: NotificationsService,
     private readonly securityEvents: SecurityEventsService,
     private readonly audit: AuditService,
+    private readonly background: BackgroundTasks,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -103,13 +105,21 @@ export class AuthService {
     const email = normaliseEmail(emailInput);
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (user && !user.emailVerifiedAt && !user.deletedAt) {
-      // Same answer when the per-account cap is reached, so it can't reveal registration.
-      try {
-        await this.sendVerification(user.id, email);
-      } catch (err) {
-        if (!(err instanceof ChallengeLimitError)) throw err;
-        await this.securityEvents.record(user.id, "CHALLENGE_LIMIT_REACHED", { severity: "MEDIUM", metadata: { purpose: "EMAIL_VERIFICATION" } });
-      }
+      // After the response, so a registered email answers as fast as an unknown one (P7-03).
+      // Same answer when the per-account cap is reached, so it can't reveal registration either.
+      const userId = user.id;
+      this.background.run(
+        "resend-verification",
+        async () => {
+          try {
+            await this.sendVerification(userId, email);
+          } catch (err) {
+            if (!(err instanceof ChallengeLimitError)) throw err;
+            await this.securityEvents.record(userId, "CHALLENGE_LIMIT_REACHED", { severity: "MEDIUM", metadata: { purpose: "EMAIL_VERIFICATION" } });
+          }
+        },
+        `verify:${userId}`,
+      );
     }
     return { accepted: true };
   }
@@ -141,7 +151,13 @@ export class AuthService {
       await this.passwords.verify(null, input.password);
       throw invalidCredentials();
     }
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
+    // The pause after repeated wrong passwords is per account, so anyone who knows the email could
+    // keep the owner out. A device the owner has already trusted still gets in (P7-10), with its
+    // own limit on wrong passwords so it can't be used to keep guessing either.
+    const trustedDeviceId = await this.sessions.trustedDeviceId(req, user.id);
+    const locked = !!user.lockedUntil && user.lockedUntil > new Date();
+    const bypassLock = locked && !!trustedDeviceId && !(await this.deviceLocked(user.id, trustedDeviceId));
+    if (locked && !bypassLock) {
       await this.passwords.verify(null, input.password);
       await this.securityEvents.record(user.id, "LOGIN_FAILED", { severity: "MEDIUM", client, metadata: { reason: "locked" } });
       throw invalidCredentials();
@@ -149,7 +165,7 @@ export class AuthService {
 
     const ok = await this.passwords.verify(user.passwordHash, input.password);
     if (!ok) {
-      await this.recordFailedLogin(user.id, user.email, user.failedLoginCount + 1, client);
+      await this.recordFailedLogin(user.id, user.email, user.failedLoginCount + 1, client, trustedDeviceId);
       throw invalidCredentials();
     }
 
@@ -164,8 +180,8 @@ export class AuthService {
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        failedLoginCount: 0,
-        lockedUntil: null,
+        // Signing in past the lock leaves it in place for everyone else.
+        ...(bypassLock ? {} : { failedLoginCount: 0, lockedUntil: null }),
         ...(this.passwords.needsRehash(user.passwordHash) ? { passwordHash: await this.passwords.hash(input.password) } : {}),
       },
     });
@@ -301,13 +317,26 @@ export class AuthService {
     return row;
   }
 
-  private async recordFailedLogin(userId: string, email: string, count: number, client: ClientInfo) {
+  /** A trusted device that has itself given MAX_FAILED_LOGINS wrong passwords within LOCK_MINUTES. */
+  private async deviceLocked(userId: string, deviceId: string) {
+    const failures = await this.prisma.securityEvent.count({
+      where: {
+        userId,
+        type: { in: ["LOGIN_FAILED", "ACCOUNT_LOCKED"] },
+        createdAt: { gt: new Date(Date.now() - LOCK_MINUTES * 60_000) },
+        metadata: { path: ["deviceId"], equals: deviceId },
+      },
+    });
+    return failures >= MAX_FAILED_LOGINS;
+  }
+
+  private async recordFailedLogin(userId: string, email: string, count: number, client: ClientInfo, deviceId?: string | null) {
     const lock = count >= MAX_FAILED_LOGINS;
     await this.prisma.user.update({
       where: { id: userId },
       data: lock ? { failedLoginCount: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } : { failedLoginCount: count },
     });
-    await this.securityEvents.record(userId, lock ? "ACCOUNT_LOCKED" : "LOGIN_FAILED", { severity: lock ? "HIGH" : "LOW", client });
+    await this.securityEvents.record(userId, lock ? "ACCOUNT_LOCKED" : "LOGIN_FAILED", { severity: lock ? "HIGH" : "LOW", client, ...(deviceId ? { metadata: { deviceId } } : {}) });
     if (lock) {
       await this.notifications.notify(userId, {
         kind: "SECURITY",
@@ -392,25 +421,31 @@ export class AuthService {
     const email = normaliseEmail(emailInput);
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (user && !user.deletedAt) {
-      let secret: string;
-      try {
-        ({ secret } = await this.challenges.issue(user.id, "PASSWORD_RESET", { kind: "token" }));
-      } catch (err) {
-        // Same answer as for an unknown email.
-        if (!(err instanceof ChallengeLimitError)) throw err;
-        await this.securityEvents.record(user.id, "CHALLENGE_LIMIT_REACHED", { severity: "MEDIUM", client, metadata: { purpose: "PASSWORD_RESET" } });
-        return { accepted: true };
-      }
-      await this.mail.send({
-        to: email,
-        template: "password-reset",
-        subject: "Reset your PAYZEN password",
-        text: `Reset your password: ${this.env.APP_BASE_URL}/reset-password?token=${secret}\nThe link expires in 30 minutes. Resetting your password does not affect your wallets: PAYZEN never has your recovery phrase.`,
-        vars: { token: secret },
-      });
-      await this.securityEvents.record(user.id, "PASSWORD_RESET_REQUESTED", { client });
+      // Issue and send after the response, so a registered email answers as fast as an unknown
+      // one (P7-03). The answer is the same either way, also when the per-account cap is reached.
+      const userId = user.id;
+      this.background.run("password-reset", () => this.sendPasswordReset(userId, email, client), `reset:${userId}`);
     }
     return { accepted: true };
+  }
+
+  private async sendPasswordReset(userId: string, email: string, client: ClientInfo) {
+    let secret: string;
+    try {
+      ({ secret } = await this.challenges.issue(userId, "PASSWORD_RESET", { kind: "token" }));
+    } catch (err) {
+      if (!(err instanceof ChallengeLimitError)) throw err;
+      await this.securityEvents.record(userId, "CHALLENGE_LIMIT_REACHED", { severity: "MEDIUM", client, metadata: { purpose: "PASSWORD_RESET" } });
+      return;
+    }
+    await this.mail.send({
+      to: email,
+      template: "password-reset",
+      subject: "Reset your PAYZEN password",
+      text: `Reset your password: ${this.env.APP_BASE_URL}/reset-password?token=${secret}\nThe link expires in 30 minutes. Resetting your password does not affect your wallets: PAYZEN never has your recovery phrase.`,
+      vars: { token: secret },
+    });
+    await this.securityEvents.record(userId, "PASSWORD_RESET_REQUESTED", { client });
   }
 
   /**

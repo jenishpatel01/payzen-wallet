@@ -87,7 +87,7 @@ export function LiveSwap() {
   let intentErr: unknown = null;
   if (executed && quote && from) {
     try {
-      intent = swapIntent({ from: account.address, networkId: quote.from.networkId === fromNet ? fromNet : "", router: quote.approvalAddress ?? null, fromAsset: from, amount });
+      intent = swapIntent({ from: account.address, networkId: quote.from.networkId === fromNet ? fromNet : "", router: quote.router ?? null, fromAsset: from, amount });
     } catch (e) {
       intentErr = e;
     }

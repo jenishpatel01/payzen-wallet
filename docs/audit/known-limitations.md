@@ -10,18 +10,18 @@ untested.)
 
 | ID | Severity | Summary | Where |
 | --- | --- | --- | --- |
-| P7-05 | MEDIUM | Swap router / spender not allow-listed (swaps can't run today) | [phase-7-security-assessment.md](phase-7-security-assessment.md#p7-05--medium--swap-router-and-approval-spender-are-not-allow-listed) |
-| P7-06 | MEDIUM | Admin actions without MFA or recent sign-in | same, P7-06 |
-| P7-07 | MEDIUM | No branch protection; production approval gate unavailable on the plan | same, P7-07 |
-| P7-03 | LOW | Password reset and verification resend not constant-time | same, P7-03 |
+| P7-07 | MEDIUM | No branch protection; production approval gate unavailable on the plan | [phase-7-security-assessment.md](phase-7-security-assessment.md#p7-07--medium--main-is-unprotected-and-the-production-gate-cant-be-configured-on-the-plan) |
 | P7-08 | LOW | Deploy by image tag (fix proposed) | same, P7-08 |
 | P7-09 | LOW | Base images by tag | same, P7-09 |
-| P7-10 | LOW | Targeted sign-in pause | same, P7-10 |
+| P7-10 | LOW | Targeted sign-in pause, now for new devices only (trusted devices still sign in) | same, P7-10 |
 | F-07 | MEDIUM (accepted) | Web vault protected by a password, not hardware | [../security/security-findings.md](../security/security-findings.md) |
 | F-09 | MEDIUM (partial) | One RPC provider per network can lie | same |
 | F-15 | INFO | No threat-intelligence feed configured | same |
 | F-19 | INFO | No passkeys | same |
 | F-21 | INFO (legal) | WalletConnect Community License above free thresholds | [../compliance/external-legal-review.md](../compliance/external-legal-review.md) |
+
+P7-03, P7-05 and P7-06 are fixed on branch `phase-7/security-remediation` (see the
+[remediation tracker](remediation-tracker.md)); they leave this list once that branch is merged.
 
 ## Assurance limits
 

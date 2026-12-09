@@ -307,6 +307,8 @@ export interface SwapQuoteDto {
   approvalRequired: boolean;
   /** The provider's contract that executes the swap (and that a token approval would be granted to). */
   approvalAddress?: string | null;
+  /** Contract the swap transaction calls (pinned list on the server and on this device). */
+  router?: string | null;
   expiresAt: string;
   disclaimer: string;
 }

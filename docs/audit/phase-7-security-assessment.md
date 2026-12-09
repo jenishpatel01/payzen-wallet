@@ -41,14 +41,14 @@ not shown to exist). Theoretical items are never described as vulnerabilities.
 | --- | --- | --- | --- | --- | --- |
 | P7-04 | HIGH | Confirmed | Mobile WalletConnect | Typed data for mainnet (or no chain) could be signed | **Fixed**, verified by test |
 | P7-01 | MEDIUM | Confirmed | API auth | Password checks other than sign-in bypassed the lockout | **Fixed**, verified by test |
-| P7-05 | MEDIUM | Control gap | API swaps | Swap router and approval spender are not allow-listed | Open (mainnet blocker) |
-| P7-06 | MEDIUM | Control gap | API admin | Admin actions need no second factor or recent sign-in | Open |
+| P7-05 | MEDIUM | Control gap | API swaps | Swap router and approval spender are not allow-listed | **Fixed**, verified by test |
+| P7-06 | MEDIUM | Control gap | API admin | Admin actions need no second factor or recent sign-in | **Fixed**, verified by test |
 | P7-07 | MEDIUM | Confirmed | GitHub | `main` is unprotected; production approval can't be configured on the current plan | Open, blocked by plan |
 | P7-02 | LOW | Confirmed | API sessions | Two concurrent refreshes forked one session into two | **Fixed**, verified by test |
-| P7-03 | LOW | Confirmed (register) / Theoretical (reset) | API auth | Response time could reveal registered emails | Partly fixed |
+| P7-03 | LOW | Confirmed (register) / Theoretical (reset) | API auth | Response time could reveal registered emails | **Fixed**, verified by test |
 | P7-08 | LOW | Control gap | Release | Deploys reference images by tag, not digest | Fix proposed on `phase-7/release-governance` |
 | P7-09 | LOW | Control gap | Containers | Base images pinned by tag, not digest | Open |
-| P7-10 | LOW | Confirmed | API auth | Anyone who knows an email can pause its sign-in for 15 minutes | Open (accepted-risk candidate) |
+| P7-10 | LOW | Confirmed | API auth | Anyone who knows an email can pause its sign-in for 15 minutes | **Fixed** for trusted devices, verified by test |
 | P7-11 | INFO | Confirmed | Operations | Alerts reach nobody; backups and staging are off while workflows show green | Open, see infrastructure report |
 | P7-12 | INFO | — | Whole system | Areas reviewed with no new issue | — |
 
@@ -118,7 +118,15 @@ No CRITICAL finding. Carried-forward Phase 5 items that remain open are listed a
 - **Remediation:** before enabling swaps on mainnet, pin per-chain allow-lists of router and
   approval addresses (published by the provider) in **both** clients and the API, refuse anything
   else, and prefer exact-amount approvals.
-- **Verification status:** open; mainnet blocker.
+- **Fix (branch `phase-7/security-remediation`):** the API refuses a quote, and the execution of a
+  stored quote, whose router or approval spender is not the LI.FI Diamond pinned for the chain
+  (`swap-allowlist.ts`, `fe1eb49`; error `SWAP_ROUTE_REFUSED`). The mobile and web signers pin the
+  same list and refuse a swap whose `to` is not both the quoted router and on the list (`331c4d0`,
+  `6a2f77e`). The list covers chains 1, 10, 56, 137, 8453, 42161 and 43114, from LI.FI's published
+  deployments; testnets have no entry, so swaps there are refused. A unit test checks that the
+  three lists match. The app still offers no swap approvals.
+- **Verification status:** fixed; API tests (`53ef346`) and client tests pass. Calldata is still not
+  decoded on the device; the router pin limits what a bad quote can reach.
 
 ### P7-06 · MEDIUM · Admin actions need no second factor or recent sign-in
 
@@ -130,7 +138,11 @@ No CRITICAL finding. Carried-forward Phase 5 items that remain open are listed a
 - **Type:** control gap. No route moves funds (non-custodial) and none changes roles.
 - **Remediation:** require enabled TOTP for any non-`USER` role at sign-in, add `RecentAuthGuard` to
   admin writes, and alert on every admin action (the audit event already exists).
-- **Verification status:** open.
+- **Fix (branch `phase-7/security-remediation`, `e6936f5`):** every `@Roles` route answers 403
+  `ADMIN_MFA_REQUIRED` unless the account has two-step verification on; since sign-in then always
+  asks for the authenticator code, a password and mailbox are no longer enough. `PATCH
+  /admin/users/:id/status` also needs a recent sign-in (`RecentAuthGuard`).
+- **Verification status:** fixed; tests `ebfa9fb`. An alert on admin actions is not added yet.
 
 ### P7-07 · MEDIUM · `main` is unprotected and the production gate can't be configured on the plan
 
@@ -171,8 +183,14 @@ No CRITICAL finding. Carried-forward Phase 5 items that remain open are listed a
   Reset/resend: **not measured** (no email provider is configured), so that part is theoretical.
 - **Remediation:** registration fixed (`ba25dc6`, same hash on both paths). For reset and resend,
   send the email after responding (queue or background task) so both paths return in constant
-  time; open.
-- **Verification status:** partly fixed.
+  time.
+- **Fix (branch `phase-7/security-remediation`, `a4d3fae`):** reset and resend now look up the account
+  and answer; issuing the code, sending the email and recording events run afterwards in a tracked
+  background task (`BackgroundTasks`, `d977f31`), serialised per account so the per-account email
+  cap still holds. Shutdown waits up to 10 seconds for pending tasks.
+- **Verification status:** fixed; a test with a mail provider that hangs shows both endpoints answer
+  before the send finishes (`86f07a4`). The remaining difference is one indexed user lookup on both
+  paths.
 
 ### P7-08 · LOW · Deploys reference images by tag, not digest
 
@@ -200,6 +218,12 @@ No CRITICAL finding. Carried-forward Phase 5 items that remain open are listed a
   that keeps a known user out of password sign-in (existing sessions keep working).
 - **Remediation options (owner decision):** keep it (the Phase 5 runbook says not to relax the
   lockout), or lock per (account, network prefix) and add a CAPTCHA step instead of a hard lock.
+- **Fix (branch `phase-7/security-remediation`, `69a83a4`):** the lockout is kept for everyone else,
+  but a device the owner has already trusted can still sign in while the account is paused. That
+  device has its own limit: after five wrong passwords from it within 15 minutes it is paused too.
+  Signing in that way leaves the account pause in place.
+- **Verification status:** fixed for trusted devices; tests `86f07a4`. A new device can still be kept
+  out; a CAPTCHA step remains an owner decision.
 
 ### P7-11 · INFORMATIONAL · Operations not connected
 

@@ -11,13 +11,13 @@ Update the row in the same pull request that changes the status.
 | P7-04 | HIGH | Fixed, verified (unit test) | `fb75b0a`, test `a7f1d82`; failed before, passes after ([test-evidence.md](test-evidence.md)) | Engineering |
 | P7-01 | MEDIUM | Fixed, verified (integration test) | `878167e`, test `fd4761c` | Engineering |
 | P7-02 | LOW | Fixed, verified (integration test) | `9f3e0de`, test `fd4761c` | Engineering |
-| P7-03 | LOW | Partly fixed | Registration `ba25dc6` (test `fd4761c`); reset/resend open: send email after responding | Engineering |
-| P7-05 | MEDIUM | Open, mainnet blocker | Router/spender allow-lists in both clients and the API | Engineering |
-| P7-06 | MEDIUM | Open | Require TOTP for staff roles; `RecentAuthGuard` on admin writes | Engineering |
+| P7-03 | LOW | Fixed, verified (integration test) | Registration `ba25dc6` (test `fd4761c`); reset/resend send after responding `a4d3fae`, `d977f31` (test `86f07a4`), branch `phase-7/security-remediation` | Engineering |
+| P7-05 | MEDIUM | Fixed, verified (unit + integration tests) | Pinned LI.FI Diamond per chain: API `fe1eb49` (tests `53ef346`), mobile `331c4d0`, web `6a2f77e`, branch `phase-7/security-remediation` | Engineering |
+| P7-06 | MEDIUM | Fixed, verified (integration test) | TOTP required on staff routes, `RecentAuthGuard` on status changes `e6936f5` (test `ebfa9fb`), branch `phase-7/security-remediation`. Alert on admin actions still to add | Engineering |
 | P7-07 | MEDIUM | Open, blocked by plan | Owner decision on GitHub plan or platform-side approval | Project owner |
 | P7-08 | LOW | Fix proposed | Branch `phase-7/release-governance` (digest pinned at verification, re-checked before deploy) | Engineering |
 | P7-09 | LOW | Open | Pin `FROM` lines by digest; automated update PRs | Engineering |
-| P7-10 | LOW | Owner decision | Keep, or per-network lock + challenge | Project owner |
+| P7-10 | LOW | Fixed for trusted devices, verified (integration test) | Trusted device signs in past the pause, with its own limit `69a83a4` (test `86f07a4`), branch `phase-7/security-remediation`. CAPTCHA for new devices: owner decision | Engineering / Project owner |
 | P7-11 | INFO | Open | Connect alert receivers; enable backups; configure staging | Project owner |
 
 ## Phase 5 (status re-checked in Phase 7)
@@ -25,9 +25,9 @@ Update the row in the same pull request that changes the status.
 | ID | Severity | Phase 5 status | Phase 7 check |
 | --- | --- | --- | --- |
 | F-01 Web signer intent check | HIGH | Fixed | Code re-read: `checkEvmTransaction` runs before `withPhrase` decrypts (`vault-store.ts`). Holds |
-| F-02 Email-only second factor | MEDIUM | Fixed (optional TOTP) | Holds; MFA suite passes. Optional for users, not enforced for staff (P7-06) |
+| F-02 Email-only second factor | MEDIUM | Fixed (optional TOTP) | Holds; MFA suite passes. Optional for users; required for staff routes since P7-06 |
 | F-03 Refresh-token reuse | MEDIUM | Fixed | Holds; race found and fixed (P7-02) |
-| F-04 Recent auth for sensitive actions | MEDIUM | Fixed | Holds for MFA, device trust, sign-out-others; not on admin writes (P7-06) |
+| F-04 Recent auth for sensitive actions | MEDIUM | Fixed | Holds for MFA, device trust, sign-out-others; admin status changes added (P7-06) |
 | F-05 NFT / Permit2 approvals | MEDIUM | Fixed | Holds; Permit2 address pinned in API and app |
 | F-06 Security events not alerted | MEDIUM | Fixed in code, not connected | Still not connected (P7-11) |
 | F-07 Web vault password-based | MEDIUM | Accepted | Unchanged |

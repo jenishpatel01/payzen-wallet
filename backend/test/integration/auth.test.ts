@@ -1,5 +1,7 @@
+import { ThrottlerStorage } from "@nestjs/throttler";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SharedThrottlerStorage } from "../../src/infra/rate-limit.storage.js";
 import { api, createTestApp, PASSWORD, resetDb, signUp, type TestContext } from "../helpers/app.js";
 
 let ctx: TestContext;
@@ -13,6 +15,8 @@ beforeEach(async () => {
   await resetDb(ctx.prisma, ctx.app);
   ctx.mail.outbox.length = 0;
 });
+
+const resetThrottles = () => (ctx.app.get(ThrottlerStorage) as SharedThrottlerStorage).resetLocal();
 
 const post = (agent: ReturnType<typeof request.agent>, url: string, body: object) => agent.post(`/api/v1${url}`).send(body);
 
@@ -130,6 +134,32 @@ describe("login", () => {
     expect(await ctx.prisma.securityEvent.count({ where: { userId: user.id, type: "ACCOUNT_LOCKED" } })).toBe(1);
   });
 
+  it("still lets the owner in from a trusted device while someone else has the account paused (P7-10)", async () => {
+    const owner = await signUp(ctx, "owner@example.com"); // this browser is trusted at sign-up
+    const attacker = request.agent(ctx.app.getHttpServer());
+    for (let i = 0; i < 5; i++) await post(attacker, "/auth/login", { email: "owner@example.com", password: "Wrong-password-1" });
+    resetThrottles();
+    const user = await ctx.prisma.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+    expect(user.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+
+    const ownerLogin = await post(owner.agent, "/auth/login", { email: "owner@example.com", password: PASSWORD });
+    expect(ownerLogin.status).toBe(200);
+    expect(ownerLogin.body.data.status).toBe("AUTHENTICATED");
+    // The pause stays for everyone else, even with the right password.
+    expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    expect((await post(request.agent(ctx.app.getHttpServer()), "/auth/login", { email: "owner@example.com", password: PASSWORD })).status).toBe(401);
+  });
+
+  it("gives a trusted device its own limit on wrong passwords while the account is paused", async () => {
+    const owner = await signUp(ctx, "owner2@example.com");
+    const attacker = request.agent(ctx.app.getHttpServer());
+    for (let i = 0; i < 5; i++) await post(attacker, "/auth/login", { email: "owner2@example.com", password: "Wrong-password-1" });
+    resetThrottles();
+    for (let i = 0; i < 5; i++) expect((await post(owner.agent, "/auth/login", { email: "owner2@example.com", password: "Wrong-password-2" })).status).toBe(401);
+    resetThrottles();
+    expect((await post(owner.agent, "/auth/login", { email: "owner2@example.com", password: PASSWORD })).status).toBe(401);
+  });
+
   it("rate-limits the login endpoint per client", async () => {
     const agent = request.agent(ctx.app.getHttpServer());
     const statuses: number[] = [];
@@ -199,9 +229,11 @@ describe("passwords", () => {
     const s = await signUp(ctx, "reset@example.com");
     const anon = request.agent(ctx.app.getHttpServer());
     expect((await post(anon, "/auth/forgot-password", { email: "ghost@example.com" })).body).toEqual({ data: { accepted: true } });
+    await ctx.settle();
     expect(ctx.mail.latest("ghost@example.com")).toBeUndefined();
 
     await post(anon, "/auth/forgot-password", { email: "reset@example.com" });
+    await ctx.settle(); // the email is sent after the response (P7-03)
     const token = ctx.mail.latest("reset@example.com", "password-reset")!.vars!.token!;
     const res = await post(anon, "/auth/reset-password", { token, password: "Brand-New-Pass-42" });
     expect(res.status).toBe(200);
@@ -210,6 +242,40 @@ describe("passwords", () => {
     expect((await post(anon, "/auth/reset-password", { token, password: "Another-Pass-42!" })).status).toBe(422);
     const login = await post(request.agent(ctx.app.getHttpServer()), "/auth/login", { email: "reset@example.com", password: "Brand-New-Pass-42" });
     expect(login.status).toBe(200);
+  });
+
+  it("answers forgot-password and resend before any email work, so timing can't reveal an account (P7-03)", async () => {
+    await signUp(ctx, "known@example.com");
+    await ctx.http.post("/api/v1/auth/register").send({ email: "unverified@example.com", password: PASSWORD, displayName: "U" });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const send = vi.spyOn(ctx.mail, "send").mockImplementation(() => gate); // a mail provider that hangs
+    try {
+      const anon = request.agent(ctx.app.getHttpServer());
+      const forgot = await post(anon, "/auth/forgot-password", { email: "known@example.com" });
+      expect(forgot.status).toBe(202);
+      expect(forgot.body).toEqual({ data: { accepted: true } });
+      const resend = await post(anon, "/auth/verify-email/resend", { email: "unverified@example.com" });
+      expect(resend.body).toEqual({ data: { accepted: true } });
+      // Both answered while the sends were still pending.
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    } finally {
+      release();
+      send.mockRestore();
+    }
+    await ctx.settle();
+  });
+
+  it("keeps working after a failed reset email", async () => {
+    await signUp(ctx, "flaky@example.com");
+    const send = vi.spyOn(ctx.mail, "send").mockRejectedValueOnce(new Error("provider down"));
+    const anon = request.agent(ctx.app.getHttpServer());
+    expect((await post(anon, "/auth/forgot-password", { email: "flaky@example.com" })).status).toBe(202);
+    await ctx.settle();
+    send.mockRestore();
+    await post(anon, "/auth/forgot-password", { email: "flaky@example.com" });
+    await ctx.settle();
+    expect(ctx.mail.latest("flaky@example.com", "password-reset")?.vars?.token).toBeTruthy();
   });
 
   it("change-password needs the current password and signs out other sessions", async () => {

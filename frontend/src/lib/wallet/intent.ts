@@ -84,7 +84,25 @@ export const setApprovalForAllData = (operator: string, approved: boolean) => `0
  * Throws IntentMismatchError unless the prepared transaction says exactly what the user asked for.
  * Pure: no key material is involved, so this runs before the vault is unlocked.
  */
-export function checkEvmTransaction(u: Record<string, unknown>, intent: SigningIntent): void {
+/**
+ * Contracts a swap may call, per chain id (P7-05): pinned here, never taken from the API. Same list
+ * as the backend (backend/src/modules/swaps/swap-allowlist.ts) and the mobile app. LI.FI's Diamond
+ * on the chains it shares with PAYZEN (docs.li.fi/smart-contracts/deployments, checked 2026-12-09).
+ * Testnets have no entry: LI.FI doesn't route there, so the web wallet refuses every swap until
+ * mainnet is enabled.
+ */
+const LIFI_DIAMOND = "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae";
+export const SWAP_CONTRACTS: Readonly<Record<number, readonly string[]>> = Object.freeze({
+  1: [LIFI_DIAMOND],
+  10: [LIFI_DIAMOND],
+  56: [LIFI_DIAMOND],
+  137: [LIFI_DIAMOND],
+  8453: [LIFI_DIAMOND],
+  42161: [LIFI_DIAMOND],
+  43114: [LIFI_DIAMOND],
+});
+
+export function checkEvmTransaction(u: Record<string, unknown>, intent: SigningIntent, swapContracts: Readonly<Record<number, readonly string[]>> = SWAP_CONTRACTS): void {
   // ── Envelope: account, chain, transaction shape ──
   must(u.family === undefined || u.family === "evm", "it isn't an EVM transaction");
   must(isAddress(intent.from, { strict: false }) && lower(u.from) === lower(intent.from), "it's from a different account");
@@ -136,7 +154,9 @@ export function checkEvmTransaction(u: Record<string, unknown>, intent: SigningI
       must(value === intent.value, "the amount differs");
       return;
     case "swap":
-      if (intent.router) must(to === lower(intent.router), "it calls a different contract than the quoted one");
+      must(!!intent.router, "the quote doesn't name the swap contract");
+      must(to === lower(intent.router), "it calls a different contract than the quoted one");
+      must((swapContracts[chainId] ?? []).includes(to), "it calls a swap contract PAYZEN doesn't recognise");
       must(value === intent.value, "it sends a different amount than quoted");
       must(calldata.length > 10, "it isn't a swap call");
       return;
@@ -194,8 +214,8 @@ export function transferIntent(input: {
 
 /**
  * The intent for a provider-built swap. The calldata comes from the swap provider and can't be
- * rebuilt here, so the account, chain, contract (the quoted router, when the quote names one), the
- * native amount and the fee are pinned instead.
+ * rebuilt here, so the account, chain, contract (the quoted router, which must also be on the pinned
+ * list), the native amount and the fee are pinned instead.
  */
 export function swapIntent(input: { from: string; networkId: string; router: string | null; fromAsset: { kind: string; decimals: number }; amount: string }): SigningIntent {
   const value = input.fromAsset.kind === "native" ? typedAmountBase(input.amount, input.fromAsset.decimals) : ZERO;
