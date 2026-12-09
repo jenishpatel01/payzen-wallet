@@ -60,6 +60,9 @@ export class AuthService {
     const existing = await this.prisma.user.findUnique({ where: { email } });
 
     if (existing) {
+      // Spend the same Argon2id hash as a new registration, so response time doesn't reveal that
+      // the email is registered (P7-03). The result is discarded.
+      await this.passwords.hash(input.password);
       await this.mail.send({
         to: email,
         template: "signup-existing",
