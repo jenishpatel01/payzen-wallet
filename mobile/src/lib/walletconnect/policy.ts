@@ -7,8 +7,13 @@
  *   anything else (mainnet, another chain family) is refused.
  * - Only three methods: personal_sign, eth_signTypedData_v4 and
  *   eth_sendTransaction. Everything else is answered "unsupported".
+ * - Typed data (EIP-712) must name, in its domain, a chain this session approved and this build
+ *   signs for. A permit is valid off-chain, so a mainnet-domain permit signed here could move real
+ *   funds held by the same recovery phrase elsewhere; it is refused, not just warned about.
  * - Each request is reviewed in the app and needs Face ID / fingerprint.
  */
+import { SIGNABLE_EVM_CHAIN_IDS } from "@/lib/wallet/chains/evm";
+
 export const WC_METHODS = ["personal_sign", "eth_signTypedData_v4", "eth_sendTransaction"] as const;
 export const WC_EVENTS = ["accountsChanged", "chainChanged"] as const;
 export type WcMethod = (typeof WC_METHODS)[number];
@@ -89,7 +94,8 @@ export function readPersonalSign(params: unknown): { address: string; text: stri
 export interface TypedDataReview {
   address: string;
   data: { domain: Record<string, unknown>; types: Record<string, unknown>; primaryType: string; message: Record<string, unknown> };
-  chainId: number | null;
+  /** Always one of the session's chains that this build signs for (anything else is refused). */
+  chainId: number;
   verifyingContract: string | null;
   /** Signatures that can move funds without a transaction (permits, orders, delegations). */
   dangerous: boolean;
@@ -106,13 +112,17 @@ export function readTypedData(params: unknown, sessionChainIds: number[]): Typed
   const data = (typeof raw === "string" ? JSON.parse(raw) : raw) as TypedDataReview["data"];
   if (!data || typeof data !== "object" || typeof data.primaryType !== "string" || !data.types || !data.message) throw new Error("Malformed typed data");
   const chainId = data.domain?.chainId != null ? Number(data.domain.chainId) : null;
+  // Testnet-only applies to signatures too (Phase 7 finding P7-04): no chain, or a chain outside
+  // the session or this build's signable testnets, is refused before anything is shown as signable.
+  if (chainId === null || !Number.isSafeInteger(chainId)) throw new Error("This signature request doesn't say which network it's for, so PAYZEN won't sign it.");
+  if (!sessionChainIds.includes(chainId) || !SIGNABLE_EVM_CHAIN_IDS.has(chainId))
+    throw new Error(`This signature is for ${chainLabel(`eip155:${chainId}`)}, which this session wasn't approved for. PAYZEN signs for its test networks only.`);
   const verifyingContract = typeof data.domain?.verifyingContract === "string" ? data.domain.verifyingContract : null;
   const warnings: string[] = [];
   const msgKeys = Object.keys(data.message).map((k) => k.toLowerCase());
   const dangerous = DANGEROUS_TYPES.test(data.primaryType) || SPENDER_FIELDS.some((f) => msgKeys.includes(f) && f !== "to");
   if (dangerous) warnings.push(`"${data.primaryType}" signatures can let someone move your tokens without another confirmation. Only sign if you started this yourself and trust the app.`);
-  if (chainId === null) warnings.push("The request doesn't say which network it's for.");
-  return { address, data, chainId, verifyingContract, dangerous, warnings: chainId !== null && !sessionChainIds.includes(chainId) ? [...warnings, "It's for a network this session wasn't approved for."] : warnings };
+  return { address, data, chainId, verifyingContract, dangerous, warnings };
 }
 
 export interface SendTxRequest {
