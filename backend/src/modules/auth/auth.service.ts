@@ -151,7 +151,13 @@ export class AuthService {
       await this.passwords.verify(null, input.password);
       throw invalidCredentials();
     }
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
+    // The pause after repeated wrong passwords is per account, so anyone who knows the email could
+    // keep the owner out. A device the owner has already trusted still gets in (P7-10), with its
+    // own limit on wrong passwords so it can't be used to keep guessing either.
+    const trustedDeviceId = await this.sessions.trustedDeviceId(req, user.id);
+    const locked = !!user.lockedUntil && user.lockedUntil > new Date();
+    const bypassLock = locked && !!trustedDeviceId && !(await this.deviceLocked(user.id, trustedDeviceId));
+    if (locked && !bypassLock) {
       await this.passwords.verify(null, input.password);
       await this.securityEvents.record(user.id, "LOGIN_FAILED", { severity: "MEDIUM", client, metadata: { reason: "locked" } });
       throw invalidCredentials();
@@ -159,7 +165,7 @@ export class AuthService {
 
     const ok = await this.passwords.verify(user.passwordHash, input.password);
     if (!ok) {
-      await this.recordFailedLogin(user.id, user.email, user.failedLoginCount + 1, client);
+      await this.recordFailedLogin(user.id, user.email, user.failedLoginCount + 1, client, trustedDeviceId);
       throw invalidCredentials();
     }
 
@@ -174,8 +180,8 @@ export class AuthService {
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        failedLoginCount: 0,
-        lockedUntil: null,
+        // Signing in past the lock leaves it in place for everyone else.
+        ...(bypassLock ? {} : { failedLoginCount: 0, lockedUntil: null }),
         ...(this.passwords.needsRehash(user.passwordHash) ? { passwordHash: await this.passwords.hash(input.password) } : {}),
       },
     });
@@ -311,13 +317,26 @@ export class AuthService {
     return row;
   }
 
-  private async recordFailedLogin(userId: string, email: string, count: number, client: ClientInfo) {
+  /** A trusted device that has itself given MAX_FAILED_LOGINS wrong passwords within LOCK_MINUTES. */
+  private async deviceLocked(userId: string, deviceId: string) {
+    const failures = await this.prisma.securityEvent.count({
+      where: {
+        userId,
+        type: { in: ["LOGIN_FAILED", "ACCOUNT_LOCKED"] },
+        createdAt: { gt: new Date(Date.now() - LOCK_MINUTES * 60_000) },
+        metadata: { path: ["deviceId"], equals: deviceId },
+      },
+    });
+    return failures >= MAX_FAILED_LOGINS;
+  }
+
+  private async recordFailedLogin(userId: string, email: string, count: number, client: ClientInfo, deviceId?: string | null) {
     const lock = count >= MAX_FAILED_LOGINS;
     await this.prisma.user.update({
       where: { id: userId },
       data: lock ? { failedLoginCount: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } : { failedLoginCount: count },
     });
-    await this.securityEvents.record(userId, lock ? "ACCOUNT_LOCKED" : "LOGIN_FAILED", { severity: lock ? "HIGH" : "LOW", client });
+    await this.securityEvents.record(userId, lock ? "ACCOUNT_LOCKED" : "LOGIN_FAILED", { severity: lock ? "HIGH" : "LOW", client, ...(deviceId ? { metadata: { deviceId } } : {}) });
     if (lock) {
       await this.notifications.notify(userId, {
         kind: "SECURITY",

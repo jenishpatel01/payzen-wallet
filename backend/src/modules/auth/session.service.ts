@@ -248,6 +248,17 @@ export class SessionService {
     return key;
   }
 
+  /**
+   * The id of this user's trusted device that made the request, if any. Reads the device key
+   * without minting one, so it never sets a cookie or fails on a missing header.
+   */
+  async trustedDeviceId(req: Request, userId: string): Promise<string | null> {
+    const key = isNativeClient(req) ? req.headers["x-device-key"] : (req.cookies as Record<string, string> | undefined)?.[this.cookies.device];
+    if (typeof key !== "string" || !DEVICE_KEY_RE.test(key)) return null;
+    const device = await this.prisma.device.findUnique({ where: { userId_deviceKeyHash: { userId, deviceKeyHash: sha256(key) } }, select: { id: true, trustedAt: true, removedAt: true } });
+    return device?.trustedAt && !device.removedAt ? device.id : null;
+  }
+
   async resolveDevice(userId: string, deviceKey: string, client: ClientInfo) {
     const deviceKeyHash = sha256(deviceKey);
     const existing = await this.prisma.device.findUnique({ where: { userId_deviceKeyHash: { userId, deviceKeyHash } } });
