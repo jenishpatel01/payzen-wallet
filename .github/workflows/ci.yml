@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:18-bookworm
+        image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35 # same digest as docker-compose.yml
         env:
           POSTGRES_USER: payzen
           POSTGRES_PASSWORD: ci-only-password
@@ -36,7 +36,7 @@ jobs:
           --health-cmd "pg_isready -U payzen -d payzen_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
       redis:
-        image: redis:8-alpine
+        image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177 # same digest as docker-compose.yml
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
@@ -133,7 +133,7 @@ jobs:
     needs: [backend, web]
     services:
       postgres:
-        image: postgres:18-bookworm
+        image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35 # same digest as docker-compose.yml
         env:
           POSTGRES_USER: payzen
           POSTGRES_PASSWORD: ci-only-password

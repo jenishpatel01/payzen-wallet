@@ -24,7 +24,7 @@ x-hardening: &hardening
 
 services:
   postgres:
-    image: postgres:18-bookworm
+    image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35 # pinned by digest (P7-09)
     environment:
       POSTGRES_USER: payzen
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
@@ -123,7 +123,7 @@ services:
 
   redis:
     <<: *hardening
-    image: redis:8-alpine
+    image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177 # pinned by digest (P7-09)
     profiles: [redis]
     # Rate-limit counters only: nothing to persist.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
