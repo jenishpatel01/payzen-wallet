@@ -14,9 +14,10 @@
 #   so the API origin is fixed per image. Server-only secrets such as COINGECKO_API_KEY
 #   are read at run time: pass them to `docker run`, not to the build.
 
-ARG NODE_VERSION=24
+# Base image pinned by digest, so a rebuild uses the image that was scanned (P7-09).
+# Dependabot proposes updates (.github/dependabot.yml).
 
-FROM node:${NODE_VERSION}-bookworm-slim AS deps
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS deps
 WORKDIR /app
 ENV npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
 COPY package.json package-lock.json ./
@@ -34,7 +35,7 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
 COPY . .
 RUN npm run build
 
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin payzen \
