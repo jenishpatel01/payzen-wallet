@@ -1,14 +1,16 @@
+import { randomBytes } from "node:crypto";
 import request from "supertest";
 import { decodeFunctionData, erc20Abi, RpcRequestError } from "viem";
 import { nftOperatorAbi, permit2Abi, PERMIT2_ADDRESS } from "../../src/modules/chains/approvals-abi.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { TxMonitorService } from "../../src/modules/transactions/tx-monitor.service.js";
 import { api, createTestApp, PASSWORD, resetDb, signUp, type Session, type TestContext } from "../helpers/app.js";
+import { enableMfa } from "../helpers/mfa.js";
 import { addEvmWallet, ETH, newSigner, signUnsigned } from "../helpers/wallet.js";
 
 let ctx: TestContext;
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestApp({ envOverrides: { MFA_ENCRYPTION_KEY: randomBytes(32).toString("base64url") } }); // admin routes need MFA
 });
 afterAll(async () => {
   await ctx.app.close();
@@ -326,6 +328,11 @@ describe("authorization and admin", () => {
     const bob = await signUp(ctx, "bob@example.com");
     expect((await api(alice).get("/admin/users")).status).toBe(403);
     await ctx.prisma.user.update({ where: { id: alice.userId }, data: { role: "ADMIN" } });
+    // A staff role alone isn't enough: the account needs two-step verification (P7-06).
+    const noMfa = await api(alice).get("/admin/users");
+    expect(noMfa.status).toBe(403);
+    expect(noMfa.body.error.code).toBe("ADMIN_MFA_REQUIRED");
+    await enableMfa(alice);
     const list = await api(alice).get("/admin/users");
     expect(list.status).toBe(200);
     expect(list.body.data.map((u: { email: string }) => u.email)).toEqual(expect.arrayContaining(["alice@example.com", "bob@example.com"]));
@@ -339,6 +346,18 @@ describe("authorization and admin", () => {
     const masked = await api(alice).get("/admin/users");
     expect(masked.body.data.find((u: { id: string }) => u.id === bob.userId).email).toBe("b***@example.com");
     expect((await api(alice).patch(`/admin/users/${bob.userId}/status`, { status: "ACTIVE", reason: "cleared" })).status).toBe(403);
+  });
+
+  it("asks an admin to confirm their password before changing an account's status (P7-06)", async () => {
+    const bob = await signUp(ctx, "bob@example.com");
+    await ctx.prisma.user.update({ where: { id: alice.userId }, data: { role: "ADMIN" } });
+    await enableMfa(alice);
+    await ctx.prisma.userSession.updateMany({ where: { userId: alice.userId }, data: { authenticatedAt: new Date(Date.now() - 3_600_000) } });
+    expect((await api(alice).get("/admin/users")).status).toBe(200); // reading still works
+    const stale = await api(alice).patch(`/admin/users/${bob.userId}/status`, { status: "SUSPENDED", reason: "fraud review" });
+    expect(stale.status).toBe(403);
+    expect(stale.body.error.code).toBe("REAUTHENTICATION_REQUIRED");
+    expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: bob.userId } })).status).toBe("ACTIVE");
   });
 
   it("never writes credentials or codes to the audit log", async () => {

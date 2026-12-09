@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:18-bookworm
+        image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35 # same digest as docker-compose.yml
         env:
           POSTGRES_USER: payzen
           POSTGRES_PASSWORD: ci-only-password
@@ -36,7 +36,7 @@ jobs:
           --health-cmd "pg_isready -U payzen -d payzen_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
       redis:
-        image: redis:8-alpine
+        image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177 # same digest as docker-compose.yml
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
@@ -88,11 +88,11 @@ jobs:
       - run: npm run build
 
       - name: Production dependency audit
-        # Gate on critical; the accepted high advisory (effect via the Prisma CLI) is
-        # documented in docs/security.md. New highs are caught by dependency-review on PRs.
+        # Gate on high (raised from critical in Phase 7: the one accepted high, effect via the
+        # Prisma CLI, is fixed by an override; docs/security.md). The full report prints first.
         run: |
           npm audit --omit=dev || true
-          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high
 
   web:
     name: Web (typecheck, lint, tests, build)
@@ -120,7 +120,7 @@ jobs:
       - name: Production dependency audit
         run: |
           npm audit --omit=dev || true
-          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high
 
   e2e:
     name: Browser E2E (production web build → API → Postgres)
@@ -133,7 +133,7 @@ jobs:
     needs: [backend, web]
     services:
       postgres:
-        image: postgres:18-bookworm
+        image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35 # same digest as docker-compose.yml
         env:
           POSTGRES_USER: payzen
           POSTGRES_PASSWORD: ci-only-password
@@ -224,6 +224,11 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --ci
+      - name: Production dependency audit
+        # The app bundle ships these packages to phones; same gate as the API and web.
+        run: |
+          npm audit --omit=dev || true
+          npm audit --omit=dev --audit-level=high
       - name: Expo config resolves
         run: npx expo config --type public > /dev/null
       - name: No secrets in public build config
@@ -334,6 +339,14 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: payzen-web:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan migrate image (fail on fixable critical)
+        # Runs with the production database URL during a release, so it gets the same gate.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: payzen-migrate:ci
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"

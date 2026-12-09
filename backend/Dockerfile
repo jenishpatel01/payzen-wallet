@@ -9,10 +9,11 @@
 #
 # No secrets are baked in: DATABASE_URL, SESSION_SECRET and provider keys are injected at run time.
 
-ARG NODE_VERSION=24
+# Base image pinned by digest, so a rebuild uses the image that was scanned (P7-09).
+# Dependabot proposes updates (.github/dependabot.yml).
 
 # ── deps: full dependency tree (dev deps are needed to compile and to run migrations) ──
-FROM node:${NODE_VERSION}-bookworm-slim AS deps
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS deps
 WORKDIR /app
 ENV npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
 COPY package.json package-lock.json prisma.config.ts ./
@@ -49,7 +50,7 @@ FROM build AS prune
 RUN npm pkg delete devDependencies.prisma && npm prune --omit=dev --ignore-scripts
 
 # ── runtime ──
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
 # Release id (git SHA) baked in by CI: reported in logs and payzen_build_info, so a deploy
 # can be verified as "this exact build is serving". Not a secret.
 ARG RELEASE=""

@@ -365,6 +365,8 @@ export interface SwapQuoteDto {
   approvalRequired: boolean;
   /** Contract the provider routes through (and that token allowances go to); null if none was given. */
   approvalAddress: string | null;
+  /** Contract the swap transaction calls (pinned list on the server and in this browser). */
+  router?: string | null;
   expiresAt: string;
   disclaimer: string;
 }

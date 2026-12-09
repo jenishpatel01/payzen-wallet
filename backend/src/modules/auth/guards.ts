@@ -4,6 +4,7 @@ import { ENV, type Env } from "../../config/env.js";
 import { safeEqual } from "../../common/crypto.js";
 import { AppError, ErrorCode, forbidden, unauthenticated } from "../../common/errors.js";
 import { IS_PUBLIC, ROLES, type AppRequest } from "../../common/http.js";
+import { PrismaService } from "../../infra/prisma.service.js";
 import type { UserRole } from "../../generated/prisma/enums.js";
 import { SessionService } from "./session.service.js";
 
@@ -71,15 +72,24 @@ export class CsrfGuard implements CanActivate {
   }
 }
 
-/** Global guard 3: role-based authorization via @Roles(...). */
+/**
+ * Global guard 3: role-based authorization via @Roles(...). Staff routes also need two-step
+ * verification on the account, so a stolen password alone can't reach admin tools (P7-06).
+ */
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
-  canActivate(ctx: ExecutionContext) {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly prisma: PrismaService,
+  ) {}
+  async canActivate(ctx: ExecutionContext) {
     const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES, [ctx.getHandler(), ctx.getClass()]);
     if (!roles?.length) return true;
     const user = ctx.switchToHttp().getRequest<AppRequest>().user;
     if (!user || !roles.includes(user.role)) throw forbidden();
+    const mfa = await this.prisma.userMfa.findUnique({ where: { userId: user.id }, select: { enabledAt: true } });
+    if (!mfa?.enabledAt)
+      throw new AppError(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_MFA_REQUIRED, "Admin tools need two-step verification. Turn it on in Security settings, then try again.");
     return true;
   }
 }

@@ -127,7 +127,7 @@ export default function Swap() {
       const asset = assets.find((a) => a.id === from.assetId);
       if (!net || !asset) throw new IntentMismatchError("the network or asset details couldn't be loaded");
       const value = asset.kind === "native" ? toBaseUnits(amount, asset.decimals) : 0n;
-      const signed = await signEvmSwap(from.walletId, exec.unsignedTransaction, { from: String(exec.unsignedTransaction.from), chainId: net.chainId, value, router: quote.approvalAddress ?? null });
+      const signed = await signEvmSwap(from.walletId, exec.unsignedTransaction, { from: String(exec.unsignedTransaction.from), chainId: net.chainId, value, router: quote.router ?? null });
       const tx = await txs.submit({ intentId: exec.intentId, signedTransaction: signed }, idempotencyKey());
       haptic.success();
       patchSend({ submitted: mapTx(tx) });

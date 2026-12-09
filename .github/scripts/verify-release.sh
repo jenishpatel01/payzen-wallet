@@ -9,7 +9,10 @@
 #
 # Inputs: RELEASE, GH_TOKEN (actions: read), GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER;
 # docker must be logged in to ghcr.io; the checkout needs full history (fetch-depth: 0).
-# Outputs (GITHUB_OUTPUT): api, migrate (image references pinned to the SHA).
+# Outputs (GITHUB_OUTPUT): api, migrate (image references tagged with the SHA) and
+# api_digest, migrate_digest (what those tags resolve to now). Later steps deploy and migrate
+# only that exact content: migrate.sh runs the migration image by digest, deploy.sh refuses to
+# continue if the API tag has moved since this check.
 set -euo pipefail
 
 summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
@@ -35,8 +38,21 @@ migrate="ghcr.io/$owner/payzen-migrate:$release"
 docker manifest inspect "$api" > /dev/null 2>&1 || fail "image $api is not published (did Release succeed for this commit?)"
 docker manifest inspect "$migrate" > /dev/null 2>&1 || fail "image $migrate is not published"
 
+here="$(dirname "$0")"
+api_digest=$("$here/image-digest.sh" "$api") || fail "could not resolve the digest of $api"
+migrate_digest=$("$here/image-digest.sh" "$migrate") || fail "could not resolve the digest of $migrate"
+
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  echo "api=$api" >> "$GITHUB_OUTPUT"
-  echo "migrate=$migrate" >> "$GITHUB_OUTPUT"
+  {
+    echo "api=$api"
+    echo "migrate=$migrate"
+    echo "api_digest=$api_digest"
+    echo "migrate_digest=$migrate_digest"
+  } >> "$GITHUB_OUTPUT"
 fi
-echo "✓ $release: on main, CI green, images published"
+{
+  echo "Verified images for \`$release\`:"
+  echo "- API: \`$api\` = \`$api_digest\`"
+  echo "- Migrations: \`$migrate\` = \`$migrate_digest\`"
+} >> "$summary"
+echo "✓ $release: on main, CI green, images published ($api_digest, $migrate_digest)"

@@ -115,6 +115,7 @@ Every **Deploy production** run, before approval:
 | Commit exists and is on `origin/main` | `verify-release.sh` |
 | CI (`ci.yml`) succeeded on that SHA for a push to `main` | `verify-release.sh` |
 | Both images for that SHA exist in GHCR | `verify-release.sh` (`docker manifest inspect`) |
+| Each image's digest resolved and shown to the approver; later steps use only those digests | `verify-release.sh` (`image-digest.sh`) |
 | Bundled migrations pass the safety gate; list shown to the approver | `check-migrations.mjs` |
 
 After approval:
@@ -123,9 +124,10 @@ After approval:
 | --- | --- |
 | Required secrets/variables present, `API_BASE_URL` https, `METRICS_TOKEN` ≥ 32 chars | `check-deploy-config.sh` (names what's missing, never prints values) |
 | Records the currently serving release as the rollback target | workflow |
-| Forward-only migrations **before** the new API version (URL passed via env, not argv) | `migrate.sh` |
+| Forward-only migrations **before** the new API version, run **by the verified digest** (URL passed via env, not argv) | `migrate.sh` |
+| API tag re-resolved before the hook; a different digest stops the deploy (tag re-pushed after verification) | `deploy.sh` |
 | Deploy hook; new SHA serving + ready on 3 consecutive checks; liveness, readiness ×3, `/networks` | `deploy.sh` |
-| Failure summary names the stage (trigger, verify, smoke) and the rollback command | `deploy.sh` |
+| Failure summary names the stage (digest, trigger, verify, smoke) and the rollback command | `deploy.sh` |
 
 Scripts always come from the workflow's commit on `main`, never from the release being deployed,
 so a rollback to an old SHA still runs the current checks.

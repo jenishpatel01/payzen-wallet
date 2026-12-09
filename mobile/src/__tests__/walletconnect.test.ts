@@ -35,10 +35,20 @@ describe("WalletConnect requests", () => {
     const r = readTypedData([ADDR, JSON.stringify(permit)], [11155111]);
     expect(r.dangerous).toBe(true);
     expect(r.chainId).toBe(11155111);
-    const other = readTypedData([ADDR, { ...permit, domain: { ...permit.domain, chainId: 1 } }], [11155111]);
-    expect(other.warnings.join(" ")).toMatch(/wasn't approved/);
     const login = readTypedData([ADDR, { domain: { name: "App", chainId: 11155111 }, types: { Login: [{ name: "nonce", type: "string" }] }, primaryType: "Login", message: { nonce: "1" } }], [11155111]);
     expect(login.dangerous).toBe(false);
+  });
+
+  it("refuses typed data for a network outside the session or this build's testnets (P7-04)", () => {
+    const permit = { domain: { name: "USD Coin", chainId: 1, verifyingContract: ADDR }, types: { Permit: [{ name: "spender", type: "address" }] }, primaryType: "Permit", message: { spender: ADDR, value: "1" } };
+    // A mainnet permit requested over a testnet session: valid off-chain, so it must never be signed.
+    expect(() => readTypedData([ADDR, permit], [11155111])).toThrow(/Ethereum mainnet.*test networks only/);
+    // Even if a session somehow included mainnet, this build doesn't sign for it.
+    expect(() => readTypedData([ADDR, permit], [1])).toThrow(/test networks only/);
+    // No chain id in the domain: replayable on any chain that has the verifying contract.
+    const { chainId: _drop, ...noChain } = permit.domain;
+    expect(() => readTypedData([ADDR, { ...permit, domain: noChain }], [11155111])).toThrow(/doesn't say which network/);
+    expect(() => readTypedData([ADDR, { ...permit, domain: { ...permit.domain, chainId: "0x1" } }], [11155111])).toThrow();
   });
 
   it("reads eth_sendTransaction without trusting the app's gas or fees", () => {

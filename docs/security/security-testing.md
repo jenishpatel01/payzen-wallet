@@ -76,8 +76,8 @@ Reviewed on `phase-5/api-security-hardening`, 2026-12-08, by reading the code.
 | Check | Where | Blocks a merge when |
 | --- | --- | --- |
 | Backend, web, mobile tests (including everything above) | `ci.yml` | any test fails |
-| `npm audit --omit=dev` per package | `ci.yml` | a critical advisory in production dependencies |
-| Trivy, API and web images | `ci.yml` | a fixable critical OS or library vulnerability |
+| `npm audit --omit=dev` per package (API, web, mobile) | `ci.yml` | a high or critical advisory in production dependencies |
+| Trivy, API, migrate and web images | `ci.yml` | a fixable critical OS or library vulnerability |
 | gitleaks, full history | `secret-scan.yml` | a possible secret in any commit |
 | promtool, amtool | `ci.yml` | alert rules or their tests fail, including the security alerts |
 | **Semgrep** (`p/javascript`, `p/typescript`, `p/react`, `p/nodejsscan`) | `security-scan.yml` | an ERROR-severity finding in `backend/src`, `frontend/src` or `mobile/src` |
@@ -86,6 +86,10 @@ Reviewed on `phase-5/api-security-hardening`, 2026-12-08, by reading the code.
 
 `security-scan.yml` also runs every Monday, because new advisories appear without any code change.
 The scanner images are pinned by digest. Semgrep runs with `--metrics=off` and uploads nothing.
+
+Dependabot (`.github/dependabot.yml`) opens weekly update PRs for the three npm packages, the
+workflow actions and the digest-pinned base images (`node`, `postgres`, `redis`). They go through
+the same checks and are merged by a person.
 
 GitHub's dependency review needs Advanced Security, which this private repository doesn't have.
 That job is skipped and says why. CodeQL and push protection are unavailable for the same reason
