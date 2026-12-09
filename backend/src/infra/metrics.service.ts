@@ -59,6 +59,12 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  readonly accountsErased = new Counter({
+    name: "payzen_accounts_erased_total",
+    help: "Deactivated accounts whose personal data was scrubbed after the grace period",
+    registers: [this.registry],
+  });
+
   readonly retentionDeleted = new Counter({
     name: "payzen_retention_deleted_rows_total",
     help: "Expired operational rows removed by the retention cleanup job, per table",

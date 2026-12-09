@@ -4,6 +4,7 @@ import { ENV, type Env } from "../../config/env.js";
 import { JobsService } from "../../infra/jobs.service.js";
 import { MetricsService } from "../../infra/metrics.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
+import { AccountErasureService } from "./account-erasure.service.js";
 
 const DAY = 86_400_000;
 
@@ -92,6 +93,7 @@ export class RetentionService {
 class RetentionJob implements OnModuleInit {
   constructor(
     private readonly retention: RetentionService,
+    private readonly erasure: AccountErasureService,
     private readonly jobs: JobsService,
     private readonly scheduler: SchedulerRegistry,
     @Inject(ENV) private readonly env: Env,
@@ -100,12 +102,16 @@ class RetentionJob implements OnModuleInit {
   onModuleInit() {
     if (!this.env.JOBS_ENABLED || !this.env.RETENTION_ENABLED) return;
     this.jobs.register("retention-cleanup");
-    const run = () => void this.jobs.run("retention-cleanup", () => this.retention.run());
+    this.jobs.register("account-erasure");
+    const run = () => {
+      void this.jobs.run("retention-cleanup", () => this.retention.run());
+      void this.jobs.run("account-erasure", () => this.erasure.run());
+    };
     // First run shortly after start (not during boot), then on the interval.
     this.scheduler.addTimeout("retention-cleanup-first", setTimeout(run, 60_000));
     this.scheduler.addInterval("retention-cleanup", setInterval(run, this.env.RETENTION_INTERVAL_MINUTES * 60_000));
   }
 }
 
-@Module({ providers: [RetentionService, RetentionJob], exports: [RetentionService] })
+@Module({ providers: [RetentionService, AccountErasureService, RetentionJob], exports: [RetentionService, AccountErasureService] })
 export class RetentionModule {}
