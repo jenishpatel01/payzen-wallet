@@ -27,6 +27,9 @@ export type SecondFactor = "totp" | "backup_code";
  * Optional second factor: an authenticator app (TOTP) plus single-use backup codes.
  *
  * - The TOTP secret is stored encrypted (AES-256-GCM, MFA_ENCRYPTION_KEY, user id as AAD).
+ * - Key rotation: with MFA_ENCRYPTION_KEY_PREVIOUS set, secrets under the old key are still read
+ *   and re-encrypted under the new key on use (or all at once by `rewrapSecrets`); backup codes
+ *   hashed under the old key keep working.
  * - A TOTP code is accepted once: its time step must be newer than the last one used.
  * - Backup codes are stored as HMAC-SHA256 under MFA_ENCRYPTION_KEY and marked used atomically.
  * - Five wrong codes in a row, in any flow, lock second-factor checks for 15 minutes.
@@ -35,6 +38,7 @@ export type SecondFactor = "totp" | "backup_code";
 @Injectable()
 export class MfaService {
   private readonly key: Buffer | null;
+  private readonly previousKey: Buffer | null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -43,6 +47,45 @@ export class MfaService {
     @Inject(ENV) env: Env,
   ) {
     this.key = env.MFA_ENCRYPTION_KEY ? decodeMfaKey(env.MFA_ENCRYPTION_KEY) : null;
+    this.previousKey = env.MFA_ENCRYPTION_KEY_PREVIOUS ? decodeMfaKey(env.MFA_ENCRYPTION_KEY_PREVIOUS) : null;
+  }
+
+  /** Decrypts a stored TOTP secret; one still under the previous key is re-encrypted under the current one. */
+  private async openSecret(key: Buffer, userId: string, blob: string): Promise<string> {
+    try {
+      return decryptSecret(key, blob, userId);
+    } catch (err) {
+      if (!this.previousKey) throw err;
+      const secret = decryptSecret(this.previousKey, blob, userId);
+      await this.prisma.userMfa.updateMany({ where: { userId, totpSecretEnc: blob }, data: { totpSecretEnc: encryptSecret(key, secret, userId) } });
+      return secret;
+    }
+  }
+
+  /**
+   * Re-encrypts every TOTP secret still under MFA_ENCRYPTION_KEY_PREVIOUS (`npm run mfa:rotate-key`).
+   * Idempotent. Backup codes can't be re-hashed (only their hashes are stored), so the previous key
+   * stays needed until the codes made before the rotation are used up or replaced.
+   */
+  async rewrapSecrets(): Promise<{ rewrapped: number; current: number; unreadable: number }> {
+    const key = this.requireKey();
+    const counts = { rewrapped: 0, current: 0, unreadable: 0 };
+    for (const row of await this.prisma.userMfa.findMany({ select: { userId: true, totpSecretEnc: true } })) {
+      try {
+        decryptSecret(key, row.totpSecretEnc, row.userId);
+        counts.current++;
+        continue;
+      } catch {
+        // not under the current key
+      }
+      try {
+        await this.openSecret(key, row.userId, row.totpSecretEnc);
+        counts.rewrapped++;
+      } catch {
+        counts.unreadable++;
+      }
+    }
+    return counts;
   }
 
   get available() {
@@ -97,7 +140,7 @@ export class MfaService {
     const mfa = await this.prisma.userMfa.findUnique({ where: { userId } });
     if (!mfa || mfa.enabledAt) throw unprocessable(ErrorCode.INVALID_CODE, "Start two-step verification setup again.");
     this.assertNotLocked(mfa.lockedUntil);
-    const step = verifyTotp(decryptSecret(key, mfa.totpSecretEnc, userId), code, Date.now());
+    const step = verifyTotp(await this.openSecret(key, userId, mfa.totpSecretEnc), code, Date.now());
     if (step === null) {
       await this.recordFailure(userId, client);
       throw unprocessable(ErrorCode.INVALID_CODE, "That code didn't match. Check the time on your phone and try the newest code.");
@@ -123,7 +166,7 @@ export class MfaService {
 
     const trimmed = code.trim();
     if (/^\d{6}$/.test(trimmed)) {
-      const step = verifyTotp(decryptSecret(key, mfa.totpSecretEnc, userId), trimmed, Date.now());
+      const step = verifyTotp(await this.openSecret(key, userId, mfa.totpSecretEnc), trimmed, Date.now());
       // Conditional update: a step at or below the last used one is a replay, also under concurrency.
       const accepted =
         step !== null &&
@@ -145,7 +188,7 @@ export class MfaService {
       normalised !== null &&
       (
         await this.prisma.mfaBackupCode.updateMany({
-          where: { userId, codeHash: this.backupHash(key, normalised), usedAt: null },
+          where: { userId, codeHash: { in: [key, this.previousKey].filter((k) => k !== null).map((k) => this.backupHash(k, normalised)) }, usedAt: null },
           data: { usedAt: new Date() },
         })
       ).count === 1;

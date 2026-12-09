@@ -93,6 +93,15 @@ const EnvSchema = z
       .string()
       .regex(/^[A-Za-z0-9_-]{43}$/, "must be 32 random bytes, base64url (43 characters)")
       .optional(),
+    /**
+     * The key MFA_ENCRYPTION_KEY replaced, during a rotation: secrets it encrypted are still read
+     * (and re-encrypted under the new key when used, or by `npm run mfa:rotate-key`), and backup
+     * codes hashed under it still work. Remove it once no backup code depends on it.
+     */
+    MFA_ENCRYPTION_KEY_PREVIOUS: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43}$/, "must be 32 random bytes, base64url (43 characters)")
+      .optional(),
     /** How long a sign-in or reauthentication counts as recent for sensitive actions. */
     REAUTH_WINDOW_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
     /** Most live sessions one account may hold; signing in beyond it signs out the least recently used. */
@@ -158,6 +167,10 @@ const EnvSchema = z
     }
     if (env.MFA_ENCRYPTION_KEY && env.MFA_ENCRYPTION_KEY === env.SESSION_SECRET)
       ctx.addIssue({ code: "custom", path: ["MFA_ENCRYPTION_KEY"], message: "must differ from SESSION_SECRET" });
+    if (env.MFA_ENCRYPTION_KEY_PREVIOUS && !env.MFA_ENCRYPTION_KEY)
+      ctx.addIssue({ code: "custom", path: ["MFA_ENCRYPTION_KEY_PREVIOUS"], message: "set MFA_ENCRYPTION_KEY (the new key) too" });
+    if (env.MFA_ENCRYPTION_KEY_PREVIOUS && [env.MFA_ENCRYPTION_KEY, env.SESSION_SECRET].includes(env.MFA_ENCRYPTION_KEY_PREVIOUS))
+      ctx.addIssue({ code: "custom", path: ["MFA_ENCRYPTION_KEY_PREVIOUS"], message: "must differ from MFA_ENCRYPTION_KEY and SESSION_SECRET" });
     if (env.EMAIL_PROVIDER !== "log" && !env.EMAIL_PROVIDER_KEY)
       ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER_KEY"], message: "required for the selected EMAIL_PROVIDER" });
     if (env.MARKET_DATA_PROVIDER === "coingecko" && !env.MARKET_DATA_API_KEY)
