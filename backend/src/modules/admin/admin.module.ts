@@ -139,6 +139,7 @@ class AdminController {
         swaps: this.env.SWAP_PROVIDER,
         email: this.env.EMAIL_PROVIDER,
         mainnetEnabled: this.env.ALLOW_MAINNET,
+        transactionsPaused: this.env.TRANSACTIONS_PAUSED,
         jobsEnabled: this.env.JOBS_ENABLED,
       },
     };
