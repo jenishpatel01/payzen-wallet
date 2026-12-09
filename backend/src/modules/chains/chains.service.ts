@@ -3,7 +3,7 @@ import { ENV, type Env } from "../../config/env.js";
 import { AppError, badRequest, ErrorCode, unavailable, unprocessable } from "../../common/errors.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import type { BlockchainNetwork, SupportedAsset } from "../../generated/prisma/client.js";
-import type { ChainFamily } from "../../generated/prisma/enums.js";
+import type { ChainFamily, IntentKind } from "../../generated/prisma/enums.js";
 import { BroadcastRejectedError, RpcUnavailableError, SignedTxError, type AssetRef, type ChainAdapter, type NetworkRef } from "./chain.types.js";
 import type { EvmAdapter } from "./evm.adapter.js";
 import type { SolanaAdapter } from "./solana.adapter.js";
@@ -119,6 +119,15 @@ export class ChainsService {
   }
 
   /** Network usable for preparing and broadcasting transactions. */
+  /**
+   * Kill switch (TRANSACTIONS_PAUSED), checked when a transaction is prepared and again when it is
+   * submitted. Revoking a token approval stays allowed: it only takes risk away.
+   */
+  assertTransactionsOpen(kind: IntentKind) {
+    if (this.env.TRANSACTIONS_PAUSED && kind !== "APPROVAL_REVOKE")
+      throw unavailable(ErrorCode.TRANSACTIONS_PAUSED, "Sending is paused on PAYZEN for now. Your wallets and keys aren't affected. Try again later.");
+  }
+
   async transactableNetwork(id: string) {
     const n = await this.readableNetwork(id);
     if (!n.isTestnet && !this.env.ALLOW_MAINNET)

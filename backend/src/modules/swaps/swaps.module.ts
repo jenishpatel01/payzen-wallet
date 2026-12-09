@@ -150,6 +150,7 @@ export class SwapsService {
   }
 
   async execute(userId: string, input: z.infer<typeof ExecuteBody>, client: ClientInfo) {
+    this.chains.assertTransactionsOpen("SWAP");
     const quote = await this.prisma.swapQuote.findFirst({ where: { id: input.quoteId, userId } });
     if (!quote) throw notFound("Quote");
     if (quote.expiresAt <= new Date()) throw unprocessable(ErrorCode.QUOTE_EXPIRED, "This quote expired. Get a new one.");

@@ -100,6 +100,8 @@ const EnvSchema = z
 
     /** Mainnet broadcasting is blocked unless explicitly enabled (after audit). */
     ALLOW_MAINNET: bool(false),
+    /** Kill switch: refuse new outgoing transactions (transfers, payments, contract calls, swaps). Revoking approvals stays allowed. */
+    TRANSACTIONS_PAUSED: bool(false),
     RPC_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(10_000),
     /** Optional TronGrid key; sent only to *.trongrid.io endpoints. */
     TRONGRID_API_KEY: z.string().optional(),

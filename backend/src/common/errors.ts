@@ -41,6 +41,8 @@ export const ErrorCode = {
   QUOTE_EXPIRED: "QUOTE_EXPIRED",
   PROVIDER_NOT_CONFIGURED: "PROVIDER_NOT_CONFIGURED",
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
+  /** Outgoing transactions are switched off on this server (TRANSACTIONS_PAUSED); retry later */
+  TRANSACTIONS_PAUSED: "TRANSACTIONS_PAUSED",
   RPC_UNAVAILABLE: "RPC_UNAVAILABLE",
   /** Too much work of one kind queued (e.g. password checks during a sign-in burst); retry after `Retry-After` seconds */
   SERVER_BUSY: "SERVER_BUSY",
