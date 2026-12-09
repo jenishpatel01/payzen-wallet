@@ -19,6 +19,7 @@ import { CopilotService } from "../copilot/copilot.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { WalletsModule } from "../wallets/wallets.module.js";
 import { WalletsService } from "../wallets/wallets.service.js";
+import { assertSwapContracts } from "./swap-allowlist.js";
 import { LifiProvider, SwapProviderError, type SwapProvider } from "./swap-provider.js";
 
 export const SWAP_PROVIDER = Symbol("SWAP_PROVIDER");
@@ -91,6 +92,9 @@ export class SwapsService {
       throw err;
     }
 
+    // The router and the approval spender come from the provider: only pinned contracts (P7-05).
+    assertSwapContracts(fromNet.chainId, q.transactionRequest?.to ?? null, q.approvalAddress);
+
     // Does the provider's contract need an allowance first? Read it from chain.
     let approvalRequired = false;
     if (fromAsset.kind !== "NATIVE" && q.approvalAddress) {
@@ -144,6 +148,8 @@ export class SwapsService {
       estimatedSeconds: q.estimatedSeconds,
       approvalRequired,
       approvalAddress: q.approvalAddress,
+      /** The contract the swap transaction calls: on the pinned list, and pinned again by the signing device. */
+      router: q.transactionRequest!.to.toLowerCase(),
       expiresAt: row.expiresAt,
       disclaimer: "All amounts, fees and times are the provider's estimates. The minimum amount reflects your slippage setting.",
     };
@@ -158,6 +164,8 @@ export class SwapsService {
     if (!tr) throw unprocessable(ErrorCode.PROVIDER_UNAVAILABLE, "The provider didn't return an executable transaction for this quote");
     const fromNet = await this.chains.transactableNetwork(quote.fromNetworkId);
     if (tr.chainId !== fromNet.chainId) throw unprocessable(ErrorCode.SIGNED_TX_MISMATCH, "Provider transaction targets a different chain");
+    // Checked again here: a quote stored before the list changed must not execute (P7-05).
+    assertSwapContracts(fromNet.chainId, tr.to, quote.approvalAddress);
     const account = await this.wallets.ownedAccount(userId, quote.accountId);
     const fromAsset = await this.prisma.supportedAsset.findUniqueOrThrow({ where: { id: quote.fromAssetId } });
     const amount = BigInt(quote.fromAmountBase.toFixed());

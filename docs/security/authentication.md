@@ -9,7 +9,7 @@ as F-nn: [security-findings.md](security-findings.md).
 
 | Factor | Where | Protection |
 | --- | --- | --- |
-| Password | Every sign-in, reauthentication | Argon2id (64 MiB, t=3); same response and timing for unknown emails; 5 wrong → 15-minute lockout; per-IP (10/min) and per-account throttles |
+| Password | Every sign-in, reauthentication | Argon2id (64 MiB, t=3); same response and timing for unknown emails; 5 wrong → 15-minute lockout, except for a device the owner already trusted (it has its own 5-in-15-minutes limit); per-IP (10/min) and per-account throttles |
 | Emailed code | Email verification; sign-in from an untrusted device when two-step verification is off | 6 digits, HMAC'd at rest, 5 attempts counted atomically, 10–30 min, bound to the device that started the sign-in, previous codes invalidated |
 | Authenticator app (TOTP) | Every sign-in, reauthentication and password reset when on | RFC 6238 (SHA-1, 30 s, 6 digits, ±1 step); secret encrypted at rest; each code accepted once |
 | Backup codes | Instead of the authenticator | 10 single-use codes, 50 bits each, keyed hashes only |
@@ -86,6 +86,7 @@ Routes that require a recent sign-in (`RecentAuthGuard`, answer `403 REAUTHENTIC
 | `POST /security/devices/:id/trust` | A trusted device skips the emailed new-device code |
 | `POST /security/sessions/revoke-others` | A stolen session could sign the owner out everywhere |
 | `POST /auth/mfa/totp/setup`, `/totp/enable`, `/disable`, `/backup-codes` | Changes the account's second factor |
+| `PATCH /admin/users/:id/status` | Suspends or reactivates another account (staff route; also needs two-step verification) |
 
 Already protected by the password itself: change password, deactivate account.
 

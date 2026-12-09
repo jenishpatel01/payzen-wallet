@@ -17,6 +17,8 @@ export const ErrorCode = {
   INVALID_CODE: "INVALID_CODE",
   /** The account uses two-step verification and the request didn't include a valid second factor */
   MFA_REQUIRED: "MFA_REQUIRED",
+  /** Staff routes need two-step verification turned on for the account */
+  ADMIN_MFA_REQUIRED: "ADMIN_MFA_REQUIRED",
   /** Too many wrong second-factor codes; try again later */
   MFA_LOCKED: "MFA_LOCKED",
   /** Two-step verification isn't configured on this server (MFA_ENCRYPTION_KEY unset) */
@@ -43,6 +45,8 @@ export const ErrorCode = {
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   /** Outgoing transactions are switched off on this server (TRANSACTIONS_PAUSED); retry later */
   TRANSACTIONS_PAUSED: "TRANSACTIONS_PAUSED",
+  /** The swap quote names a router or approval spender that isn't on the pinned list */
+  SWAP_ROUTE_REFUSED: "SWAP_ROUTE_REFUSED",
   RPC_UNAVAILABLE: "RPC_UNAVAILABLE",
   /** Too much work of one kind queued (e.g. password checks during a sign-in burst); retry after `Retry-After` seconds */
   SERVER_BUSY: "SERVER_BUSY",

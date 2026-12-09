@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkEvmTransaction, checkOwnershipMessage, erc20ApproveData, erc20TransferData, IntentMismatchError, PERMIT2_ADDRESS, permit2LockdownData, revokeIntent, setApprovalForAllData, swapIntent, transferIntent, type SigningIntent } from "../intent";
+import { checkEvmTransaction, checkOwnershipMessage, erc20ApproveData, erc20TransferData, IntentMismatchError, PERMIT2_ADDRESS, permit2LockdownData, revokeIntent, setApprovalForAllData, SWAP_CONTRACTS, swapIntent, transferIntent, type SigningIntent } from "../intent";
 
 /**
  * The web signer's last line of defence against a compromised or buggy API: every prepared
@@ -141,17 +141,33 @@ describe("checkEvmTransaction: contract calls and swaps", () => {
     refuses(p2Tx({ data: permit2LockdownData(USDC, MALLORY) }), p2, /call differs/);
   });
 
+  // LI.FI doesn't route on testnets, so the pinned list has no Sepolia entry; these checks run
+  // against a test list that does, to exercise everything else.
+  const testList = { 11155111: [ROUTER.toLowerCase()] };
+
   it("pins the router and the native amount of a swap", () => {
     const swap = swapIntent({ from: ME, networkId: "ethereum-sepolia", router: ROUTER, fromAsset: { kind: "native", decimals: 18 }, amount: "0.01" });
     const swapTx = (over: Record<string, unknown> = {}) => base({ to: ROUTER, value: "10000000000000000", data: "0x4630a0d8" + "00".repeat(64), gas: "300000", ...over });
-    expect(() => checkEvmTransaction(swapTx(), swap)).not.toThrow();
-    refuses(swapTx({ to: MALLORY }), swap, /different contract than the quoted one/);
-    refuses(swapTx({ value: "20000000000000000" }), swap, /different amount than quoted/);
-    refuses(swapTx({ data: "0x" }), swap, /isn't a swap call/);
+    expect(() => checkEvmTransaction(swapTx(), swap, testList)).not.toThrow();
+    expect(() => checkEvmTransaction(swapTx({ to: MALLORY }), swap, testList)).toThrow(/different contract than the quoted one/);
+    expect(() => checkEvmTransaction(swapTx({ value: "20000000000000000" }), swap, testList)).toThrow(/different amount than quoted/);
+    expect(() => checkEvmTransaction(swapTx({ data: "0x" }), swap, testList)).toThrow(/isn't a swap call/);
     // Token-in swaps send no native currency.
-    const tokenSwap = swapIntent({ from: ME, networkId: "ethereum-sepolia", router: null, fromAsset: { kind: "erc20", decimals: 6 }, amount: "25" });
-    refuses(swapTx({ value: "1" }), tokenSwap, /different amount than quoted/);
-    expect(() => checkEvmTransaction(swapTx({ value: "0" }), tokenSwap)).not.toThrow();
+    const tokenSwap = swapIntent({ from: ME, networkId: "ethereum-sepolia", router: ROUTER, fromAsset: { kind: "erc20", decimals: 6 }, amount: "25" });
+    expect(() => checkEvmTransaction(swapTx({ value: "1" }), tokenSwap, testList)).toThrow(/different amount than quoted/);
+    expect(() => checkEvmTransaction(swapTx({ value: "0" }), tokenSwap, testList)).not.toThrow();
+  });
+
+  it("refuses a swap router that isn't pinned, even when the quote names it (P7-05)", () => {
+    const swapTx = (over: Record<string, unknown> = {}) => base({ to: ROUTER, value: "0", data: "0x4630a0d8" + "00".repeat(64), gas: "300000", ...over });
+    const quotedEvil = swapIntent({ from: ME, networkId: "ethereum-sepolia", router: MALLORY, fromAsset: { kind: "erc20", decimals: 6 }, amount: "25" });
+    expect(() => checkEvmTransaction(swapTx({ to: MALLORY }), quotedEvil, testList)).toThrow(/doesn't recognise/);
+    const noRouter = swapIntent({ from: ME, networkId: "ethereum-sepolia", router: null, fromAsset: { kind: "erc20", decimals: 6 }, amount: "25" });
+    expect(() => checkEvmTransaction(swapTx(), noRouter, testList)).toThrow(/doesn't name/);
+    // The built-in list has no testnet routers: swaps on Sepolia are refused.
+    const swap = swapIntent({ from: ME, networkId: "ethereum-sepolia", router: ROUTER, fromAsset: { kind: "erc20", decimals: 6 }, amount: "25" });
+    expect(() => checkEvmTransaction(swapTx(), swap)).toThrow(/doesn't recognise/);
+    expect(SWAP_CONTRACTS[1]).toEqual(["0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae"]);
   });
 });
 

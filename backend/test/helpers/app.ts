@@ -5,6 +5,7 @@ import request from "supertest";
 import { AppModule } from "../../src/app.module.js";
 import { configureApp } from "../../src/bootstrap.js";
 import { ENV, loadEnv, type Env } from "../../src/config/env.js";
+import { BackgroundTasks } from "../../src/infra/background-tasks.service.js";
 import { PrismaService } from "../../src/infra/prisma.service.js";
 import type { SharedThrottlerStorage } from "../../src/infra/rate-limit.storage.js";
 import { CHAIN_ADAPTERS, type ChainAdapters } from "../../src/modules/chains/chains.service.js";
@@ -25,6 +26,8 @@ export interface TestContext {
   evm: Record<string, FakeEvm>;
   tron: FakeTron;
   env: Env;
+  /** Waits for work done after a response, such as the password-reset email (P7-03). */
+  settle: () => Promise<void>;
 }
 
 export async function createTestApp(opts: { envOverrides?: Partial<Env>; overrides?: [symbol | (abstract new (...a: never[]) => unknown), unknown][]; solanaRpc?: (n: NetworkRef) => unknown } = {}): Promise<TestContext> {
@@ -50,7 +53,8 @@ export async function createTestApp(opts: { envOverrides?: Partial<Env>; overrid
   const app = moduleRef.createNestApplication({ logger: false });
   configureApp(app, env, { swagger: false, logger: false });
   await app.init();
-  return { app, http: request(app.getHttpServer()), prisma: app.get(PrismaService), mail: app.get(MailService), evm, tron, env };
+  const background = app.get(BackgroundTasks);
+  return { app, http: request(app.getHttpServer()), prisma: app.get(PrismaService), mail: app.get(MailService), evm, tron, env, settle: () => background.idle() };
 }
 
 /** Empties every table (keeps migrations) and re-seeds reference data. */

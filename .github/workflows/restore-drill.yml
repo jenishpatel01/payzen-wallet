@@ -33,7 +33,7 @@ jobs:
     environment: backups
     services:
       postgres:
-        image: postgres:18-bookworm
+        image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35 # same digest as docker-compose.yml
         env:
           POSTGRES_USER: drill
           POSTGRES_PASSWORD: drill-only-password

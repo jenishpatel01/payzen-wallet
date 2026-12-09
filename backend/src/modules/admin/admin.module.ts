@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Module, Param, ParseUUIDPipe, Patch } from "@nestjs/common";
+import { Controller, Get, Inject, Module, Param, ParseUUIDPipe, Patch, UseGuards } from "@nestjs/common";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { ENV, type Env } from "../../config/env.js";
@@ -9,6 +9,7 @@ import { ApiZBody, ApiZQuery, ZBody, ZQuery } from "../../common/zod.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import { JobsService } from "../../infra/jobs.service.js";
+import { RecentAuthGuard } from "../auth/guards.js";
 import { SessionService } from "../auth/session.service.js";
 import { ChainsService, toNetworkRef } from "../chains/chains.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -68,6 +69,7 @@ class AdminController {
 
   @Patch("users/:id/status")
   @Roles("ADMIN")
+  @UseGuards(RecentAuthGuard) // a hijacked admin session can't suspend accounts without the password (P7-06)
   @ApiOperation({ summary: "Suspend or reactivate an account (revokes sessions on suspend). Audited." })
   @ApiZBody(StatusBody)
   async setStatus(@CurrentUser() actor: AuthUser, @Param("id", new ParseUUIDPipe({ version: "4" })) id: string, @ZBody(StatusBody) body: z.infer<typeof StatusBody>, @Client() client: ClientInfo) {

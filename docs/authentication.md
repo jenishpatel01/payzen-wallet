@@ -15,7 +15,7 @@ Authentication proves who is using the PAYZEN **account**. It is completely sepa
 | Lockout | 5 wrong passwords → sign-in paused 15 min (still the generic error, even with the right password), security event `ACCOUNT_LOCKED`, in-app + email notice. Per-IP throttles apply on top. |
 | Logout | Revokes the session row (cookie replay stops working); `everywhere: true` revokes all. |
 | Refresh | Rotates the token, keeps the original absolute expiry (rotation can't extend a session indefinitely). A rotated-out token used again after 30 s signs out every session of that sign-in and raises a HIGH `SESSION_TOKEN_REUSED` event ([security/session-management.md](security/session-management.md)). |
-| Forgot / reset | Always 202. Reset link token (256-bit, 30 min, single use) → new password, all sessions revoked, notification. With two-step verification on, the reset also needs an authenticator or backup code (`MFA_REQUIRED` otherwise; the link stays valid). At most 6 reset and 6 verification emails per account per hour, whichever IP asks (same 202 beyond that). Resetting never affects wallets. |
+| Forgot / reset | Always 202, answered before the email is sent (so timing doesn't reveal the account). Reset link token (256-bit, 30 min, single use) → new password, all sessions revoked, notification. With two-step verification on, the reset also needs an authenticator or backup code (`MFA_REQUIRED` otherwise; the link stays valid). At most 6 reset and 6 verification emails per account per hour, whichever IP asks (same 202 beyond that). Resetting never affects wallets. |
 | Change password | Needs the current password; other sessions are revoked. |
 | Deactivate | Password + explicit confirm → status DEACTIVATED, sessions revoked, username released. |
 
@@ -51,7 +51,7 @@ Argon2id, m = 64 MiB, t = 3, p = 1 (parameters live in the PHC string; `needsReh
 
 ## Account status and roles
 
-`PENDING_VERIFICATION → ACTIVE ⇄ SUSPENDED`, `→ DEACTIVATED`. Roles: `USER`, `SUPPORT` (read-only admin views, masked emails), `ADMIN` (status changes, audit log). Role checks use the `@Roles()` decorator plus the global `RolesGuard`; every admin action is audited.
+`PENDING_VERIFICATION → ACTIVE ⇄ SUSPENDED`, `→ DEACTIVATED`. Roles: `USER`, `SUPPORT` (read-only admin views, masked emails), `ADMIN` (status changes, audit log). Role checks use the `@Roles()` decorator plus the global `RolesGuard`, which also requires two-step verification on the staff account (`403 ADMIN_MFA_REQUIRED` otherwise); changing an account's status needs a recent sign-in. Every admin action is audited.
 
 ## Evaluated, not implemented
 

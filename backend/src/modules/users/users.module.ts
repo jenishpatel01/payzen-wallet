@@ -7,7 +7,8 @@ import { Client, CurrentUser, type AuthUser, type ClientInfo } from "../../commo
 import { ApiZBody, ZBody } from "../../common/zod.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
-import { PasswordService } from "../auth/password.service.js";
+import { AuthModule } from "../auth/auth.module.js";
+import { AuthService } from "../auth/auth.service.js";
 import { SessionService } from "../auth/session.service.js";
 import { SecurityEventsService } from "../security/security-events.service.js";
 
@@ -48,7 +49,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly passwords: PasswordService,
+    private readonly auth: AuthService,
     private readonly sessions: SessionService,
     private readonly securityEvents: SecurityEventsService,
   ) {}
@@ -124,9 +125,8 @@ export class UsersService {
   }
 
   async deactivate(user: AuthUser, body: z.infer<typeof DeactivateBody>, res: Response, client: ClientInfo) {
-    const row = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    if (!(await this.passwords.verify(row.passwordHash, body.password)))
-      throw unprocessable(ErrorCode.INVALID_CREDENTIALS, "Your password is incorrect");
+    // Shares the sign-in lockout (P7-01). 422 rather than 401, which would end the client's session.
+    await this.auth.confirmPassword(user.id, body.password, client, { onWrong: () => unprocessable(ErrorCode.INVALID_CREDENTIALS, "Your password is incorrect") });
     await this.prisma.user.update({ where: { id: user.id }, data: { status: "DEACTIVATED", deletedAt: new Date() } });
     await this.prisma.userProfile.update({ where: { userId: user.id }, data: { username: null } });
     await this.sessions.revokeAll(user.id, "account_deactivated");
@@ -216,5 +216,5 @@ class UsersController {
   }
 }
 
-@Module({ controllers: [UsersController], providers: [UsersService], exports: [UsersService] })
+@Module({ imports: [AuthModule], controllers: [UsersController], providers: [UsersService], exports: [UsersService] })
 export class UsersModule {}
