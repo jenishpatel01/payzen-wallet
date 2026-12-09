@@ -22,6 +22,7 @@
 | [deployment.md](deployment.md) | Release procedure, configuration, migrations, scaling |
 | [production-readiness.md](production-readiness.md) | What must be true before real funds or mainnet; infrastructure status by verification level; manual tasks |
 | [release/](release/beta-readiness.md) | Testnet beta: [readiness](release/beta-readiness.md), [release checklist](release/release-checklist.md), [rollback plan](release/rollback-plan.md), [known limitations](release/known-limitations.md), [performance baselines](release/performance-baselines.md) |
+| [audit/](audit/README.md) | Phase 7 auditor package: [security assessment](audit/phase-7-security-assessment.md), [architecture](audit/system-architecture.md), [remediation tracker](audit/remediation-tracker.md), [external audit checklist](audit/external-audit-checklist.md). Internal work, not an external audit |
 | [phase-reports.md](phase-reports.md) | Per-phase implementation reports |
 | [wallet-connection.md](wallet-connection.md) | Web wallet: embedded non-custodial keys, vault encryption, signing workflow, what was verified |
 | [mobile.md](mobile.md) | Native mobile app (Expo/React Native): architecture, screens, security model, integration, run/build |
