@@ -24,6 +24,7 @@ Mainnet stays off (`ALLOW_MAINNET=false`) until the blocking decisions below are
 | L-12 | Advertising and app-store wording: ASCI VDA guidelines, UK financial promotions, Apple/Google crypto policies | Marketing and distribution | Marketing; store release |
 | L-13 | Whether connecting a real fiat on/off-ramp partner to the existing (simulated) buy/sell screens changes any of the above, and what the partner contract must cover | Payments regulation | Fiat feature |
 | L-14 | Corporate structure: which entity operates PAYZEN and where | Every question above depends on it | Everything |
+| L-15 | WalletConnect Community License (mobile `@walletconnect/*`, `@reown/walletkit`): accept and track the 500 MAU / 2.5M RPC calls a month thresholds, buy a commercial licence, or replace it (Phase 5 F-21, [../security/security-findings.md](../security/security-findings.md)) | Source-available licence with usage thresholds and an IP assignment for modifications | Public mobile release |
 
 ## What to give counsel
 
