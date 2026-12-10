@@ -13,7 +13,7 @@ and an optional swap integration. Three deployable parts share one API:
 
 | Part | Stack | Where keys live |
 | --- | --- | --- |
-| API (`backend/`) | Node 24, NestJS 12, Prisma 7, PostgreSQL 18, optional Redis | **Never.** The server stores public addresses only |
+| API (`backend/`) | Node 26, NestJS 12, Prisma 7, PostgreSQL 18, optional Redis | **Never.** The server stores public addresses only |
 | Web app (`frontend/`) | Next.js 16, React 19, viem | Browser IndexedDB, recovery phrase encrypted with the wallet password (PBKDF2-SHA256 600k → AES-256-GCM) |
 | Mobile app (`mobile/`) | Expo SDK 58, React Native 0.88, viem, @scure/bip32/39, @noble/curves | iOS Keychain / Android Keystore via `expo-secure-store`, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, optional biometric binding |
 

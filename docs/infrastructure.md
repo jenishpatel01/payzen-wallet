@@ -79,7 +79,8 @@ path or when provider webhooks need a durable intake.
 | Migrations | `backend/Dockerfile` → `migrate` | Full build tree with the Prisma CLI. Runs `prisma migrate deploy` then the idempotent seed, and exits. | uid 10001 |
 | Web | `frontend/Dockerfile` | Next standalone server (`server.js`, static assets, `public/`). Not used on Vercel. | uid 10001 |
 
-- Multi-stage builds; Node 24 on Debian bookworm-slim; `npm ci` from the lockfiles.
+- Multi-stage builds; Node 26 on Debian bookworm-slim; `npm ci` from the lockfiles.
+- **PostgreSQL version:** `docker-compose.yml` pins `postgres:19-bookworm`, but everything verified so far (migrations, tests in CI, backups, restore drills, load baselines) ran on **PostgreSQL 18**. A Postgres 18 data volume can't be opened by the 19 image (recreate it from a backup), and `pg_dump` must be at least the server's major version, so backup hosts need client 19 for a 19 server. Re-run the restore drill on 19 before relying on it.
 - Base images are pinned by digest (`node:24-bookworm-slim@sha256:…` in both Dockerfiles,
   `postgres` and `redis` in `docker-compose.yml` and the CI services), so a rebuild uses the image
   that was scanned. Dependabot proposes new digests weekly.
