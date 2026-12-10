@@ -113,7 +113,8 @@ aren't fully covered by the affected rules.
 
 ### Dependency advisories
 
-None accepted as of `phase-5/web-hardening` (2026-12-08): the scan is clean with no exception files.
+One accepted as of 2026-12-10: three `css-what` advisories in `mobile/osv-scanner.toml`, expiring
+2027-01-09 (see F-12). Before that, none were accepted (`phase-5/web-hardening`, 2026-12-08).
 The last advisories (F-12) were fixed with npm `overrides` in `backend/package.json` and
 `mobile/package.json`. Remove an override once the parent package asks for a patched version itself.
 
