@@ -3,7 +3,7 @@
  * imports) so the backend's contract tests can run the exact same code.
  */
 import { base58, base64, createBase58check, hex } from "@scure/base";
-import { sha256 } from "@noble/hashes/sha2";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 export const b58 = base58;
 export const b64 = base64;

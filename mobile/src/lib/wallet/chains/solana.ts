@@ -1,5 +1,5 @@
-import { ed25519 } from "@noble/curves/ed25519";
-import { sha256 } from "@noble/hashes/sha2";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { b58, b64, concat, equalBytes, Reader, u32le, u64le } from "./bytes";
 import { mismatch, type TransferIntent } from "./intent";
 
@@ -48,7 +48,7 @@ export function parseMessage(message: Uint8Array): ParsedMessage {
 
 function onCurve(bytes: Uint8Array) {
   try {
-    ed25519.ExtendedPoint.fromHex(bytes);
+    ed25519.Point.fromBytes(bytes);
     return true;
   } catch {
     return false;

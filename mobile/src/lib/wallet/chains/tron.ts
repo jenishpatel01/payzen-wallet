@@ -1,6 +1,6 @@
-import { secp256k1 } from "@noble/curves/secp256k1";
-import { sha256 } from "@noble/hashes/sha2";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { beToBigInt, concat, equalBytes, fromHex, Reader, toHex } from "./bytes";
 import { tronAddressFromBytes, tronBytesFromAddress } from "./derive";
 import { mismatch, type TransferIntent } from "./intent";
@@ -99,15 +99,26 @@ export function checkTronIntent(u: Record<string, unknown>, intent: TransferInte
   }
 }
 
+/**
+ * Signs a 32-byte digest as it is, with the recovery id (noble-curves 2 hashes the message with
+ * sha256 unless told not to, which would sign the wrong bytes).
+ */
+function signDigest(digest: Uint8Array, privateKey: Uint8Array) {
+  const raw = secp256k1.sign(digest, privateKey, { lowS: true, prehash: false, format: "recovered" });
+  const sig = secp256k1.Signature.fromBytes(raw, "recovered");
+  if (sig.recovery === undefined) throw new Error("signature has no recovery id");
+  return { r: sig.r, s: sig.s, recovery: sig.recovery, recoverPublicKey: (hash: Uint8Array) => sig.recoverPublicKey(hash) };
+}
+
 /** Signs sha256(raw_data). Returns the JSON transaction the backend expects. */
 export function signTron(privateKey: Uint8Array, u: Record<string, unknown>) {
   const rawHex = String(u.raw_data_hex).toLowerCase();
   const id = tronTxId(rawHex);
-  const sig = secp256k1.sign(fromHex(id), privateKey, { lowS: true });
+  const sig = signDigest(fromHex(id), privateKey);
   // r || s || v, with v = 27 + recovery (TronWeb's format).
   const signature = `${sig.r.toString(16).padStart(64, "0")}${sig.s.toString(16).padStart(64, "0")}${(27 + sig.recovery).toString(16)}`;
   // The signer must be the account that owns the transaction.
-  const recovered = sig.recoverPublicKey(fromHex(id)).toRawBytes(false);
+  const recovered = sig.recoverPublicKey(fromHex(id)).toBytes(false);
   const signer = tronAddressFromBytes(concat(new Uint8Array([0x41]), keccak_256(recovered.subarray(1)).subarray(12)));
   mismatch(signer === decodeTronRaw(rawHex).owner, "it's from a different account");
   return JSON.stringify({ txID: id, raw_data: u.raw_data, raw_data_hex: rawHex, signature: [signature], visible: false });
@@ -117,7 +128,7 @@ export function signTron(privateKey: Uint8Array, u: Record<string, unknown>) {
 export function signTronMessage(privateKey: Uint8Array, message: string) {
   const msg = new TextEncoder().encode(message);
   const digest = keccak_256(concat(new TextEncoder().encode(`\x19TRON Signed Message:\n${msg.length}`), msg));
-  const sig = secp256k1.sign(digest, privateKey, { lowS: true });
+  const sig = signDigest(digest, privateKey);
   return `0x${sig.r.toString(16).padStart(64, "0")}${sig.s.toString(16).padStart(64, "0")}${(27 + sig.recovery).toString(16)}`;
 }
 
