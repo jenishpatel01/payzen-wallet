@@ -13,7 +13,7 @@
 # Dependabot proposes updates (.github/dependabot.yml).
 
 # ── deps: full dependency tree (dev deps are needed to compile and to run migrations) ──
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS deps
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS deps
 WORKDIR /app
 ENV npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
 COPY package.json package-lock.json prisma.config.ts ./
@@ -50,7 +50,7 @@ FROM build AS prune
 RUN npm pkg delete devDependencies.prisma && npm prune --omit=dev --ignore-scripts
 
 # ── runtime ──
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
 # Release id (git SHA) baked in by CI: reported in logs and payzen_build_info, so a deploy
 # can be verified as "this exact build is serving". Not a secret.
 ARG RELEASE=""
