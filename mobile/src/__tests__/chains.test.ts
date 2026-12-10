@@ -3,6 +3,7 @@ import { checkEvmCall, checkEvmIntent, checkEvmSwap, erc20TransferData, PERMIT2_
 import { IntentMismatchError } from "@/lib/wallet/chains/intent";
 import { associatedTokenAddress, parseMessage, signSolana } from "@/lib/wallet/chains/solana";
 import { b64 } from "@/lib/wallet/chains/bytes";
+import { signTronMessage } from "@/lib/wallet/chains/tron";
 import { checkRecipientFormat, familyOfNetwork, isSolanaAddress, isTronAddress } from "@/lib/recipient";
 import { buildTransferIntent } from "@/lib/wallet/review-intent";
 import type { AssetDto, Network, PreparedTransfer } from "@/lib/api/types";
@@ -106,6 +107,16 @@ describe("approval revoke calls", () => {
       expect(() => checkEvmCall(u({ to: call.to, data: call.data.slice(0, -1) + "1" }), intent)).toThrow(IntentMismatchError);
       expect(() => checkEvmCall(u({ to: "0x000000000000000000000000000000000000dEaD", data: call.data }), intent)).toThrow(/different contract/);
     }
+  });
+});
+
+describe("TRON signing", () => {
+  it("signs a message digest as given, with the recovery id (value from @noble/curves 1.9.1)", () => {
+    // Guards the noble-curves 2 upgrade: v2 hashes the message again unless told not to.
+    const priv = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+    expect(signTronMessage(priv, "PAYZEN ownership proof")).toBe(
+      "0x0685847fcb5950382e8b3bac96006de68d6de3946dd705d748142e466c6b87572eca49a98b679cb6d0eea6fb4ac2a16f624fa806f8e727f4f87ca1c735d20e561c",
+    );
   });
 });
 

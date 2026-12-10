@@ -93,7 +93,7 @@ with a password, or the passphrase.
    **Restore drill** (below) and record it in the [drill log](#drill-log).
 6. Configure the heartbeat to expect one ping per 24 h with a grace of 2 h, alerting by email and phone.
 
-Other schedulers: any job runner with Node 24 and the matching `pg_dump` can run
+Other schedulers: any job runner with Node 26 and the matching `pg_dump` can run
 `node backend/scripts/db-backup-job.mjs` with the same environment variables.
 
 ### When a backup fails

@@ -2,8 +2,10 @@
 # scan and dependency review, and is merged by a person like any other change.
 # - Minor and patch updates are grouped per package to keep the PR count low.
 # - Base images are pinned by digest (P7-09): the docker entries propose new digests.
-# - Mobile: Expo SDK packages move together with `npx expo install --fix`, so major updates of
-#   expo, react-native and react are left to a planned SDK upgrade.
+# - Mobile: native packages (react, react-native, reanimated, worklets, gesture-handler, svg,
+#   screens, async-storage) must match what the installed Expo SDK ships in Expo Go; CI can't see a
+#   mismatch, a phone crashes on it. They move only with an SDK upgrade (`npx expo install --fix`).
+# - TypeScript 7 is skipped until typescript-eslint and @swc-node/register support it.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -13,6 +15,9 @@ updates:
     groups:
       backend-minor:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "typescript"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /frontend
@@ -21,6 +26,9 @@ updates:
     groups:
       frontend-minor:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "typescript"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /mobile
@@ -34,10 +42,18 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: "expo-*"
         update-types: [version-update:semver-major]
-      - dependency-name: "react-native"
-        update-types: [version-update:semver-major, version-update:semver-minor]
-      - dependency-name: "react"
+      - dependency-name: "typescript"
         update-types: [version-update:semver-major]
+      # Versions set by the Expo SDK (see the note at the top).
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-reanimated"
+      - dependency-name: "react-native-worklets"
+      - dependency-name: "react-native-gesture-handler"
+      - dependency-name: "react-native-svg"
+      - dependency-name: "react-native-screens"
+      - dependency-name: "@react-native-async-storage/async-storage"
 
   - package-ecosystem: github-actions
     directory: /

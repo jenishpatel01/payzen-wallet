@@ -74,7 +74,7 @@ jobs:
           [[ "$PG_MAJOR" =~ ^[0-9]+$ ]] || { echo "BACKUP_PG_MAJOR must be a number"; exit 1; }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - name: PostgreSQL client (same major version as the server)

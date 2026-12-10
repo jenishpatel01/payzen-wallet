@@ -1,0 +1,23 @@
+# Accepted advisories for mobile/package-lock.json. Each needs a reason and an expiry date.
+# Recorded in docs/security/security-findings.md (F-12) and docs/security/security-testing.md.
+
+# css-what 6.2.2 (GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff), all medium.
+# Reached only through react-native-svg -> css-select, in react-native-svg's css/ module, which
+# only SvgCss, SvgCssUri and SvgWithCss import. The app uses neither: it draws the logo and
+# charts with the Svg, Path, Polyline and similar primitives and never parses SVG or CSS from
+# a string or URL. No patched release exists in the 6.x line that css-select 5 requires
+# (fix is css-what 8.1.0). Revisit when react-native-svg or css-select moves to css-what 8.
+[[IgnoredVulns]]
+id = "GHSA-2xp8-p559-r942"
+effectiveUntil = 2027-01-09
+reason = "css-what is only used by react-native-svg's SvgCss, which the app does not use"
+
+[[IgnoredVulns]]
+id = "GHSA-4x64-245j-54h4"
+effectiveUntil = 2027-01-09
+reason = "css-what is only used by react-native-svg's SvgCss, which the app does not use"
+
+[[IgnoredVulns]]
+id = "GHSA-9j36-46c5-8qff"
+effectiveUntil = 2027-01-09
+reason = "css-what is only used by react-native-svg's SvgCss, which the app does not use"

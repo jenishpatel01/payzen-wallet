@@ -4,7 +4,7 @@
 #  - OSV-Scanner over all three lockfiles, dev dependencies and the mobile app included,
 #  - a dependency license check against ops/security/license-policy.json.
 # Also runs weekly, because new advisories appear without any change to the code.
-# Exceptions are reviewed and documented: osv-scanner.toml files (none today), nosemgrep
+# Exceptions are reviewed and documented: osv-scanner.toml files (mobile only, css-what), nosemgrep
 # comments (with a reason), the license policy. See docs/security/security-testing.md.
 name: Security scan
 
@@ -85,6 +85,6 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Check every locked package against the policy
         run: node ops/security/check-licenses.mjs backend/package-lock.json frontend/package-lock.json mobile/package-lock.json

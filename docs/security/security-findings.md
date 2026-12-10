@@ -270,6 +270,13 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   (mobile). `npm audit` and OSV-Scanner report 0 advisories. Verified with the backend suite, the
   Prisma CLI, mobile tests with coverage, Expo fingerprint and an Android bundle export. Not run on a
   physical device. See [security-testing.md](security-testing.md#dependency-advisories).
+  **Reopened 2026-12-10:** three new moderate advisories on `css-what` 6.2.2 (GHSA-2xp8-p559-r942,
+  GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff; fixed only in 8.1.0), mobile only, via `react-native-svg`
+  -> `css-select`. Accepted until 2027-01-09 in `mobile/osv-scanner.toml`: the code is in
+  react-native-svg's `css/` module, which only `SvgCss`, `SvgCssUri` and `SvgWithCss` load, and the app
+  draws with the plain `Svg` primitives and never parses SVG or CSS from a string or URL. An npm
+  override to `css-what` 8 would put a major version under a library that asks for 6 and couldn't be
+  tested on a device here. Re-check when `react-native-svg` or `css-select` moves to `css-what` 8.
 
 #### F-13 No IDOR regression tests
 
