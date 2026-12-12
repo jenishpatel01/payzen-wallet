@@ -74,6 +74,9 @@ Public routes are marked 🌐; everything else needs a session.
 **Portfolio**
 - `GET /portfolio/summary?currency=` · `GET /portfolio/allocation` · `GET /portfolio/history?range=`
 
+**PAYZEN AI assistant**
+- `GET /assistant/status` (`available`, provider and model, today's usage and limit, history days) · `POST /assistant/messages {conversationId?, content, shareAccountData}` (6/min and `AI_DAILY_MESSAGE_LIMIT`/24 h per user; recovery phrases, private keys, one-time codes and passwords are removed before the text is sent or stored, and the answer lists what was removed; `503 AI_UNAVAILABLE` when no provider is configured, `502`/`429` when the provider fails; nothing is generated locally) · `GET /assistant/conversations` · `GET|DELETE /assistant/conversations/:id` · `DELETE /assistant/conversations`
+
 **Security**
 - `GET /security/overview` · `GET /security/events` · `POST /security/events/:id/resolve`
 - `GET /security/sessions` · `DELETE /security/sessions/:id` · `POST /security/sessions/revoke-others` (recent sign-in)
