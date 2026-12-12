@@ -98,6 +98,25 @@ describe("My Portfolio (manual holdings)", () => {
     expect(o.totals.partial).toBe(true);
   });
 
+  it("flags each total as incomplete only for the gap that applies to it", async () => {
+    const id = (await addBtc(alice, { acquiredAt: "2026-01-01T00:00:00Z" })).body.data.id;
+    const sold = await api(alice).post(`/portfolio/holdings/${id}/entries`, { type: "SELL", quantity: "0.1", unitPrice: "90000", occurredAt: "2026-07-01T00:00:00Z" });
+    expect(sold.status).toBe(201);
+    // An unpriced asset that was never sold: its cost and value are unknown, but no sale is.
+    await api(alice).post("/portfolio/holdings", { kind: "CRYPTO", symbol: "zzz", name: "Private token", quantity: "10" });
+    const t = (await api(alice).get("/portfolio/overview?currency=USD")).body.data.totals;
+    expect(t.realizedPnl).toEqual({ value: "3000.00", complete: true });
+    expect(t.unrealizedPnl.complete).toBe(false);
+    expect(t.invested.complete).toBe(false);
+
+    // A sale without a known cost makes realized P&L incomplete too.
+    const gift = (await api(alice).post("/portfolio/holdings", { kind: "CRYPTO", marketId: "ethereum", quantity: "2", acquiredAt: "2026-01-01T00:00:00Z" })).body.data.id;
+    const giftSold = await api(alice).post(`/portfolio/holdings/${gift}/entries`, { type: "SELL", quantity: "1", unitPrice: "3000", occurredAt: "2026-07-02T00:00:00Z" });
+    expect(giftSold.status).toBe(201);
+    const after = (await api(alice).get("/portfolio/overview?currency=USD")).body.data.totals;
+    expect(after.realizedPnl.complete).toBe(false);
+  });
+
   it("records buys and sells with average cost and refuses to sell more than held", async () => {
     const id = (await addBtc(alice, { acquiredAt: "2026-01-01T00:00:00Z" })).body.data.id;
     const buy = await api(alice).post(`/portfolio/holdings/${id}/entries`, { type: "BUY", quantity: "0.5", unitPrice: "80000", occurredAt: "2026-06-01T00:00:00Z" });
