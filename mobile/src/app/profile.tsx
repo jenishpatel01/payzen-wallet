@@ -3,7 +3,7 @@ import { Alert, Linking, Platform, StyleSheet, Switch, View } from "react-native
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, Bell, Cable, Eye, Fingerprint, HelpCircle, Info, LogOut, Palette, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Vibrate, Wallet } from "@/components/icons";
+import { AtSign, Bell, BriefcaseBusiness, Cable, Eye, Fingerprint, HelpCircle, Info, LogOut, Palette, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Vibrate, Wallet } from "@/components/icons";
 import { auth } from "@/lib/api/endpoints";
 import { unregisterPush } from "@/lib/push";
 import { biometricLabel, biometricSupport, confirmWithDevice, type BiometricSupport } from "@/lib/wallet/biometrics";
@@ -104,6 +104,8 @@ export default function Profile() {
 
       <Group title="Wallet">
         <Row title="Wallets" subtitle="Add, import or watch" left={icon(Wallet)} onPress={() => router.push("/wallets")} />
+        <Divider inset={48} />
+        <Row title="My Portfolio" subtitle="Track holdings and cash by hand" left={icon(BriefcaseBusiness)} onPress={() => router.push("/my-portfolio")} />
         <Divider inset={48} />
         <Row title="Payment Center" subtitle="@username, requests, links, schedules" left={icon(AtSign)} onPress={() => router.push("/payments")} />
         <Divider inset={48} />
