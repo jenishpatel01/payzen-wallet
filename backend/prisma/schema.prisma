@@ -41,6 +41,10 @@ enum ChallengePurpose {
   LOGIN_OTP
   /// Password accepted; the account's second factor (TOTP or backup code) is still required
   MFA_LOGIN
+  /// Code sent to a new email address; `target` holds that address until it is confirmed
+  EMAIL_CHANGE
+  /// Code sent by SMS; `target` holds the E.164 number until it is confirmed
+  PHONE_VERIFICATION
 }
 
 enum DevicePlatform {
@@ -207,6 +211,9 @@ model User {
   deletedAt         DateTime?  @map("deleted_at")
   /// Set when the personal data was scrubbed. Financial records stay, pseudonymous.
   erasedAt          DateTime?  @map("erased_at")
+  /// E.164 phone number, only ever set from a confirmed PHONE_VERIFICATION code. Not used to sign in.
+  phoneE164         String?    @map("phone_e164")
+  phoneVerifiedAt   DateTime?  @map("phone_verified_at")
 
   profile            UserProfile?
   settings           UserSettings?
@@ -242,6 +249,10 @@ model UserProfile {
   /// PAYZEN payment identity (@username). Lower-case, unique, 3–20 chars [a-z0-9_].
   username    String?  @unique
   displayName String   @map("display_name")
+  firstName   String?  @map("first_name")
+  lastName    String?  @map("last_name")
+  /// What PAYZEN calls the user in greetings; not shown to other people
+  nickname    String?
   bio         String?
   location    String?
   avatarUrl   String?  @map("avatar_url")
@@ -370,6 +381,8 @@ model AuthChallenge {
   maxAttempts   Int              @default(5) @map("max_attempts")
   /// Device that requested a LOGIN_OTP (SHA-256 of the device cookie)
   deviceKeyHash String?          @map("device_key_hash")
+  /// Where an EMAIL_CHANGE or PHONE_VERIFICATION code was sent: the address or number being confirmed
+  target        String?
   expiresAt     DateTime         @map("expires_at")
   consumedAt    DateTime?        @map("consumed_at")
   createdAt     DateTime         @default(now()) @map("created_at")
