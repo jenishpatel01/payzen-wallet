@@ -70,7 +70,7 @@ class PaymentsController {
   @ApiOperation({ summary: "Resolve a PAYZEN @username to its published receiving addresses" })
   async resolve(@Param("username") username: string) {
     const r = await this.identity.resolve(username);
-    return { username: r.username, displayName: r.displayName, avatarUrl: r.avatarUrl, addresses: r.addresses };
+    return { username: r.username, displayName: r.displayName, avatarUrl: r.avatarUrl, avatarPreset: r.avatarPreset, addresses: r.addresses };
   }
 
   @Get()
