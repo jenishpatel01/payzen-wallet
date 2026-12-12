@@ -1,10 +1,10 @@
-import { Controller, Delete, Get, HttpCode, Injectable, Module, Patch, Post, Put, Res, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Injectable, Module, Param, Patch, Post, Put, Res, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { z } from "zod";
 import { conflict, ErrorCode, unprocessable } from "../../common/errors.js";
-import { Client, CurrentUser, type AuthUser, type ClientInfo } from "../../common/http.js";
+import { Client, CurrentUser, Public, type AuthUser, type ClientInfo } from "../../common/http.js";
 import { ApiZBody, ZBody, ZQuery } from "../../common/zod.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
@@ -15,6 +15,7 @@ import { SessionService } from "../auth/session.service.js";
 import { SecurityEventsService } from "../security/security-events.service.js";
 import { AccountExportService } from "./account-export.service.js";
 import { AccountIdentityService } from "./account-identity.service.js";
+import { AVATAR_PRESETS, AVATAR_TYPES, AvatarService } from "./avatars.js";
 import { normaliseUsername, usernameRefusal } from "./usernames.js";
 
 export { USERNAME } from "./usernames.js";
@@ -31,8 +32,12 @@ const ProfilePatch = z.strictObject({
   bio: z.string().trim().max(280).nullable().optional(),
   location: z.string().trim().max(80).nullable().optional(),
   country: z.string().trim().max(56).nullable().optional(),
-  avatarUrl: z.url({ protocol: /^https$/ }).max(500).nullable().optional(),
+  // Pictures are uploaded (PUT /users/me/avatar), never linked: a third-party URL would let its
+  // owner see the IP address of everyone who views the profile.
 });
+// Base64 of at most 1 MB of image (the route accepts a larger JSON body than the 64 KB default).
+const AvatarBody = z.strictObject({ image: z.string().min(16).max(1_400_000), contentType: z.enum(AVATAR_TYPES) });
+const PresetBody = z.strictObject({ preset: z.enum(AVATAR_PRESETS) });
 const UsernameBody = z.strictObject({ username: z.string().max(40).transform(normaliseUsername) });
 const UsernameQuery = z.strictObject({ username: z.string().max(40).transform(normaliseUsername) });
 const EmailChangeBody = z.strictObject({ newEmail: z.string().trim().toLowerCase().pipe(z.email().max(254)) });
@@ -100,6 +105,7 @@ export class UsersService {
         location: u.profile?.location ?? null,
         country: u.profile?.country ?? null,
         avatarUrl: u.profile?.avatarUrl ?? null,
+        avatarPreset: u.profile?.avatarPreset ?? null,
       },
       settings: u.settings ? presentSettings(u.settings) : null,
     };
@@ -220,6 +226,7 @@ class UsersController {
     private readonly exports: AccountExportService,
     private readonly audit: AuditService,
     private readonly identity: AccountIdentityService,
+    private readonly avatars: AvatarService,
   ) {}
 
   @Get()
@@ -311,6 +318,30 @@ class UsersController {
     return this.identity.removePhone(user, client);
   }
 
+  // ── Avatar: upload (validated and re-encoded), built-in, or none ─────────
+
+  @Put("avatar")
+  @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
+  @ApiOperation({ summary: "Upload a profile picture: base64 JPEG, PNG or WebP up to 1 MB. Stored as a 512×512 WebP without metadata." })
+  @ApiZBody(AvatarBody)
+  uploadAvatar(@CurrentUser() user: AuthUser, @ZBody(AvatarBody) body: z.infer<typeof AvatarBody>, @Client() client: ClientInfo) {
+    return this.avatars.upload(user.id, body, client);
+  }
+
+  @Put("avatar/preset")
+  @ApiOperation({ summary: "Use a built-in avatar (removes an uploaded picture)" })
+  @ApiZBody(PresetBody)
+  avatarPreset(@CurrentUser() user: AuthUser, @ZBody(PresetBody) body: z.infer<typeof PresetBody>, @Client() client: ClientInfo) {
+    return this.avatars.choosePreset(user.id, body.preset, client);
+  }
+
+  @Delete("avatar")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Remove the profile picture or built-in avatar" })
+  removeAvatar(@CurrentUser() user: AuthUser, @Client() client: ClientInfo) {
+    return this.avatars.remove(user.id, client);
+  }
+
   @Get("settings")
   settings(@CurrentUser() user: AuthUser) {
     return this.users.settings(user.id);
@@ -343,5 +374,26 @@ class UsersController {
   }
 }
 
-@Module({ imports: [AuthModule], controllers: [UsersController], providers: [UsersService, AccountExportService, AccountIdentityService], exports: [UsersService] })
+/** Profile pictures are public by unguessable id, like any avatar on a payment page; they hold only re-encoded pixels. */
+@ApiTags("users")
+@Controller("avatars")
+class AvatarsController {
+  constructor(private readonly avatars: AvatarService) {}
+
+  @Get(":id")
+  @Public()
+  @ApiOperation({ summary: "A profile picture (image/webp). The URL changes whenever the picture does." })
+  async get(@Param("id") id: string, @Res() res: Response) {
+    const row = await this.avatars.get(id);
+    res.setHeader("Content-Type", row.contentType);
+    res.setHeader("Content-Length", String(row.bytes.length));
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("ETag", `"${row.sha256}"`);
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("Content-Disposition", "inline");
+    res.status(200).end(Buffer.from(row.bytes));
+  }
+}
+
+@Module({ imports: [AuthModule], controllers: [UsersController, AvatarsController], providers: [UsersService, AccountExportService, AccountIdentityService, AvatarService], exports: [UsersService] })
 export class UsersModule {}
