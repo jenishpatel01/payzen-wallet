@@ -216,6 +216,7 @@ model User {
   phoneVerifiedAt   DateTime?  @map("phone_verified_at")
 
   profile            UserProfile?
+  avatar             UserAvatar?
   settings           UserSettings?
   sessions           UserSession[]
   devices            Device[]
@@ -245,20 +246,23 @@ model User {
 }
 
 model UserProfile {
-  userId      String   @id @map("user_id") @db.Uuid
+  userId       String   @id @map("user_id") @db.Uuid
   /// PAYZEN payment identity (@username). Lower-case, unique, 3–20 chars [a-z0-9_].
-  username    String?  @unique
-  displayName String   @map("display_name")
-  firstName   String?  @map("first_name")
-  lastName    String?  @map("last_name")
+  username     String?  @unique
+  displayName  String   @map("display_name")
+  firstName    String?  @map("first_name")
+  lastName     String?  @map("last_name")
   /// What PAYZEN calls the user in greetings; not shown to other people
-  nickname    String?
-  bio         String?
-  location    String?
-  avatarUrl   String?  @map("avatar_url")
-  country     String?
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  nickname     String?
+  bio          String?
+  location     String?
+  /// Served path of the uploaded picture (/api/v1/avatars/:id), set by the server only
+  avatarUrl    String?  @map("avatar_url")
+  /// Built-in avatar key (see users/avatars.ts); null when a picture is uploaded or none is chosen
+  avatarPreset String?  @map("avatar_preset")
+  country      String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -371,6 +375,24 @@ model UserSession {
 }
 
 /// One-time codes/tokens: email verification, password reset, login OTP.
+/// The user's uploaded profile picture, re-encoded by the server (512×512 WebP, no metadata).
+/// One per user; a new upload replaces it under a new id, so its URL changes too.
+model UserAvatar {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @map("user_id") @db.Uuid
+  contentType String   @map("content_type")
+  bytes       Bytes
+  width       Int
+  height      Int
+  /// SHA-256 of `bytes`, hex
+  sha256      String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_avatars")
+}
+
 model AuthChallenge {
   id            String           @id @default(uuid()) @db.Uuid
   userId        String           @map("user_id") @db.Uuid
