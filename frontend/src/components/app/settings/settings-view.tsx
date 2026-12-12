@@ -2,10 +2,11 @@
 import { RippleAnchor, RippleLink } from "@/components/ui/ripple-button";
 
 import { useState } from "react";
-import { Bell, ChevronRight, Coins, Eye, Fingerprint, Globe2, KeyRound, Laptop, Palette, Pencil, Plus, ShieldCheck, User, Wallet as WalletIcon } from "lucide-react";
+import { Bell, ChevronRight, Coins, Eye, Fingerprint, Globe2, IdCard, KeyRound, Laptop, Palette, Pencil, Plus, ShieldCheck, User, Wallet as WalletIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Field, Input, Pill, Segmented, Select, Switch } from "@/components/ui/primitives";
 import { ProfileAvatar } from "@/components/app/profile-editor";
+import { AccountSection } from "@/components/app/settings/account-section";
 import { useProfile } from "@/lib/store/profile";
 import { Sheet } from "@/components/ui/sheet";
 import { Fiat } from "@/components/ui/amount";
@@ -23,6 +24,7 @@ import type { FiatCurrency, NetworkId } from "@/lib/types";
 
 const SECTIONS = [
   { id: "profile", label: "Profile", icon: User },
+  ...(BACKEND_ENABLED ? [{ id: "account", label: "Account", icon: IdCard }] : []),
   { id: "wallets", label: "Wallets", icon: WalletIcon },
   { id: "networks", label: "Networks", icon: Globe2 },
   { id: "currency", label: "Currency", icon: Coins },
@@ -109,6 +111,12 @@ export function SettingsView() {
             </div>
           </div>
         </Section>
+
+        {BACKEND_ENABLED && (
+          <Section id="account" title="Account" description="Your name, @username, email, phone and password. Saved to your PAYZEN account.">
+            <AccountSection />
+          </Section>
+        )}
 
         <Section id="wallets" title="Wallet management" description="Self-custody wallets live on your device. PAYZEN never holds your keys.">
           <ul className="space-y-2">
