@@ -61,6 +61,7 @@ export interface UserMe {
     location: string | null;
     country: string | null;
     avatarUrl: string | null;
+    avatarPreset?: string | null;
   };
   settings: UserSettingsDto | null;
 }
