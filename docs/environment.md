@@ -59,6 +59,9 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `MARKET_DATA_PROVIDER` / `MARKET_DATA_API_KEY` / `MARKET_DATA_PLAN` | key ✅ | `none` | | `coingecko` + key | `coingecko` + key |
 | `PRICE_STALE_SECONDS` | | `300` | | | |
 | `SWAP_PROVIDER` / `LIFI_API_KEY` / `LIFI_INTEGRATOR` | key ✅ | `none` | | | |
+| `AI_PROVIDER` / `ANTHROPIC_API_KEY` | key ✅ | `none` | | `anthropic` + key when wanted | as staging |
+| `AI_MODEL` / `AI_EFFORT` / `AI_MAX_TOKENS` / `AI_TIMEOUT_MS` | | `claude-opus-5-5` / `low` / `8000` / `60000` | | | |
+| `AI_DAILY_MESSAGE_LIMIT` / `AI_HISTORY_DAYS` | | `50` / `30` | | | |
 | `EMAIL_PROVIDER` / `EMAIL_PROVIDER_KEY` / `EMAIL_FROM` | key ✅ | `log` | `log` | `resend` + key | `resend` + key (`log` **refused**) |
 | `PUSH_PROVIDER` / `EXPO_ACCESS_TOKEN` | token ✅ | `none` | | `expo` | `expo` |
 | `METRICS_TOKEN` | ✅ | — (endpoint off) | optional | 32+ chars | 32+ chars |

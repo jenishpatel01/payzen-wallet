@@ -1,6 +1,7 @@
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Bot,
   ChartCandlestick,
   ChartPie,
   CreditCard,
@@ -25,6 +26,7 @@ export const APP_NAV = [
   { href: "/swap", label: "Swap", icon: Repeat2 },
   { href: "/payments", label: "Payments", icon: WalletCards },
   { href: "/copilot", label: "Copilot", icon: Sparkles },
+  { href: "/assistant", label: "PAYZEN AI", icon: Bot },
   { href: "/security", label: "Security", icon: ShieldCheck },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
@@ -38,6 +40,7 @@ export const MOBILE_NAV = [
 
 /** Extra destinations in the mobile action sheet (things the bottom bar has no room for). */
 export const MOBILE_MORE = [
+  { href: "/assistant", label: "PAYZEN AI", icon: Bot },
   { href: "/activity", label: "Activity", icon: History },
   { href: "/security", label: "Security", icon: ShieldCheck },
   { href: "/settings", label: "Settings", icon: Settings },

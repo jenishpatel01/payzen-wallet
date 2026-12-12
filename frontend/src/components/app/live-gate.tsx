@@ -11,7 +11,7 @@ import { startSettingsSync, useLive } from "@/lib/live/session";
 import { toast } from "@/lib/store/toast";
 
 /** Routes that work without a wallet (account-level screens). */
-const NO_WALLET_OK = ["/settings", "/security", "/notifications", "/markets", "/support"];
+const NO_WALLET_OK = ["/settings", "/security", "/notifications", "/markets", "/support", "/assistant"];
 const REFRESH_MS = 60_000;
 
 /**

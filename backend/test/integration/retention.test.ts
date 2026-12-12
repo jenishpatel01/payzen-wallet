@@ -37,6 +37,11 @@ describe("retention cleanup", () => {
     await db.notification.create({ data: { userId: user.id, kind: "SYSTEM", title: "t", body: "b", createdAt: ago(10) } });
     await db.pushToken.create({ data: { userId: user.id, deviceId: device.id, token: `ExponentPushToken[${randomUUID()}]`, platform: "IOS", disabledAt: ago(60) } });
     await db.pushToken.create({ data: { userId: user.id, deviceId: device.id, token: `ExponentPushToken[${randomUUID()}]`, platform: "IOS" } });
+    // PAYZEN AI history: one conversation idle past AI_HISTORY_DAYS (30 by default), one recent.
+    const staleChat = await db.aiConversation.create({ data: { userId: user.id, title: "old", updatedAt: ago(31) } });
+    await db.aiMessage.create({ data: { conversationId: staleChat.id, userId: user.id, role: "USER", content: "q" } });
+    const freshChat = await db.aiConversation.create({ data: { userId: user.id, title: "new", updatedAt: ago(2) } });
+    await db.aiMessage.create({ data: { conversationId: freshChat.id, userId: user.id, role: "USER", content: "q" } });
 
     const intent = (expiresAt: Date, consumedAt: Date | null = null) =>
       db.transactionIntent.create({
@@ -83,6 +88,7 @@ describe("retention cleanup", () => {
       swap_quotes: 1,
       notifications: 5, // three statements at batch size 2
       push_tokens: 1,
+      ai_conversations: 1, // its messages go with it
     });
 
     const db = ctx.prisma;
@@ -96,6 +102,8 @@ describe("retention cleanup", () => {
     expect(await db.auditLog.count({ where: { action: "test.old" } })).toBe(1);
     expect(await db.securityEvent.count()).toBe(1);
     expect(await db.notification.count()).toBe(1);
+    expect(await db.aiConversation.count()).toBe(1);
+    expect(await db.aiMessage.count()).toBe(1);
 
     const second = await svc.run(NOW);
     expect(Object.values(second).every((n) => n === 0)).toBe(true);

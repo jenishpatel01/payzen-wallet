@@ -152,6 +152,20 @@ const EnvSchema = z
     LIFI_API_KEY: z.string().optional(),
     LIFI_INTEGRATOR: z.string().default("payzen"),
 
+    /** PAYZEN AI assistant. "none": the assistant says it isn't set up (nothing is generated locally). */
+    AI_PROVIDER: z.enum(["none", "anthropic"]).default("none"),
+    /** Server-side only; never sent to clients. */
+    ANTHROPIC_API_KEY: z.string().optional(),
+    AI_MODEL: z.string().min(1).default("claude-opus-5-5"),
+    /** How much the model thinks before answering; "low" suits short chat answers */
+    AI_EFFORT: z.enum(["low", "medium", "high"]).default("low"),
+    AI_MAX_TOKENS: z.coerce.number().int().min(256).max(32_000).default(8_000),
+    AI_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(300_000).default(60_000),
+    /** Questions per user per rolling 24 hours */
+    AI_DAILY_MESSAGE_LIMIT: z.coerce.number().int().min(1).max(1_000).default(50),
+    /** Conversations are deleted this many days after their last message */
+    AI_HISTORY_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+
     EMAIL_PROVIDER: z.enum(["log", "resend"]).default("log"),
     EMAIL_PROVIDER_KEY: z.string().optional(),
     EMAIL_FROM: z.string().default("PAYZEN <no-reply@payzen.local>"),
@@ -167,6 +181,8 @@ const EnvSchema = z
         ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER"], message: "'log' is development-only; configure a real provider" });
       if (env.CORS_ORIGINS.length === 0) ctx.addIssue({ code: "custom", path: ["CORS_ORIGINS"], message: "required in production" });
     }
+    if (env.AI_PROVIDER === "anthropic" && !env.ANTHROPIC_API_KEY)
+      ctx.addIssue({ code: "custom", path: ["ANTHROPIC_API_KEY"], message: "required when AI_PROVIDER=anthropic" });
     if (env.MFA_ENCRYPTION_KEY && env.MFA_ENCRYPTION_KEY === env.SESSION_SECRET)
       ctx.addIssue({ code: "custom", path: ["MFA_ENCRYPTION_KEY"], message: "must differ from SESSION_SECRET" });
     if (env.MFA_ENCRYPTION_KEY_PREVIOUS && !env.MFA_ENCRYPTION_KEY)

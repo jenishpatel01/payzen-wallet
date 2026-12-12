@@ -3,7 +3,7 @@ import { RippleLink } from "@/components/ui/ripple-button";
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, Repeat2, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Bot, Repeat2, ShieldCheck, Sparkles } from "lucide-react";
 import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, ChangeText, Segmented } from "@/components/ui/primitives";
@@ -459,6 +459,12 @@ function CopilotCard() {
             </RippleLink>
           ))}
         </div>
+        {BACKEND_ENABLED && (
+          <Link href="/assistant" className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-soft hover:text-ink">
+            <Bot className="size-4" /> Ask PAYZEN AI about crypto and your account
+            <ArrowRight className="size-3.5" />
+          </Link>
+        )}
       </div>
     </Card>
   );

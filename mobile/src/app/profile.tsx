@@ -107,6 +107,8 @@ export default function Profile() {
         <Row title="Payment Center" subtitle="@username, requests, links, schedules" left={icon(AtSign)} onPress={() => router.push("/payments")} />
         <Divider inset={48} />
         <Row title="Transaction Copilot" subtitle="Check a transaction before you sign" left={icon(Sparkles)} onPress={() => router.push("/copilot")} />
+        <Divider inset={48} />
+        <Row title="PAYZEN AI" subtitle="Ask about crypto and your account" left={icon(Info)} onPress={() => router.push("/assistant")} />
       </Group>
 
       <Group title="Security & privacy">
