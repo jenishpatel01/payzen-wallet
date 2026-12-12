@@ -244,7 +244,10 @@ export class ManualPortfolioService {
     let unrealizedTotal = new Decimal(0);
     let unrealizedCost = new Decimal(0);
     let realizedTotal = new Decimal(0);
-    let pnlComplete = true;
+    // Each total says separately whether something is missing from it.
+    let investedComplete = true;
+    let unrealizedComplete = true;
+    let realizedComplete = true;
     let change24h = new Decimal(0);
 
     const manual = await Promise.all(
@@ -282,14 +285,20 @@ export class ManualPortfolioService {
           const toDisplay = h.costCurrency === currency ? new Decimal(1) : fx?.rate ?? null;
           if (toDisplay) {
             invested = invested.add(pos.invested.mul(toDisplay));
+            if (!pos.basisComplete) investedComplete = false;
             if (pos.realizedComplete) realizedTotal = realizedTotal.add(pos.realizedPnl.mul(toDisplay));
-            else pnlComplete = false;
+            else realizedComplete = false;
             if (pnl) {
               pnlDisplay = pnl.pnl.mul(toDisplay);
               unrealizedTotal = unrealizedTotal.add(pnlDisplay);
               unrealizedCost = unrealizedCost.add(pos.costBasis.mul(toDisplay));
-            } else if (pos.quantity.gt(0)) pnlComplete = false;
-          } else pnlComplete = false;
+            } else if (pos.quantity.gt(0)) unrealizedComplete = false;
+          } else {
+            // No exchange rate into the display currency: nothing of this holding can be added.
+            investedComplete = false;
+            if (pos.quantity.gt(0)) unrealizedComplete = false;
+            if (!pos.realizedComplete || !pos.realizedPnl.isZero()) realizedComplete = false;
+          }
         }
 
         return {
@@ -354,14 +363,14 @@ export class ManualPortfolioService {
         partial: manualPartial || onChain.partial,
         manual: { value: money(manualTotal, dp), partial: manualPartial, count: manual.length },
         onChain: { value: money(onChainTotal, dp), partial: onChain.partial, count: onChainHoldings.length },
-        invested: { value: money(invested, dp), complete: pnlComplete, basis: "Priced purchases including fees, converted at today's exchange rate" },
+        invested: { value: money(invested, dp), complete: investedComplete, basis: "Priced purchases including fees, converted at today's exchange rate" },
         unrealizedPnl: {
           value: money(unrealizedTotal, dp),
           pct: unrealizedCost.gt(0) ? money(unrealizedTotal.div(unrealizedCost).mul(100), 2) : null,
-          complete: pnlComplete,
+          complete: unrealizedComplete,
           basis: "Average-cost method on manual holdings with a complete cost basis. Connected-wallet balances have no recorded cost.",
         },
-        realizedPnl: { value: money(realizedTotal, dp), complete: pnlComplete },
+        realizedPnl: { value: money(realizedTotal, dp), complete: realizedComplete },
         change24h: { value: money(totalChange, dp), pct: before.gt(0) ? money(totalChange.div(before).mul(100), 2) : null, basis: "Provider 24h price change on crypto held now. Cash and exchange-rate moves are not included." },
       },
       holdings: [...manual, ...onChainHoldings],
