@@ -58,6 +58,7 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `INDEXER_ENABLED` + `INDEXER_*` | | `false` | | `true` once RPC plans are sized | as staging |
 | `MARKET_DATA_PROVIDER` / `MARKET_DATA_API_KEY` / `MARKET_DATA_PLAN` | key ✅ | `none` | | `coingecko` + key | `coingecko` + key |
 | `PRICE_STALE_SECONDS` | | `300` | | | |
+| `FX_STALE_SECONDS` | | `21600` | | | |
 | `SWAP_PROVIDER` / `LIFI_API_KEY` / `LIFI_INTEGRATOR` | key ✅ | `none` | | | |
 | `EMAIL_PROVIDER` / `EMAIL_PROVIDER_KEY` / `EMAIL_FROM` | key ✅ | `log` | `log` | `resend` + key | `resend` + key (`log` **refused**) |
 | `PUSH_PROVIDER` / `EXPO_ACCESS_TOKEN` | token ✅ | `none` | | `expo` | `expo` |

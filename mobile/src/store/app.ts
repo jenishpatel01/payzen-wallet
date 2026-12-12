@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { prefsStorage } from "@/lib/storage";
+import type { FiatCurrency as Currency } from "@/lib/currencies";
 
 export type DataMode = "none" | "preview" | "live";
 export type Appearance = "dark" | "system" | "light";
-export type Currency = "USD" | "EUR" | "GBP" | "INR" | "AED" | "SGD";
+export type { FiatCurrency as Currency } from "@/lib/currencies";
 
 interface AppState {
   hydrated: boolean;

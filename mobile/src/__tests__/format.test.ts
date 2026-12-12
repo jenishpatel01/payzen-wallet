@@ -64,3 +64,12 @@ describe("market numbers", () => {
     expect(compactFiat("950000", "USD")).toBe("$950,000.00");
   });
 });
+
+describe("fiat in every catalogue currency", () => {
+  it("uses ISO minor units (none for JPY and KRW)", () => {
+    expect(fiat("1500.6", "JPY")).toBe("¥1,501");
+    expect(fiat("250000.4", "KRW")).toBe("₩250,000");
+    expect(fiat("12.345", "CHF")).toBe("CHF 12.35");
+    expect(fiat("99.5", "CAD")).toBe("CA$99.50");
+  });
+});

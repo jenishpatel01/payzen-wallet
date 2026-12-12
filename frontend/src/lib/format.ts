@@ -1,7 +1,12 @@
-import type { FiatCurrency } from "@/lib/types";
+import { BACKEND_ENABLED } from "@/lib/api/client";
+import { currencyDecimals, type FiatCurrency } from "@/lib/currencies";
+import { liveRate } from "@/lib/live/fx";
 
-/** Display FX rates against USD. Demo values only; real rates come from the backend. */
-export const FX: Record<FiatCurrency, number> = {
+/**
+ * Illustrative USD rates for the offline demo only. Live mode never uses them: it scales by the
+ * provider rate from /fx/rates, and shows USD when there is none (see displayRate).
+ */
+const DEMO_FX: Partial<Record<FiatCurrency, number>> = {
   USD: 1,
   EUR: 0.92,
   GBP: 0.79,
@@ -12,21 +17,33 @@ export const FX: Record<FiatCurrency, number> = {
 
 const fiatCache = new Map<string, Intl.NumberFormat>();
 
+/**
+ * The rate used to show a USD amount in `currency`. When no real rate is known (live mode) or no
+ * demo rate exists (demo mode), the amount is shown unconverted in USD instead of guessing.
+ */
+export function displayRate(currency: FiatCurrency): { rate: number; currency: FiatCurrency } {
+  const rate = BACKEND_ENABLED ? liveRate(currency) : (DEMO_FX[currency] ?? null);
+  return rate === null ? { rate: 1, currency: "USD" } : { rate, currency };
+}
+
 export function formatFiat(
   usd: number,
   currency: FiatCurrency = "USD",
   opts: { compact?: boolean; decimals?: number; signed?: boolean } = {},
 ) {
-  const value = usd * FX[currency];
-  const key = `${currency}-${opts.compact}-${opts.decimals}`;
+  const shown = displayRate(currency);
+  currency = shown.currency;
+  const value = usd * shown.rate;
+  const dp = opts.decimals ?? currencyDecimals(currency);
+  const key = `${currency}-${opts.compact}-${dp}`;
   let nf = fiatCache.get(key);
   if (!nf) {
     nf = new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
       notation: opts.compact ? "compact" : "standard",
-      minimumFractionDigits: opts.compact ? 0 : (opts.decimals ?? 2),
-      maximumFractionDigits: opts.compact ? 2 : (opts.decimals ?? 2),
+      minimumFractionDigits: opts.compact ? 0 : dp,
+      maximumFractionDigits: opts.compact ? 2 : dp,
     });
     fiatCache.set(key, nf);
   }

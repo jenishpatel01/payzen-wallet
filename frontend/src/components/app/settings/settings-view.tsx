@@ -20,6 +20,8 @@ import { webNetworkId } from "@/lib/live/networks";
 import { walletValue } from "@/lib/portfolio";
 import { shortAddress, timeAgo } from "@/lib/format";
 import type { FiatCurrency, NetworkId } from "@/lib/types";
+import { DEMO_CURRENCIES, FIAT_CATALOGUE } from "@/lib/currencies";
+import { useFx } from "@/lib/live/fx";
 
 const SECTIONS = [
   { id: "profile", label: "Profile", icon: User },
@@ -174,17 +176,19 @@ export function SettingsView() {
           </div>
         </Section>
 
-        <Section id="currency" title="Currency preferences" description="Every balance and fee is shown in this currency.">
+        <Section id="currency" title="Currency preferences" description="Every balance and fee is shown in this currency. Your holdings keep their own currency; only the display changes.">
           <div className="max-w-xs">
             <Field label="Display currency" htmlFor="fiat">
               <Select id="fiat" value={prefs.currency} onChange={(e) => prefs.setCurrency(e.target.value as FiatCurrency)}>
-                {(["USD", "EUR", "GBP", "INR", "AED", "SGD"] as FiatCurrency[]).map((c) => (
-                  <option key={c}>{c}</option>
+                {FIAT_CATALOGUE.filter((c) => BACKEND_ENABLED || DEMO_CURRENCIES.includes(c.code)).map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} · {c.name}
+                  </option>
                 ))}
               </Select>
             </Field>
           </div>
-          <p className="mt-2 text-[12.5px] text-ink-muted">Demo exchange rates. Live rates would come from the pricing service.</p>
+          <CurrencyRateNote currency={prefs.currency} />
         </Section>
 
         <Section id="security" title="Security settings">
@@ -334,5 +338,25 @@ function LiveNetworkStatus() {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Where the display rate comes from, or why there is none (values then stay in USD). */
+function CurrencyRateNote({ currency }: { currency: FiatCurrency }) {
+  const rate = useFx((s) => s.rates[currency]);
+  const status = useFx((s) => s.status);
+  if (!BACKEND_ENABLED) return <p className="mt-2 text-[12.5px] text-ink-muted">Demo mode uses illustrative rates. Signed in, rates come from the market-data provider.</p>;
+  if (currency === "USD") return <p className="mt-2 text-[12.5px] text-ink-muted">Values are priced in USD directly.</p>;
+  if (!rate)
+    return (
+      <p className="mt-2 text-[12.5px] text-warning" role="status">
+        {status === "loading" ? "Loading the exchange rate…" : `No ${currency} rate is available right now, so values are shown in USD.`}
+      </p>
+    );
+  return (
+    <p className="mt-2 text-[12.5px] text-ink-muted">
+      1 USD = {rate.rate.replace(/(\.\d{4})\d+$/, "$1")} {currency} · {rate.source} · updated {timeAgo(rate.asOf)}
+      {rate.stale && <span className="ml-1 text-warning">(stale: the provider has not updated it recently)</span>}
+    </p>
   );
 }
