@@ -232,6 +232,8 @@ model User {
   auditLogs          AuditLog[]
   idempotencyKeys    IdempotencyKey[]
   portfolioSnapshots PortfolioSnapshot[]
+  aiConversations    AiConversation[]
+  aiMessages         AiMessage[]
 
   @@index([status])
   @@map("users")
@@ -1044,6 +1046,51 @@ model ChainTransfer {
   @@unique([networkId, txHash, eventIndex, toAddress])
   @@index([status, networkId])
   @@map("chain_transfers")
+}
+
+enum AiMessageRole {
+  USER
+  ASSISTANT
+  /// A note from PAYZEN, not the model (for example: the provider declined)
+  NOTICE
+}
+
+/// PAYZEN assistant conversations. Deleted by the retention job AI_HISTORY_DAYS after the last
+/// message, by the user at any time, and with the account.
+model AiConversation {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String        @id @default(uuid()) @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  role           AiMessageRole
+  /// Stored after secrets were removed; never the original text
+  content        String
+  /// Kinds of secret removed from a user message (recovery_phrase, private_key, …)
+  redacted       String[]      @default([])
+  /// Which provider and model wrote an ASSISTANT message
+  provider       String?
+  model          String?
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([userId, role, createdAt])
+  @@map("ai_messages")
 }
 
 model PortfolioSnapshot {
