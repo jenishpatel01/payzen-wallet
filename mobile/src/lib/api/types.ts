@@ -44,12 +44,14 @@ export interface UserMe {
     location: string | null;
     country: string | null;
     avatarUrl: string | null;
+    avatarPreset?: string | null;
   };
   settings: UserSettings | null;
 }
 
 export type UsernameAvailability = { username: string; available: boolean; reason: "invalid" | "reserved" | "taken" | "current" | null };
 export type PhoneCountry = { country: string; callingCode: string; name: string };
+export type AvatarState = { avatarUrl: string | null; avatarPreset: string | null };
 
 export interface Network {
   id: string;

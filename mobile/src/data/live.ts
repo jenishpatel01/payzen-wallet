@@ -187,7 +187,7 @@ export const live = {
 
   async profile(signal?: AbortSignal): Promise<Profile> {
     const me = await E.users.me({ signal });
-    return { displayName: me.profile.displayName, username: me.profile.username, email: me.email };
+    return { displayName: me.profile.displayName, username: me.profile.username, email: me.email, avatarUrl: me.profile.avatarUrl, avatarPreset: me.profile.avatarPreset ?? null };
   },
 
   async networks(signal?: AbortSignal): Promise<NetworkItem[]> {
