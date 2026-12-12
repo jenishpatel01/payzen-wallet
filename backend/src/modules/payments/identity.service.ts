@@ -44,6 +44,7 @@ export class IdentityService {
       username,
       displayName: profile.displayName,
       avatarUrl: profile.avatarUrl,
+      avatarPreset: profile.avatarPreset,
       addresses: Object.fromEntries(Object.entries(receive).map(([f, a]) => [f.toLowerCase(), displayAddress(f as ChainFamily, a)])),
       address: family ? (receive[family] ?? null) : null,
     };

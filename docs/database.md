@@ -60,11 +60,11 @@ erDiagram
   asset_prices }o..o{ supported_assets : "price_source_id"
 ```
 
-## Tables (31)
+## Tables (32)
 
 | Group | Tables |
 | --- | --- |
-| Identity | `users`, `user_profiles`, `user_settings`, `user_sessions`, `connected_devices`, `auth_challenges` |
+| Identity | `users`, `user_profiles`, `user_avatars`, `user_settings`, `user_sessions`, `connected_devices`, `auth_challenges` |
 | Chains | `blockchain_networks`, `supported_assets`, `asset_prices` |
 | Wallets | `wallets`, `wallet_accounts`, `wallet_ownership_challenges`, `wallet_assets` |
 | Transactions | `transaction_intents`, `transactions`, `transaction_events` |
@@ -110,8 +110,8 @@ nothing, two concurrent runs split the work without errors.
 
 **Account erasure** (`account-erasure` job, same schedule as the cleanup): once a deactivated
 account is past the grace period, one transaction per account replaces the email with
-`erased+<id>@invalid` (so the address can register again) and blanks the password hash and the
-profile. It deletes devices, sessions, push tokens, codes, two-step verification, the address book,
+`erased+<id>@invalid` (so the address can register again) and blanks the password hash, the phone
+number and the profile. It deletes the profile picture, devices, sessions, push tokens, codes, two-step verification, the address book,
 connected apps, notifications, idempotency records and portfolio snapshots. It removes the notes
 on transactions and payment requests and the names of wallets, accounts, payment links and
 recurring payments, and it switches off links and recurring payments. Wallet addresses and financial

@@ -194,6 +194,10 @@ export interface Profile {
   displayName: string;
   username: string | null;
   email: string | null;
+  /** Uploaded picture path (/api/v1/avatars/:id) */
+  avatarUrl?: string | null;
+  /** Built-in avatar key (lib/avatar-presets.ts) */
+  avatarPreset?: string | null;
 }
 
 export interface NetworkItem {

@@ -13,6 +13,8 @@ import { useSession } from "@/store/session";
 import { radius, space, useTheme } from "@/theme";
 import { Card, Divider, PressScale, Row, Screen, Sheet, Txt } from "@/components/ui";
 import { useProfile } from "@/data/hooks";
+import { Avatar } from "@/components/Avatar";
+import { AvatarSheet } from "@/components/AvatarSheet";
 import { resetLiveCache } from "@/data/live";
 
 const CURRENCIES: Currency[] = ["USD", "EUR", "GBP", "INR", "AED", "SGD"];
@@ -33,14 +35,13 @@ export default function Profile() {
   const app = useApp();
   const session = useSession();
   const profile = useProfile();
-  const [sheet, setSheet] = useState<"currency" | "appearance" | null>(null);
+  const [sheet, setSheet] = useState<"currency" | "appearance" | "avatar" | null>(null);
   const [bio, setBio] = useState<BiometricSupport | null>(null);
   useEffect(() => {
     biometricSupport().then(setBio).catch(() => undefined);
   }, []);
 
   const p = profile.data;
-  const initials = (p?.displayName ?? "PZ").split(" ").map((x) => x[0]).join("").slice(0, 2).toUpperCase();
   const icon = (I: typeof Wallet, color = c.textSecondary) => <I size={20} color={color} />;
 
   const toggleBiometricLock = async (v: boolean) => {
@@ -79,11 +80,15 @@ export default function Profile() {
   return (
     <Screen title="Profile">
       <Card style={styles.idCard}>
-        <View style={[styles.avatar, { backgroundColor: c.accentSoft }]}>
-          <Txt v="title2" c="accent">
-            {initials}
-          </Txt>
-        </View>
+        <PressScale
+          onPress={() => setSheet("avatar")}
+          disabled={app.mode !== "live"}
+          accessibilityRole="button"
+          accessibilityLabel="Change profile picture"
+          accessibilityState={{ disabled: app.mode !== "live" }}
+        >
+          <Avatar name={p?.displayName ?? "PAYZEN"} url={p?.avatarUrl} preset={p?.avatarPreset} size={56} />
+        </PressScale>
         <View style={{ flex: 1, gap: 2 }}>
           <Txt v="title3">{p?.displayName ?? "—"}</Txt>
           <Txt v="small" c="textSecondary">
@@ -155,6 +160,8 @@ export default function Profile() {
         </Txt>
       </PressScale>
 
+      {app.mode === "live" && <AvatarSheet visible={sheet === "avatar"} onClose={() => setSheet(null)} profile={p} />}
+
       <Sheet visible={sheet === "currency"} onClose={() => setSheet(null)} title="Display currency">
         {CURRENCIES.map((cur) => (
           <Row
@@ -202,6 +209,5 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 
 const styles = StyleSheet.create({
   idCard: { flexDirection: "row", alignItems: "center", gap: space.md },
-  avatar: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
   signOut: { flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", minHeight: 52, borderRadius: radius.lg, marginTop: space.xxl },
 });

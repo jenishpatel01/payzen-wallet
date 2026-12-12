@@ -11,7 +11,7 @@ export const ERASED_DISPLAY_NAME = "Deleted user";
  * (DP-2, docs/database.md#retention). Runs with the retention job.
  *
  * Removed or blanked: email (replaced by a non-routable placeholder, so the address can register
- * again), password hash, phone number, profile (username, names, nickname, bio, location, avatar, country), devices,
+ * again), password hash, phone number, profile (username, names, nickname, bio, location, avatar and uploaded picture, country), devices,
  * sessions, push tokens, codes, two-step verification, address book, connected apps,
  * notifications, idempotency records, portfolio snapshots, notes on transactions and payment
  * requests, and the names given to wallets, accounts, payment links and recurring payments.
@@ -64,7 +64,8 @@ export class AccountErasureService {
         where: { id: userId },
         data: { email: `erased+${userId}@invalid`, passwordHash: "!erased", emailVerifiedAt: null, phoneE164: null, phoneVerifiedAt: null, failedLoginCount: 0, lockedUntil: null, erasedAt: now },
       });
-      await tx.userProfile.updateMany({ where: { userId }, data: { username: null, displayName: ERASED_DISPLAY_NAME, firstName: null, lastName: null, nickname: null, bio: null, location: null, avatarUrl: null, country: null } });
+      await tx.userProfile.updateMany({ where: { userId }, data: { username: null, displayName: ERASED_DISPLAY_NAME, firstName: null, lastName: null, nickname: null, bio: null, location: null, avatarUrl: null, avatarPreset: null, country: null } });
+      await tx.userAvatar.deleteMany({ where: { userId } });
 
       // Sessions and push tokens reference devices, so they go first.
       await tx.userSession.deleteMany({ where: { userId } });
