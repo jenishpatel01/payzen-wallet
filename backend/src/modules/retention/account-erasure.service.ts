@@ -78,6 +78,7 @@ export class AccountErasureService {
       await tx.notification.deleteMany({ where: { userId } });
       await tx.idempotencyKey.deleteMany({ where: { userId } });
       await tx.portfolioSnapshot.deleteMany({ where: { userId } });
+      await tx.aiConversation.deleteMany({ where: { userId } }); // messages go with them
 
       await tx.transaction.updateMany({ where: { userId }, data: { note: null } });
       await tx.paymentRequest.updateMany({ where: { requesterId: userId }, data: { note: null } });
