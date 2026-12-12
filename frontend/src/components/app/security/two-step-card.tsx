@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Copy, KeyRound, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, Field, Input, Pill } from "@/components/ui/primitives";
+import { Card, CardHeader, Pill } from "@/components/ui/primitives";
 import { Sheet } from "@/components/ui/sheet";
 import { mfaApi } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/client";
 import type { MfaStatus } from "@/lib/api/types";
 import { toast } from "@/lib/store/toast";
+import { AuthenticatorCodeField } from "@/components/app/authenticator-code-field";
 
 type Step = { kind: "setup"; secret: string; otpauthUri: string } | { kind: "codes"; codes: string[] } | { kind: "confirm"; action: "disable" | "regenerate" } | null;
 
@@ -71,6 +72,7 @@ export function TwoStepCard() {
         setStep({ kind: "codes", codes: r.backupCodes });
       }
     } catch (err) {
+      setCode("");
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -154,9 +156,7 @@ export function TwoStepCard() {
                 {step.action === "disable" ? "Signing in will need only your password and, on new devices, an emailed code." : "Your current backup codes will stop working."} Enter a code from your authenticator app or a backup code.
               </p>
             )}
-            <Field label={step?.kind === "setup" ? "6-digit code" : "Authenticator or backup code"} htmlFor="mfa-code" error={error ?? undefined}>
-              <Input id="mfa-code" value={code} onChange={(e) => setCode(e.target.value)} inputMode={step?.kind === "setup" ? "numeric" : "text"} autoComplete="one-time-code" disabled={busy} autoFocus />
-            </Field>
+            <AuthenticatorCodeField id="mfa-code" value={code} onChange={(v) => { setCode(v); setError(null); }} error={error} status={busy ? "verifying" : "idle"} disabled={busy} allowBackup={step?.kind !== "setup"} />
             <Button type="submit" block loading={busy} disabled={!code.trim()} variant={step?.kind === "confirm" && step.action === "disable" ? "destructive" : undefined}>
               {step?.kind === "setup" ? "Turn on" : step?.kind === "confirm" && step.action === "disable" ? "Turn off" : "Replace codes"}
             </Button>

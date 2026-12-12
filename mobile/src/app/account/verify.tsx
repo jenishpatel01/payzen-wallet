@@ -1,28 +1,27 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import { errorMessage } from "@/lib/api/client";
 import { auth } from "@/lib/api/endpoints";
 import { haptic } from "@/lib/haptics";
 import { useApp } from "@/store/app";
 import { useSession } from "@/store/session";
-import { fonts, radius, space, useTheme } from "@/theme";
-import { Button, Field, Screen, Txt } from "@/components/ui";
+import { space } from "@/theme";
+import { Button, Field, GlassOTP, Screen, Txt, type GlassOTPInput, type GlassOTPStatus } from "@/components/ui";
 
 /** 6-digit code: email verification (mode=email), authenticator app (mode=mfa, or a backup code) or new-device sign-in (challenge). */
 export default function Verify() {
-  const { c } = useTheme();
   const { email = "", mode, challenge, next } = useLocalSearchParams<{ email?: string; mode?: string; challenge?: string; next?: string }>();
   const setSignedIn = useSession((s) => s.setSignedIn);
   const setMode = useApp((s) => s.setMode);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<GlassOTPStatus>("idle");
   const [left, setLeft] = useState(30);
   const mfa = mode === "mfa";
   const [useBackup, setUseBackup] = useState(false);
   const [backup, setBackup] = useState("");
-  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const input = useRef<GlassOTPInput>(null);
 
   useEffect(() => {
     if (left <= 0) return;
@@ -33,6 +32,7 @@ export default function Verify() {
   const verify = async (value: string) => {
     setLoading(true);
     setError(null);
+    setStatus("verifying");
     try {
       const r =
         mode === "email"
@@ -42,6 +42,7 @@ export default function Verify() {
             : await auth.verifyLogin({ challengeId: challenge ?? "", code: value });
       await auth.session();
       if (r.status === "AUTHENTICATED") setSignedIn(r.user.email);
+      setStatus("success");
       haptic.success();
       if (next) return router.replace(next as never);
       setMode("live");
@@ -49,16 +50,12 @@ export default function Verify() {
     } catch (e) {
       haptic.error();
       setError(errorMessage(e, "That code isn't right."));
+      setStatus("error");
       setCode("");
       input.current?.focus();
     } finally {
       setLoading(false);
     }
-  };
-  const onChange = (v: string) => {
-    const d = v.replace(/\D/g, "").slice(0, 6);
-    setCode(d);
-    if (d.length === 6) void verify(d);
   };
 
   return (
@@ -87,31 +84,20 @@ export default function Verify() {
       {mfa && useBackup ? (
         <Field label="Backup code" value={backup} onChangeText={setBackup} autoCapitalize="characters" autoComplete="one-time-code" placeholder="XXXXX-XXXXX" error={error ?? undefined} onSubmitEditing={() => verify(backup.trim())} autoFocus />
       ) : (
-        <View style={styles.boxes}>
-          <TextInput
-            ref={input}
-            value={code}
-            onChangeText={onChange}
-            keyboardType="number-pad"
-            textContentType="oneTimeCode"
-            autoComplete="one-time-code"
-            maxLength={6}
-            autoFocus
-            style={styles.hidden}
-            accessibilityLabel="Verification code"
-          />
-          {Array.from({ length: 6 }).map((_, i) => (
-            <View key={i} style={[styles.box, { backgroundColor: c.surface, borderColor: error ? c.negative : code.length === i ? c.accent : c.border }]} onTouchEnd={() => input.current?.focus()}>
-              <Txt style={{ fontFamily: fonts.mono, fontSize: 24 }}>{code[i] ?? ""}</Txt>
-            </View>
-          ))}
-        </View>
+        <GlassOTP
+          ref={input}
+          value={code}
+          onChange={(v) => {
+            setCode(v);
+            if (status === "error") setStatus("idle");
+          }}
+          onComplete={(v) => void verify(v)}
+          status={status}
+          message={status === "success" ? "Verified" : error}
+          label="Verification code"
+          autoFocus
+        />
       )}
-      {error && !(mfa && useBackup) ? (
-        <Txt v="small" c="negative" style={{ marginTop: space.md }} accessibilityLiveRegion="polite">
-          {error}
-        </Txt>
-      ) : null}
       {mfa ? (
         <Button
           label={useBackup ? "Use your authenticator app" : "Use a backup code instead"}
@@ -119,6 +105,7 @@ export default function Verify() {
           onPress={() => {
             setUseBackup((v) => !v);
             setError(null);
+            setStatus("idle");
           }}
           style={{ marginTop: space.lg }}
         />
@@ -140,8 +127,3 @@ export default function Verify() {
   );
 }
 
-const styles = StyleSheet.create({
-  boxes: { flexDirection: "row", gap: space.sm, justifyContent: "space-between" },
-  box: { flex: 1, aspectRatio: 0.82, maxHeight: 64, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  hidden: { position: "absolute", opacity: 0, width: 1, height: 1 },
-});
