@@ -30,7 +30,8 @@ const REASON: Record<string, string> = {
   BALANCE_NOT_LOADED: "Balance not loaded yet",
   LEDGER_INVALID: "Ledger needs a correction",
 };
-const SLICE = ["#00C987", "#8FF0C9", "#101313", "#A6B0AC", "#1B2220", "#D6F7E9", "#4F5754"];
+/** Brand colours as theme variables, so the dark slices turn light in dark mode instead of vanishing. */
+const SLICE = ["var(--color-emerald)", "var(--color-mint)", "var(--color-ink)", "var(--color-silver)", "var(--color-emerald-deep)", "var(--color-ink-soft)", "var(--color-ink-muted)"];
 type Filter = "all" | "manual" | "on_chain";
 
 /** Loads on mount and whenever `currency` or `version` changes; keeps the last result while reloading. */
