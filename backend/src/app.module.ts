@@ -22,6 +22,7 @@ import { FxModule } from "./modules/market/fx.module.js";
 import { WalletsModule } from "./modules/wallets/wallets.module.js";
 import { TransactionsModule } from "./modules/transactions/transactions.module.js";
 import { PaymentsModule } from "./modules/payments/payments.module.js";
+import { ManualPortfolioModule } from "./modules/portfolio/manual-portfolio.module.js";
 import { PortfolioModule } from "./modules/portfolio/portfolio.module.js";
 import { CopilotModule } from "./modules/copilot/copilot.module.js";
 import { SecurityModule } from "./modules/security/security.module.js";
@@ -56,6 +57,7 @@ const env = loadEnv();
     TransactionsModule,
     PaymentsModule,
     PortfolioModule,
+    ManualPortfolioModule,
     CopilotModule,
     SecurityModule,
     NotificationsModule,
