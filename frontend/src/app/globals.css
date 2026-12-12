@@ -346,12 +346,20 @@
   animation: pz-drift var(--glow-dur, 9s) ease-in-out var(--glow-delay, 0s) infinite alternate;
   will-change: transform, opacity;
 }
+/* Reduced motion follows the in-app Motion setting, mirrored on <html data-motion>: "reduced" always
+   reduces, "full" ignores the OS flag, "system" (or no attribute) follows the OS. Each media block
+   below has a twin for the "reduced" setting. */
 @media (prefers-reduced-motion: reduce) {
-  .pz-flow-border::before,
-  .pz-flow-border::after,
-  .pz-glow {
+  :root:not([data-motion="full"]) .pz-flow-border::before,
+  :root:not([data-motion="full"]) .pz-flow-border::after,
+  :root:not([data-motion="full"]) .pz-glow {
     animation: none !important;
   }
+}
+:root[data-motion="reduced"] .pz-flow-border::before,
+:root[data-motion="reduced"] .pz-flow-border::after,
+:root[data-motion="reduced"] .pz-glow {
+  animation: none !important;
 }
 
 /* Footer wordmark: light flows through the letters, with a blurred copy glowing behind them. */
@@ -393,10 +401,14 @@
   animation-direction: reverse;
 }
 @media (prefers-reduced-motion: reduce) {
-  .pz-wordmark-fill,
-  .pz-wordmark-glow {
+  :root:not([data-motion="full"]) .pz-wordmark-fill,
+  :root:not([data-motion="full"]) .pz-wordmark-glow {
     animation: none !important;
   }
+}
+:root[data-motion="reduced"] .pz-wordmark-fill,
+:root[data-motion="reduced"] .pz-wordmark-glow {
+  animation: none !important;
 }
 
 /* Brand intro cover: only painted on a first visit, before React mounts. */
@@ -413,13 +425,20 @@ html[data-intro="play"] .pz-intro-cover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :root:not([data-motion="full"]) *,
+  :root:not([data-motion="full"]) *::before,
+  :root:not([data-motion="full"]) *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
   }
+}
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
 }
 /* Theme toggler (Magic UI): disable the default cross-fade so the circular reveal is the only motion. */
 ::view-transition-old(root),
@@ -446,7 +465,10 @@ html[data-magicui-theme-vt="active"]::view-transition-new(root) {
 /* Button ripples must stay visible when the OS "reduce motion" flag is on (the in-app Motion = Reduced
    setting is what switches them off), so give them back their real duration. */
 @media (prefers-reduced-motion: reduce) {
-  .pz-ripple-dot {
+  :root:not([data-motion="full"]) .pz-ripple-dot {
     animation-duration: var(--duration, 650ms) !important;
   }
+}
+:root[data-motion="reduced"] .pz-ripple-dot {
+  animation-duration: var(--duration, 650ms) !important;
 }
