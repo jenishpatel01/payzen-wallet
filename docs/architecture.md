@@ -98,6 +98,7 @@ In-process schedulers (Nest `SchedulerRegistry`), all off when `JOBS_ENABLED=fal
 | Transaction monitor | `TX_MONITOR_INTERVAL_MS` (10 s) | Claims batches with `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED)`; safe with several instances; rebroadcasts `SUBMITTED` payloads after RPC outages |
 | Payment request expiry + recurring due executions | 60 s | Idempotent (`unique(rule_id, scheduled_for)`) |
 | Portfolio snapshots | hourly | One row per user per UTC day (`unique`) |
+| Portfolio value points | hourly | My Portfolio total per user in their display currency (`unique` per hour); hourly points older than 8 days are thinned to the 00:00 UTC one |
 | Bridge status | 30 s | Only when a swap provider is configured |
 
 Every job runs through `JobsService` ([`src/infra/jobs.service.ts`](../backend/src/infra/jobs.service.ts)): a run never throws (failures are logged with the job name and counted), overlapping runs of the same job are skipped, and per-job status (runs, failures, failure streak, last success, last error class) is exposed in `GET /admin/system` and as Prometheus metrics ([operations.md](operations.md#metrics)). Before Phase 4 the indexer ran as `setInterval(() => void tick())` without an outer catch, so a database error mid-tick was an unhandled rejection that terminated the process.
