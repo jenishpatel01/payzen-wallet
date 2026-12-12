@@ -564,7 +564,7 @@ function TransferSheet({
           <span className={raw ? "text-neutral-900" : "text-neutral-300"}>{shown}</span>
         </div>
         <p
-          className={`mt-1 h-5 text-[13px] ${over ? "text-red-600" : "text-neutral-400"}`}
+          className={`mt-1 h-5 text-[13px] ${over ? "text-[#bf3c43]" : "text-neutral-400"}`}
           role={over ? "alert" : undefined}
         >
           {over
@@ -606,7 +606,7 @@ function TransferSheet({
 
       <div className="min-h-5 text-center" aria-live="polite">
         {error && (
-          <p role="alert" className="text-[13px] text-red-600">
+          <p role="alert" className="text-[13px] text-[#bf3c43]">
             {error}
           </p>
         )}
