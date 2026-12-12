@@ -8,6 +8,7 @@ import { Card, Skeleton } from "@/components/ui/primitives";
 import { ReauthDialog } from "@/components/app/reauth-dialog";
 import { BACKEND_ENABLED, SESSION_EXPIRED_EVENT } from "@/lib/api/client";
 import { startSettingsSync, useLive } from "@/lib/live/session";
+import { useFx } from "@/lib/live/fx";
 import { toast } from "@/lib/store/toast";
 
 /** Routes that work without a wallet (account-level screens). */
@@ -54,13 +55,16 @@ export function LiveGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!BACKEND_ENABLED || status !== "ready") return;
+    void useFx.getState().load();
     return startSettingsSync();
   }, [status]);
 
   useEffect(() => {
     if (!BACKEND_ENABLED || status !== "ready") return;
     const tick = () => {
-      if (document.visibilityState === "visible") void useLive.getState().sync(["transactions", "notifications", "wallets", "portfolio"]);
+      if (document.visibilityState !== "visible") return;
+      void useLive.getState().sync(["transactions", "notifications", "wallets", "portfolio"]);
+      void useFx.getState().load();
     };
     const id = window.setInterval(tick, REFRESH_MS);
     return () => window.clearInterval(id);
