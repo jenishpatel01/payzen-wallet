@@ -147,6 +147,8 @@ const EnvSchema = z
     MARKET_DATA_PLAN: z.enum(["demo", "pro"]).default("demo"),
     /** Prices older than this are flagged stale */
     PRICE_STALE_SECONDS: z.coerce.number().int().min(10).default(300),
+    /** Exchange rates older than this are flagged stale */
+    FX_STALE_SECONDS: z.coerce.number().int().min(60).default(21600),
 
     SWAP_PROVIDER: z.enum(["lifi", "none"]).default("none"),
     LIFI_API_KEY: z.string().optional(),
