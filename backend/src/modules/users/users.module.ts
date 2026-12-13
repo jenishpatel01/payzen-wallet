@@ -1,11 +1,11 @@
-import { Controller, Delete, Get, HttpCode, Injectable, Module, Patch, Put, Res, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Injectable, Module, Patch, Post, Put, Res, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { z } from "zod";
 import { conflict, ErrorCode, unprocessable } from "../../common/errors.js";
 import { Client, CurrentUser, type AuthUser, type ClientInfo } from "../../common/http.js";
-import { ApiZBody, ZBody } from "../../common/zod.js";
+import { ApiZBody, ZBody, ZQuery } from "../../common/zod.js";
 import { AuditService } from "../../infra/audit.service.js";
 import { PrismaService } from "../../infra/prisma.service.js";
 import { AuthModule } from "../auth/auth.module.js";
@@ -14,18 +14,30 @@ import { RecentAuthGuard } from "../auth/guards.js";
 import { SessionService } from "../auth/session.service.js";
 import { SecurityEventsService } from "../security/security-events.service.js";
 import { AccountExportService } from "./account-export.service.js";
+import { AccountIdentityService } from "./account-identity.service.js";
+import { normaliseUsername, usernameRefusal } from "./usernames.js";
 
-export const USERNAME = /^[a-z0-9_]{3,20}$/;
-const RESERVED = new Set(["admin", "support", "payzen", "help", "security", "root", "system", "official", "team", "staff"]);
+export { USERNAME } from "./usernames.js";
+
+/** Single-line text: no control characters (they hide text or break layouts). */
+// eslint-disable-next-line no-control-regex
+const line = (max: number) => z.string().trim().max(max).regex(/^[^\u0000-\u001f\u007f]*$/, "Must be plain text on one line");
 
 const ProfilePatch = z.strictObject({
-  displayName: z.string().trim().min(1).max(80).optional(),
+  displayName: line(80).min(1).optional(),
+  firstName: line(50).nullable().optional(),
+  lastName: line(50).nullable().optional(),
+  nickname: line(40).nullable().optional(),
   bio: z.string().trim().max(280).nullable().optional(),
   location: z.string().trim().max(80).nullable().optional(),
   country: z.string().trim().max(56).nullable().optional(),
   avatarUrl: z.url({ protocol: /^https$/ }).max(500).nullable().optional(),
 });
-const UsernameBody = z.strictObject({ username: z.string().trim().transform((s) => s.replace(/^@/, "").toLowerCase()) });
+const UsernameBody = z.strictObject({ username: z.string().max(40).transform(normaliseUsername) });
+const UsernameQuery = z.strictObject({ username: z.string().max(40).transform(normaliseUsername) });
+const EmailChangeBody = z.strictObject({ newEmail: z.string().trim().toLowerCase().pipe(z.email().max(254)) });
+const CodeBody = z.strictObject({ code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code") });
+const PhoneBody = z.strictObject({ country: z.string().regex(/^[A-Za-z]{2}$/, "Choose a country"), number: z.string().trim().min(3).max(30) });
 const SettingsPatch = z.strictObject({
   currency: z.enum(["USD", "EUR", "GBP", "INR", "AED", "SGD"]).optional(),
   privacyMode: z.boolean().optional(),
@@ -55,14 +67,25 @@ export class UsersService {
     private readonly auth: AuthService,
     private readonly sessions: SessionService,
     private readonly securityEvents: SecurityEventsService,
+    private readonly identity: AccountIdentityService,
   ) {}
 
   async me(userId: string) {
-    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { profile: true, settings: true } });
+    const [u, pending] = await Promise.all([
+      this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { profile: true, settings: true } }),
+      this.identity.pending(userId),
+    ]);
     return {
       id: u.id,
       email: u.email,
       emailVerified: u.emailVerifiedAt !== null,
+      /** New address waiting for its code, if any */
+      pendingEmail: pending.email,
+      phone: {
+        number: u.phoneVerifiedAt ? u.phoneE164 : null,
+        verified: u.phoneVerifiedAt !== null,
+        pending: pending.phone,
+      },
       status: u.status.toLowerCase(),
       role: u.role.toLowerCase(),
       createdAt: u.createdAt,
@@ -70,6 +93,9 @@ export class UsersService {
       profile: {
         username: u.profile?.username ?? null,
         displayName: u.profile?.displayName ?? "",
+        firstName: u.profile?.firstName ?? null,
+        lastName: u.profile?.lastName ?? null,
+        nickname: u.profile?.nickname ?? null,
         bio: u.profile?.bio ?? null,
         location: u.profile?.location ?? null,
         country: u.profile?.country ?? null,
@@ -85,9 +111,20 @@ export class UsersService {
     return this.me(userId);
   }
 
+  /** Whether a username could be claimed right now. Usernames are public payment identities, so this reveals nothing new. */
+  async usernameAvailability(userId: string, username: string) {
+    const refusal = usernameRefusal(username);
+    if (refusal) return { username, available: false, reason: refusal };
+    const owner = await this.prisma.userProfile.findUnique({ where: { username }, select: { userId: true } });
+    if (!owner) return { username, available: true, reason: null };
+    if (owner.userId === userId) return { username, available: true, reason: "current" as const };
+    return { username, available: false, reason: "taken" as const };
+  }
+
   async claimUsername(userId: string, username: string, client: ClientInfo) {
-    if (!USERNAME.test(username)) throw unprocessable(ErrorCode.VALIDATION_FAILED, "Usernames are 3–20 characters: a–z, 0–9 and _");
-    if (RESERVED.has(username)) throw conflict(ErrorCode.CONFLICT, "That username isn't available");
+    const refusal = usernameRefusal(username);
+    if (refusal === "invalid") throw unprocessable(ErrorCode.VALIDATION_FAILED, "Usernames are 3–20 characters: a–z, 0–9 and _");
+    if (refusal === "reserved") throw conflict(ErrorCode.CONFLICT, "That username isn't available");
     try {
       await this.prisma.userProfile.update({ where: { userId }, data: { username } });
     } catch (err) {
@@ -182,6 +219,7 @@ class UsersController {
     private readonly users: UsersService,
     private readonly exports: AccountExportService,
     private readonly audit: AuditService,
+    private readonly identity: AccountIdentityService,
   ) {}
 
   @Get()
@@ -201,6 +239,76 @@ class UsersController {
   @ApiZBody(UsernameBody)
   username(@CurrentUser() user: AuthUser, @ZBody(UsernameBody) body: z.infer<typeof UsernameBody>, @Client() client: ClientInfo) {
     return this.users.claimUsername(user.id, body.username, client);
+  }
+
+  @Get("username-availability")
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({ summary: "Whether a @username can be claimed: reason is invalid, reserved, taken, current (already yours) or null" })
+  usernameAvailability(@CurrentUser() user: AuthUser, @ZQuery(UsernameQuery) q: z.infer<typeof UsernameQuery>) {
+    return this.users.usernameAvailability(user.id, q.username);
+  }
+
+  // ── Email change: code to the new address, notice to the old one ──────────
+
+  @Post("email")
+  @HttpCode(200)
+  @UseGuards(RecentAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
+  @ApiOperation({ summary: "Start an email change: sends a code to the new address. Needs a recent sign-in." })
+  @ApiZBody(EmailChangeBody)
+  requestEmailChange(@CurrentUser() user: AuthUser, @ZBody(EmailChangeBody) body: z.infer<typeof EmailChangeBody>, @Client() client: ClientInfo) {
+    return this.identity.requestEmailChange(user, body, client);
+  }
+
+  @Post("email/verify")
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 600_000 } })
+  @ApiOperation({ summary: "Confirm the new email with its code. Other sessions are signed out." })
+  @ApiZBody(CodeBody)
+  confirmEmailChange(@CurrentUser() user: AuthUser, @ZBody(CodeBody) body: z.infer<typeof CodeBody>, @Client() client: ClientInfo) {
+    return this.identity.confirmEmailChange(user, body.code, client);
+  }
+
+  @Delete("email/pending")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Cancel a pending email change" })
+  cancelEmailChange(@CurrentUser() user: AuthUser) {
+    return this.identity.cancelEmailChange(user.id);
+  }
+
+  // ── Phone: E.164 with a country, confirmed by SMS code ────────────────────
+
+  @Get("phone/countries")
+  @ApiOperation({ summary: "Countries and calling codes for the phone number field" })
+  phoneCountries() {
+    return this.identity.countries();
+  }
+
+  @Post("phone")
+  @HttpCode(200)
+  @UseGuards(RecentAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
+  @ApiOperation({ summary: "Send a verification code to a phone number. 503 SMS_UNAVAILABLE when no SMS provider is configured. Needs a recent sign-in." })
+  @ApiZBody(PhoneBody)
+  requestPhone(@CurrentUser() user: AuthUser, @ZBody(PhoneBody) body: z.infer<typeof PhoneBody>, @Client() client: ClientInfo) {
+    return this.identity.requestPhoneVerification(user, body, client);
+  }
+
+  @Post("phone/verify")
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 600_000 } })
+  @ApiOperation({ summary: "Confirm the phone number with its code" })
+  @ApiZBody(CodeBody)
+  confirmPhone(@CurrentUser() user: AuthUser, @ZBody(CodeBody) body: z.infer<typeof CodeBody>, @Client() client: ClientInfo) {
+    return this.identity.confirmPhone(user, body.code, client);
+  }
+
+  @Delete("phone")
+  @HttpCode(200)
+  @UseGuards(RecentAuthGuard)
+  @ApiOperation({ summary: "Remove the phone number. Needs a recent sign-in." })
+  removePhone(@CurrentUser() user: AuthUser, @Client() client: ClientInfo) {
+    return this.identity.removePhone(user, client);
   }
 
   @Get("settings")
@@ -235,5 +343,5 @@ class UsersController {
   }
 }
 
-@Module({ imports: [AuthModule], controllers: [UsersController], providers: [UsersService, AccountExportService], exports: [UsersService] })
+@Module({ imports: [AuthModule], controllers: [UsersController], providers: [UsersService, AccountExportService, AccountIdentityService], exports: [UsersService] })
 export class UsersModule {}

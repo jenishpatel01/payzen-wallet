@@ -12,6 +12,7 @@ import { SharedThrottlerStorage } from "./infra/rate-limit.storage.js";
 import { InfraModule } from "./infra/infra.module.js";
 import { CoreModule } from "./modules/core.module.js";
 import { MailModule } from "./modules/mail/mail.service.js";
+import { SmsModule } from "./modules/sms/sms.service.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { CsrfGuard, RolesGuard, SessionGuard } from "./modules/auth/guards.js";
 import { UsersModule } from "./modules/users/users.module.js";
@@ -45,6 +46,7 @@ const env = loadEnv();
     InfraModule,
     CoreModule,
     MailModule,
+    SmsModule,
     ChainsModule,
     MarketModule,
     HealthModule,

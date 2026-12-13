@@ -44,8 +44,10 @@ Public routes are marked 🌐; everything else needs a session.
 - 🌐 `POST /auth/forgot-password` (always 202) · 🌐 `POST /auth/reset-password {token, password, code?}` · `POST /auth/change-password`
 
 **Users**
-- `GET /users/me` · `PATCH /users/me` · `DELETE /users/me` (password + `confirm: "DEACTIVATE"`)
-- `PUT /users/me/username` · `GET /users/me/settings` · `PATCH /users/me/settings`
+- `GET /users/me` (includes `pendingEmail` and `phone {number, verified, pending}`) · `PATCH /users/me` (`displayName`, `firstName`, `lastName`, `nickname`, `bio`, `location`, `country`, `avatarUrl`; plain single-line text) · `DELETE /users/me` (password + `confirm: "DEACTIVATE"`)
+- `PUT /users/me/username` · `GET /users/me/username-availability?username=` → `{username, available, reason}` with `reason` `invalid` | `reserved` | `taken` | `current` | `null` (30 per minute) · `GET /users/me/settings` · `PATCH /users/me/settings`
+- Email change: `POST /users/me/email {newEmail}` (recent sign-in, 5 per hour) sends a code to the new address and a notice to the current one → `POST /users/me/email/verify {code}` swaps the email, marks it verified and signs out other sessions · `DELETE /users/me/email/pending`. An address that belongs to another account gets the same `200` answer, and that address receives a notice instead of a code.
+- Phone: `GET /users/me/phone/countries` · `POST /users/me/phone {country, number}` (ISO country + national or international number; validated and stored as E.164; recent sign-in, 5 per hour; `503 SMS_UNAVAILABLE` when `SMS_PROVIDER=none`) → `POST /users/me/phone/verify {code}` · `DELETE /users/me/phone` (recent sign-in). A number is saved only after its code is confirmed.
 - `GET /users/me/export` → everything stored about the account as a JSON download (no hashes or secrets; recent sign-in required, 5 per hour). Personal data of a deactivated account is scrubbed after `ACCOUNT_ERASURE_GRACE_DAYS` (30)
 
 **Wallets** ([blockchain.md](blockchain.md))

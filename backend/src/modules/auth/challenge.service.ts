@@ -10,6 +10,8 @@ const TTL_MINUTES: Record<ChallengePurpose, number> = {
   PASSWORD_RESET: 30,
   LOGIN_OTP: 10,
   MFA_LOGIN: 5,
+  EMAIL_CHANGE: 30,
+  PHONE_VERIFICATION: 10,
 };
 
 /**
@@ -21,6 +23,9 @@ const HOURLY_LIMIT: Record<ChallengePurpose, number> = {
   PASSWORD_RESET: 6,
   LOGIN_OTP: 10,
   MFA_LOGIN: 20,
+  // Each one sends a message to an address or number the account doesn't own yet.
+  EMAIL_CHANGE: 5,
+  PHONE_VERIFICATION: 5,
 };
 
 export class ChallengeLimitError extends AppError {
@@ -46,7 +51,7 @@ export class ChallengeService {
     return hmac(this.env.SESSION_SECRET, `${purpose}:${secret}`);
   }
 
-  async issue(userId: string, purpose: ChallengePurpose, opts: { kind: "code" | "token"; deviceKeyHash?: string }) {
+  async issue(userId: string, purpose: ChallengePurpose, opts: { kind: "code" | "token"; deviceKeyHash?: string; target?: string }) {
     const secret = opts.kind === "code" ? numericCode(6) : randomToken(32);
     const now = new Date();
     const recent = await this.prisma.authChallenge.count({ where: { userId, purpose, createdAt: { gt: new Date(now.getTime() - 3_600_000) } } });
@@ -59,6 +64,7 @@ export class ChallengeService {
           purpose,
           secretHash: this.digest(purpose, secret),
           deviceKeyHash: opts.deviceKeyHash,
+          target: opts.target,
           expiresAt: new Date(now.getTime() + TTL_MINUTES[purpose] * 60_000),
         },
       }),

@@ -155,6 +155,13 @@ const EnvSchema = z
     EMAIL_PROVIDER: z.enum(["log", "resend"]).default("log"),
     EMAIL_PROVIDER_KEY: z.string().optional(),
     EMAIL_FROM: z.string().default("PAYZEN <no-reply@payzen.local>"),
+
+    /** Text messages for phone verification. "none" turns phone verification off; "log" is development/test only. */
+    SMS_PROVIDER: z.enum(["none", "log", "twilio"]).default("none"),
+    TWILIO_ACCOUNT_SID: z.string().regex(/^AC[0-9a-fA-F]{32}$/, "a Twilio Account SID (AC…)").optional(),
+    TWILIO_AUTH_TOKEN: z.string().min(16).optional(),
+    /** Sending number in E.164, or a Messaging Service SID (MG…) */
+    SMS_FROM: z.string().regex(/^(\+[1-9]\d{6,14}|MG[0-9a-fA-F]{32})$/, "an E.164 number or a Messaging Service SID (MG…)").optional(),
   })
   .superRefine((env, ctx) => {
     if ((env.APP_ENV === "staging" || env.APP_ENV === "production") && env.NODE_ENV !== "production")
@@ -165,6 +172,8 @@ const EnvSchema = z
       if (!env.COOKIE_SECURE) ctx.addIssue({ code: "custom", path: ["COOKIE_SECURE"], message: "must be true in production" });
       if (env.EMAIL_PROVIDER === "log")
         ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER"], message: "'log' is development-only; configure a real provider" });
+      if (env.SMS_PROVIDER === "log")
+        ctx.addIssue({ code: "custom", path: ["SMS_PROVIDER"], message: "'log' is development-only; use 'twilio' or 'none'" });
       if (env.CORS_ORIGINS.length === 0) ctx.addIssue({ code: "custom", path: ["CORS_ORIGINS"], message: "required in production" });
     }
     if (env.MFA_ENCRYPTION_KEY && env.MFA_ENCRYPTION_KEY === env.SESSION_SECRET)
@@ -175,6 +184,9 @@ const EnvSchema = z
       ctx.addIssue({ code: "custom", path: ["MFA_ENCRYPTION_KEY_PREVIOUS"], message: "must differ from MFA_ENCRYPTION_KEY and SESSION_SECRET" });
     if (env.EMAIL_PROVIDER !== "log" && !env.EMAIL_PROVIDER_KEY)
       ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER_KEY"], message: "required for the selected EMAIL_PROVIDER" });
+    if (env.SMS_PROVIDER === "twilio")
+      for (const key of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "SMS_FROM"] as const)
+        if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: "required when SMS_PROVIDER=twilio" });
     if (env.MARKET_DATA_PROVIDER === "coingecko" && !env.MARKET_DATA_API_KEY)
       ctx.addIssue({ code: "custom", path: ["MARKET_DATA_API_KEY"], message: "required when MARKET_DATA_PROVIDER=coingecko" });
   })

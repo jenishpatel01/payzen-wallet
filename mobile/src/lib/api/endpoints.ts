@@ -25,7 +25,9 @@ export const auth = {
   forgot: (email: string) => api.post<{ accepted: true }>("/auth/forgot-password", { email }),
   /** Sets a new password with the emailed token. Signs out every session, including this one. */
   resetPassword: (body: { token: string; password: string }) => api.post<{ reset: true }>("/auth/reset-password", body),
-  changePassword: (body: { currentPassword: string; newPassword: string }) => api.post<{ changed: true }>("/auth/change-password", body),
+  changePassword: (body: { currentPassword: string; newPassword: string }) => api.post<{ changed: true; otherSessionsRevoked: number }>("/auth/change-password", body),
+  /** Refreshes "recent sign-in" before a sensitive change. `code` is the authenticator or backup code when two-step verification is on. */
+  reauthenticate: (body: { password: string; code?: string }) => api.post<{ validUntil: string }>("/auth/reauthenticate", body),
   /** Rotates the session token (absolute expiry unchanged). */
   refresh: async () => {
     const r = await api.post<{ rotated: true; expiresAt: string; session?: T.IssuedSession }>("/auth/refresh");
@@ -47,6 +49,15 @@ export const users = {
   me: (o?: RequestOptions) => api.get<T.UserMe>("/users/me", o),
   updateSettings: (patch: Partial<T.UserSettings>) => api.patch<T.UserSettings>("/users/me/settings", patch),
   claimUsername: (username: string) => api.put<{ username: string }>("/users/me/username", { username }),
+  updateProfile: (body: Partial<{ firstName: string | null; lastName: string | null; nickname: string | null; displayName: string }>) => api.patch<T.UserMe>("/users/me", body),
+  usernameAvailability: (username: string, o?: RequestOptions) => api.get<T.UsernameAvailability>(`/users/me/username-availability?username=${encodeURIComponent(username)}`, o),
+  requestEmailChange: (newEmail: string) => api.post<{ pendingEmail: string; expiresAt: string }>("/users/me/email", { newEmail }),
+  confirmEmailChange: (code: string) => api.post<{ email: string; otherSessionsRevoked: number }>("/users/me/email/verify", { code }),
+  cancelEmailChange: () => api.del<{ cancelled: boolean }>("/users/me/email/pending"),
+  phoneCountries: (o?: RequestOptions) => api.get<T.PhoneCountry[]>("/users/me/phone/countries", o),
+  requestPhone: (country: string, number: string) => api.post<{ pendingPhone: string; expiresAt: string }>("/users/me/phone", { country, number }),
+  confirmPhone: (code: string) => api.post<{ phone: string; verified: true }>("/users/me/phone/verify", { code }),
+  removePhone: () => api.del<{ removed: boolean }>("/users/me/phone"),
 };
 
 export const chain = {
