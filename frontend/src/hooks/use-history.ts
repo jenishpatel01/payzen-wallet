@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BACKEND_ENABLED, errorMessage } from "@/lib/api/client";
 import { portfolioApi } from "@/lib/api/endpoints";
+import { historyReasonText } from "@/lib/history-reason";
 import { historySeries } from "@/lib/portfolio";
 import type { PricePoint, TimeRange } from "@/lib/types";
 
@@ -34,7 +35,7 @@ export function usePortfolioHistory(range: TimeRange, total: number, seed: numbe
       .then((h) => {
         if (!alive) return;
         const points = h.points.map((p) => ({ t: new Date(p.t).getTime(), value: Number(p.value) })).filter((p) => Number.isFinite(p.value));
-        setLive({ key, series: h.available && points.length > 1 ? points : null, reason: h.available && points.length > 1 ? null : (h.reason ?? "Not enough priced history yet.") });
+        setLive({ key, series: h.available && points.length > 1 ? points : null, reason: h.available && points.length > 1 ? null : historyReasonText(h.reason) });
       })
       .catch((e) => alive && setLive({ key, series: null, reason: errorMessage(e, "Couldn't load history right now.") }));
     return () => {
