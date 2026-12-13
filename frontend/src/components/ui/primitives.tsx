@@ -215,10 +215,10 @@ export function Segmented<T extends string>({
             className={cn(
               "relative rounded-full font-medium tracking-snug transition-colors",
               size === "sm" ? "h-7 px-3 text-[12.5px]" : "h-9 px-4 text-[13.5px]",
-              active ? "text-paper" : "text-ink-soft hover:text-ink",
+              active ? "text-canvas" : "text-ink-soft hover:text-ink",
             )}
           >
-            {active && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-full bg-obsidian" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
+            {active && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-full bg-ink" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
             <span className="relative">{o.label}</span>
           </RippleButton>
         );
