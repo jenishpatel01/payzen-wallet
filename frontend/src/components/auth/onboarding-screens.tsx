@@ -245,7 +245,7 @@ export function VerifyPhraseScreen() {
                     setAnswers({ ...answers, [pos]: w });
                     setError(null);
                   }}
-                  className={cn("h-11 rounded-2xl font-mono text-[14px] ring-1 transition-colors", answers[pos] === w ? "bg-obsidian text-paper ring-obsidian" : "bg-card ring-ink/10 hover:bg-mist")}
+                  className={cn("h-11 rounded-2xl font-mono text-[14px] ring-1 transition-colors", answers[pos] === w ? "bg-ink text-canvas ring-ink" : "bg-card ring-ink/10 hover:bg-mist")}
                 >
                   {w}
                 </RippleButton>

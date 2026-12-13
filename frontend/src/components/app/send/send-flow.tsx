@@ -69,7 +69,7 @@ function Stepper({ step }: { step: Step }) {
             aria-current={i === idx ? "step" : undefined}
             className={cn(
               "flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition-colors",
-              i < idx ? "bg-emerald/12 text-emerald-deep" : i === idx ? "bg-obsidian text-paper" : "bg-mist text-ink-muted",
+              i < idx ? "bg-emerald/12 text-emerald-deep" : i === idx ? "bg-ink text-canvas" : "bg-mist text-ink-muted",
             )}
           >
             {i < idx ? <Check className="size-3.5" /> : <span className="font-mono">{i + 1}</span>}
@@ -346,11 +346,11 @@ export function SendFlow() {
               role="radio"
               aria-checked={h.symbol === symbol}
               onClick={() => setSymbol(h.symbol)}
-              className={cn("flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13.5px] font-medium ring-1 transition-colors", h.symbol === symbol ? "bg-obsidian text-paper ring-obsidian" : "bg-card text-ink ring-ink/10 hover:bg-mist")}
+              className={cn("flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13.5px] font-medium ring-1 transition-colors", h.symbol === symbol ? "bg-ink text-canvas ring-ink" : "bg-card text-ink ring-ink/10 hover:bg-mist")}
             >
               <TokenBadge symbol={h.symbol} size={26} />
               {h.symbol}
-              <TokenAmount amount={h.amount} className={h.symbol === symbol ? "text-silver" : "text-ink-muted"} />
+              <TokenAmount amount={h.amount} className={h.symbol === symbol ? "text-canvas/60" : "text-ink-muted"} />
             </RippleButton>
           ))}
           {holdingsOnNet.length === 0 && <p className="text-[13px] text-ink-muted">This wallet has no assets on {net.name}. Choose another network.</p>}
@@ -411,11 +411,11 @@ export function SendFlow() {
                 role="radio"
                 aria-checked={speed === f.speed}
                 onClick={() => setSpeed(f.speed)}
-                className={cn("rounded-2xl p-3 text-left ring-1 transition-colors", speed === f.speed ? "bg-obsidian text-paper ring-obsidian" : "bg-card ring-ink/10 hover:bg-mist")}
+                className={cn("rounded-2xl p-3 text-left ring-1 transition-colors", speed === f.speed ? "bg-ink text-canvas ring-ink" : "bg-card ring-ink/10 hover:bg-mist")}
               >
                 <span className="block text-[12.5px] font-medium capitalize">{f.speed}</span>
                 <span className="block text-[14px] font-medium tabular">{formatFiat(f.feeUsd, "USD", { decimals: f.feeUsd < 0.1 ? 4 : 2 })}</span>
-                <span className={cn("flex items-center gap-1 text-[11.5px]", speed === f.speed ? "text-silver" : "text-ink-muted")}>
+                <span className={cn("flex items-center gap-1 text-[11.5px]", speed === f.speed ? "text-canvas/60" : "text-ink-muted")}>
                   <Clock className="size-3" /> {formatDuration(f.etaSeconds)}
                 </span>
               </RippleButton>
