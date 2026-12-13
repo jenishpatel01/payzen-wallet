@@ -54,6 +54,7 @@ export function SettingsView() {
   const username = useWallet((s) => s.username);
   const rename = useWallet((s) => s.renameWallet);
   const profile = useProfile();
+  const me = useLive((s) => s.me);
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [biometrics, setBiometrics] = useState(true);
   const [autoLock, setAutoLock] = useState("5");
@@ -79,13 +80,15 @@ export function SettingsView() {
       </nav>
 
       <div className="space-y-4">
-        <Section id="profile" title="Personal profile" description="Your name, photo and details. Saved on this device.">
+        <Section id="profile" title="Personal profile" description={BACKEND_ENABLED ? "Your name, photo and details. Saved to your PAYZEN account." : "Your name, photo and details. Saved on this device."}>
           <div className="flex flex-wrap items-start gap-5">
             <ProfileAvatar size={88} className="ring-4 ring-white" />
             <div className="min-w-0 flex-1">
               <p className="text-[20px] font-medium tracking-snug">{profile.name}</p>
               <p className="text-[13px] text-ink-muted" suppressHydrationWarning>
-                @{username} · {DEMO_USER.tier} · member since {timeAgo(DEMO_USER.joinedAt)}
+                {BACKEND_ENABLED
+                  ? `${me?.profile.username ? `@${me.profile.username}` : "No username yet"}${me ? ` · member since ${timeAgo(me.createdAt)}` : ""}`
+                  : `@${username} · ${DEMO_USER.tier} · member since ${timeAgo(DEMO_USER.joinedAt)}`}
               </p>
               {profile.bio && <p className="mt-2 max-w-lg text-[14px] leading-relaxed text-ink-soft">{profile.bio}</p>}
               <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px] text-ink-soft">
@@ -105,7 +108,7 @@ export function SettingsView() {
               <Button size="sm" leading={<Pencil />} onClick={profile.openEditor}>
                 Edit profile
               </Button>
-              <Button href="/payments?tab=identity" variant="soft" size="sm">
+              <Button href={BACKEND_ENABLED ? "#account" : "/payments?tab=identity"} variant="soft" size="sm">
                 Edit @username
               </Button>
             </div>
