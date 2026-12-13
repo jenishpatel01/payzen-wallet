@@ -77,7 +77,7 @@ function BalanceCard() {
             </span>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button href="/send" size="sm" leading={<ArrowUpRight />}>
             Send
           </Button>
@@ -131,7 +131,7 @@ function WalletsCard() {
   }));
   return (
     <Card className="flex flex-col p-5">
-      <CardHeader title="Wallets" subtitle={`${wallets.length} wallets · tap the eye for Privacy Mode`} action={<Link href="/settings#wallets" className="text-[13px] font-medium text-ink-soft hover:text-ink">Manage</Link>} />
+      <CardHeader title="Wallets" subtitle={`${wallets.length} ${wallets.length === 1 ? "wallet" : "wallets"} · tap the eye for Privacy Mode`} action={<Link href="/settings#wallets" className="text-[13px] font-medium text-ink-soft hover:text-ink">Manage</Link>} />
       <div className="mt-2 flex flex-1 items-center">
         {/* Visibility is Privacy Mode itself, so the whole app follows this toggle */}
         <WalletBalance accounts={accounts} visible={!privacy} onVisibleChange={(v) => setPrivacy(!v)} totalLabel="Across wallets" className="max-w-[340px]" />
@@ -238,6 +238,7 @@ function AllocationCard() {
           </div>
         </div>
         <ul className="w-full flex-1 space-y-2">
+          {top.length === 0 && <li className="text-center text-[13.5px] text-ink-muted sm:text-left">Nothing to allocate yet. Balances appear here once a wallet holds assets.</li>}
           {top.map((a, i) => (
             <li key={a.symbol} className="flex items-center gap-2.5 text-[13.5px]">
               <span className="size-2.5 rounded-full" style={{ background: ALLOCATION_SHADES[i] }} />
@@ -302,9 +303,15 @@ function ActivityCard() {
   const { transactions } = usePortfolio();
   const [open, setOpen] = useState<Transaction | null>(null);
   return (
-    <Card className="p-3 sm:p-4">
+    <Card className="h-full p-3 sm:p-4">
       <CardHeader className="px-2 pt-1" title="Recent activity" action={<Link href="/activity" className="text-[13px] font-medium text-ink-soft hover:text-ink">See all</Link>} />
       <div className="mt-2">
+        {transactions.length === 0 && (
+          <div className="px-2 py-10 text-center text-[13.5px] text-ink-muted">
+            <p className="font-medium text-ink">No activity yet</p>
+            <p className="mt-1">Sends, receives and swaps appear here once they happen.</p>
+          </div>
+        )}
         {transactions.slice(0, 6).map((t) => (
           <TxRow key={t.id} tx={t} onClick={() => setOpen(t)} />
         ))}
@@ -486,7 +493,7 @@ export function DashboardView() {
           <WalletsCard />
         </Reveal>
       </div>
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-[1fr_1fr_380px]">
+      <div className={`grid gap-4 lg:grid-cols-2 ${BACKEND_ENABLED ? "" : "xl:grid-cols-[1fr_1fr_380px]"}`}>
         <Reveal>
           <ActivityCard />
         </Reveal>
@@ -498,9 +505,11 @@ export function DashboardView() {
             <SecurityCard />
           </Reveal>
         </div>
-        <Reveal delay={0.08} className="lg:col-span-2 xl:col-span-1">
-          {BACKEND_ENABLED ? null : <QuickSend />}
-        </Reveal>
+        {!BACKEND_ENABLED && (
+          <Reveal delay={0.08} className="lg:col-span-2 xl:col-span-1">
+            <QuickSend />
+          </Reveal>
+        )}
       </div>
       <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr_1fr]">
         <Reveal>

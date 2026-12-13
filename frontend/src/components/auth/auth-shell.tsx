@@ -75,7 +75,7 @@ export function OnboardingSteps({ current, live = false }: { current: number; li
     <ol className="mb-8 flex items-center gap-1.5" aria-label={`Step ${current + 1} of ${labels.length}`}>
       {labels.map((l, i) => (
         <li key={l} className="flex-1" aria-current={i === current ? "step" : undefined}>
-          <span className={`block h-1 rounded-full ${i <= current ? "bg-obsidian" : "bg-ink/10"}`} />
+          <span className={`block h-1 rounded-full ${i <= current ? "bg-ink" : "bg-ink/10"}`} />
           <span className={`mt-1.5 block text-[11px] ${i === current ? "font-medium text-ink" : "text-ink-muted"}`}>{l}</span>
         </li>
       ))}

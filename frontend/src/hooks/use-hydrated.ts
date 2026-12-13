@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { useReducedMotion } from "framer-motion";
+import { useReducedMotionConfig } from "framer-motion";
 
 const subscribe = () => () => {};
 
@@ -17,9 +17,12 @@ export function useHydrated() {
 /**
  * Reduced-motion preference that is always `false` for the server render and
  * the hydration pass, so markup matches, and the real value afterwards.
+ *
+ * Follows the nearest <MotionConfig reducedMotion>, which the app sets from the
+ * Motion preference, so "Reduced" and "Full" win over the OS setting.
  */
 export function useSafeReducedMotion() {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotionConfig();
   const hydrated = useHydrated();
   return hydrated && !!reduced;
 }

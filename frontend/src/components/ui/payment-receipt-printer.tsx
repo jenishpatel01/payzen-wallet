@@ -263,13 +263,13 @@ export const PaymentReceiptPrinter: React.FC<PaymentReceiptPrinterProps> = ({
               className={cn(
                 'w-2 h-2 rounded-full',
                 isPrinting
-                  ? 'bg-amber-400 animate-ping'
+                  ? 'bg-[#e8b04b] animate-ping'
                   : isCompleted
                   ? 'bg-emerald'
-                  : 'bg-[#555555]'
+                  : 'bg-silver/50'
               )}
             />
-            <span className="text-[10px] font-mono text-[#525252]">
+            <span className="text-[10px] font-mono text-silver">
               {isPrinting ? 'Printing' : isCompleted ? 'Ready' : 'Idle'}
             </span>
           </div>

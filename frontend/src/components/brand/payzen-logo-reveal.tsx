@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import { useReducedMotion } from "framer-motion";
+import { useReducedMotionConfig } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 /**
@@ -71,7 +71,7 @@ export function PayzenLogoReveal({
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const ids = { clip: `pz-weave-${uid}`, loop: `pz-loop-${uid}` };
   const colors = THEMES[theme];
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotionConfig();
 
   const rootRef = useRef<HTMLDivElement>(null);
   const leftRef = useRef<SVGPathElement>(null);

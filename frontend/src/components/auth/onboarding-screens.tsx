@@ -245,7 +245,7 @@ export function VerifyPhraseScreen() {
                     setAnswers({ ...answers, [pos]: w });
                     setError(null);
                   }}
-                  className={cn("h-11 rounded-2xl font-mono text-[14px] ring-1 transition-colors", answers[pos] === w ? "bg-obsidian text-paper ring-obsidian" : "bg-card ring-ink/10 hover:bg-mist")}
+                  className={cn("h-11 rounded-2xl font-mono text-[14px] ring-1 transition-colors", answers[pos] === w ? "bg-ink text-canvas ring-ink" : "bg-card ring-ink/10 hover:bg-mist")}
                 >
                   {w}
                 </RippleButton>
@@ -350,7 +350,7 @@ export function PinScreen() {
       <AuthHeading title={stage === "create" ? "Create a 6-digit PIN" : "Confirm your PIN"} sub="You'll use it to open PAYZEN and approve transactions on this device." />
       <div className="flex justify-center gap-3" aria-live="polite" aria-label={`${value.length} of 6 digits entered`}>
         {Array.from({ length: 6 }).map((_, i) => (
-          <motion.span key={i} animate={{ scale: i < value.length ? 1.1 : 1 }} className={cn("size-3.5 rounded-full", i < value.length ? "bg-obsidian" : "bg-ink/15")} />
+          <motion.span key={i} animate={{ scale: i < value.length ? 1.1 : 1 }} className={cn("size-3.5 rounded-full", i < value.length ? "bg-ink" : "bg-ink/15")} />
         ))}
       </div>
       <p className="mt-3 min-h-5 text-center text-[13px] text-danger" role="alert">

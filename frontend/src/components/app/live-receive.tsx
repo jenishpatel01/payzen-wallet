@@ -121,7 +121,7 @@ export function LiveReceive() {
             <p className="mb-2 text-[13px] font-medium text-ink-soft">Asset</p>
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Asset">
               {netAssets.map((a) => (
-                <button key={a.id} type="button" role="radio" aria-checked={a.id === asset?.id} onClick={() => { setAssetId(a.id); setRequest(null); }} className={cn("flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13.5px] font-medium ring-1", a.id === asset?.id ? "bg-obsidian text-paper ring-obsidian" : "bg-card text-ink ring-ink/10 hover:bg-mist")}>
+                <button key={a.id} type="button" role="radio" aria-checked={a.id === asset?.id} onClick={() => { setAssetId(a.id); setRequest(null); }} className={cn("flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13.5px] font-medium ring-1", a.id === asset?.id ? "bg-ink text-canvas ring-ink" : "bg-card text-ink ring-ink/10 hover:bg-mist")}>
                   <TokenBadge symbol={a.symbol} size={24} />
                   {a.symbol}
                 </button>

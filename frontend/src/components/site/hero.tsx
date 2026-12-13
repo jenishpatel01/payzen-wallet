@@ -20,6 +20,9 @@ const MARQUEE_ITEMS = [
   { key: "base", name: NETWORKS.base.name, ticker: "BASE", logo: NETWORKS.base.logo },
 ];
 
+/** The coins shown as logos in the "Explore PAYZEN" button. */
+const PILL_COINS = (["ETH", "SOL", "BTC"] as const).map((symbol) => ASSET_LIST.find((a) => a.symbol === symbol)!);
+
 /**
  * Glyph Matrix colours per theme (the canvas needs hex, not CSS variables), taken
  * from the PAYZEN palette: emerald rain with a bright head in dark mode; deep
@@ -187,10 +190,8 @@ export function Hero() {
             </Button>
             <Button href="/dashboard" variant="soft" className="!bg-white/15 !text-paper ring-1 ring-white/20 hover:!bg-white/25">
               <span className="-ml-2 flex -space-x-1.5" aria-hidden>
-                {(["ethereum", "solana", "bitcoin"] as const).map((n) => (
-                  <span key={n} className="grid size-6 place-items-center rounded-full bg-obsidian font-mono text-[8px] font-bold text-mint ring-2 ring-white/30">
-                    {n.slice(0, 2).toUpperCase()}
-                  </span>
+                {PILL_COINS.map((coin) => (
+                  <CoinLogo key={coin.symbol} src={coin.logo} alt="" size={24} fallback={coin.symbol} className="ring-2 ring-white/30" />
                 ))}
               </span>
               Explore PAYZEN
