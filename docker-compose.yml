@@ -123,7 +123,7 @@ services:
 
   redis:
     <<: *hardening
-    image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177 # pinned by digest (P7-09)
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2 # pinned by digest (P7-09)
     profiles: [redis]
     # Rate-limit counters only: nothing to persist.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
