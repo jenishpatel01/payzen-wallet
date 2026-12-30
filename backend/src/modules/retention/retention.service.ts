@@ -15,7 +15,8 @@ const DAY = 86_400_000;
  *  - transactions, transaction_events, payment_requests (expired ones are only marked EXPIRED
  *    by the payments job), recurring executions, swap orders, chain_transfers: financial history;
  *  - audit_logs and security_events: audit trail (archival needs a legal retention decision);
- *  - portfolio_snapshots, wallets, accounts: the user's own data, removed with the account.
+ *  - portfolio_snapshots, portfolio_value_points, manual_holdings and their append-only
+ *    portfolio_entries, wallets, accounts: the user's own data, removed with the account.
  *  (ai_conversations is the exception among user content: it expires on purpose, see above.)
  * The `where` clauses are fixed SQL; the only parameter is the cutoff time.
  */

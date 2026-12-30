@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { ENV, type Env } from "../../config/env.js";
 import { Decimal } from "../../common/amounts.js";
+import { CURRENCIES, type Currency } from "../../common/currencies.js";
 import { notFound } from "../../common/errors.js";
 import { Public } from "../../common/http.js";
 import { ApiZQuery, ZQuery } from "../../common/zod.js";
@@ -10,8 +11,7 @@ import { PrismaService } from "../../infra/prisma.service.js";
 import { presentAsset } from "../chains/chains.module.js";
 import { isListed, MARKET_CATALOGUE, type MarketCategory } from "./market-catalog.js";
 
-export const CURRENCIES = ["USD", "EUR", "GBP", "INR", "AED", "SGD"] as const;
-export type Currency = (typeof CURRENCIES)[number];
+export { CURRENCIES, type Currency };
 
 export interface ProviderQuote {
   price: Decimal;
@@ -60,6 +60,8 @@ export interface MarketDataProvider {
   getMarkets?(ids: string[], currency: Currency): Promise<MarketRow[]>;
   getProfile?(id: string, currency: Currency): Promise<CoinProfile>;
   getChart?(id: string, currency: Currency, range: ChartRange): Promise<ChartPoint[]>;
+  /** 1 USD in each fiat currency the provider quotes, with the time of the rates. */
+  getFiatRates?(): Promise<{ usdRates: Map<string, Decimal>; asOf: Date }>;
 }
 
 export const MARKET_PROVIDER = Symbol("MARKET_PROVIDER");
@@ -178,6 +180,24 @@ export class CoinGeckoProvider implements MarketDataProvider {
     if (range === "1H") points = points.filter((p) => p.t >= end - 3_600_000);
     const step = Math.max(1, Math.ceil(points.length / 120));
     return points.filter((_, i) => i % step === 0 || i === points.length - 1);
+  }
+
+  /**
+   * CoinGecko publishes every rate against BTC; USD→X is X/USD. The endpoint has no timestamp,
+   * so the rates are dated when fetched.
+   */
+  async getFiatRates() {
+    const body = (await this.get("/exchange_rates")) as { rates?: Record<string, { type?: unknown; value?: unknown }> };
+    const rates = body.rates ?? {};
+    const usd = num(rates.usd?.value);
+    if (!usd || usd.lte(0)) throw new Error("CoinGecko returned no USD rate");
+    const usdRates = new Map<string, Decimal>();
+    for (const [code, r] of Object.entries(rates)) {
+      const value = num(r?.value);
+      if (r?.type !== "fiat" || !value || value.lte(0)) continue;
+      usdRates.set(code.toUpperCase(), value.div(usd));
+    }
+    return { usdRates, asOf: new Date() };
   }
 
   async getPrices(ids: string[], currency: Currency) {
@@ -437,6 +457,6 @@ class MarketController {
     PriceService,
     MarketService,
   ],
-  exports: [PriceService],
+  exports: [PriceService, MARKET_PROVIDER],
 })
 export class MarketModule {}
