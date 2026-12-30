@@ -16,7 +16,7 @@ export class AccountExportService {
   async export(userId: string) {
     const p = this.prisma;
     const where = { userId };
-    const [avatar, user, mfa, backupCodesRemaining, devices, sessions, wallets, transactions, requestsMade, requestsReceived, links, recipients, recurring, swaps, connectedApps, notifications, securityEvents, snapshots, actions, manualHoldings, valuePoints] =
+    const [avatar, user, mfa, backupCodesRemaining, devices, sessions, wallets, transactions, requestsMade, requestsReceived, links, recipients, recurring, swaps, connectedApps, notifications, securityEvents, snapshots, actions, aiConversations, manualHoldings, valuePoints] =
       await Promise.all([
         p.userAvatar.findUnique({ where: { userId } }),
         p.user.findUniqueOrThrow({ where: { id: userId }, omit: { passwordHash: true }, include: { profile: true, settings: true } }),
@@ -37,6 +37,7 @@ export class AccountExportService {
         p.securityEvent.findMany({ where, orderBy: { createdAt: "asc" } }),
         p.portfolioSnapshot.findMany({ where, orderBy: { takenAt: "asc" } }),
         p.auditLog.findMany({ where: { actorUserId: userId }, orderBy: { createdAt: "asc" } }),
+        p.aiConversation.findMany({ where, include: { messages: { orderBy: { createdAt: "asc" } } }, orderBy: { createdAt: "asc" } }),
         p.manualHolding.findMany({ where, include: { entries: { orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }] } }, orderBy: { createdAt: "asc" } }),
         p.portfolioValuePoint.findMany({ where, orderBy: { takenAt: "asc" } }),
       ]);
@@ -69,6 +70,7 @@ export class AccountExportService {
       notifications,
       securityEvents,
       portfolioSnapshots: snapshots,
+      assistantConversations: aiConversations,
       myPortfolio: { manualHoldings, valuePoints },
       yourActions: actions,
     });

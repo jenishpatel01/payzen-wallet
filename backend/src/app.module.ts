@@ -25,6 +25,7 @@ import { TransactionsModule } from "./modules/transactions/transactions.module.j
 import { PaymentsModule } from "./modules/payments/payments.module.js";
 import { ManualPortfolioModule } from "./modules/portfolio/manual-portfolio.module.js";
 import { PortfolioModule } from "./modules/portfolio/portfolio.module.js";
+import { AssistantModule } from "./modules/assistant/assistant.module.js";
 import { CopilotModule } from "./modules/copilot/copilot.module.js";
 import { SecurityModule } from "./modules/security/security.module.js";
 import { NotificationsModule } from "./modules/notifications/notifications.module.js";
@@ -59,6 +60,7 @@ const env = loadEnv();
     TransactionsModule,
     PaymentsModule,
     PortfolioModule,
+    AssistantModule,
     ManualPortfolioModule,
     CopilotModule,
     SecurityModule,
