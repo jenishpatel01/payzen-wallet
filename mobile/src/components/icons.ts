@@ -12,6 +12,7 @@ export { default as ArrowLeftRight } from "lucide-react-native/icons/arrow-left-
 export { default as ArrowUpRight } from "lucide-react-native/icons/arrow-up-right";
 export { default as AtSign } from "lucide-react-native/icons/at-sign";
 export { default as BadgeCheck } from "lucide-react-native/icons/badge-check";
+export { default as BriefcaseBusiness } from "lucide-react-native/icons/briefcase-business";
 export { default as Bell } from "lucide-react-native/icons/bell";
 export { default as Cable } from "lucide-react-native/icons/cable";
 export { default as CalendarClock } from "lucide-react-native/icons/calendar-clock";

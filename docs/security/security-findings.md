@@ -277,6 +277,12 @@ Status is updated by the branch that addresses the finding. "Open" means unchang
   draws with the plain `Svg` primitives and never parses SVG or CSS from a string or URL. An npm
   override to `css-what` 8 would put a major version under a library that asks for 6 and couldn't be
   tested on a device here. Re-check when `react-native-svg` or `css-select` moves to `css-what` 8.
+  **Fixed 2026-12-30:** the `css-what` exceptions are gone, and newer advisories are fixed too.
+  `overrides` in `backend/package.json` move `mysql2` and the `axios` and `semver` under `tronweb`;
+  in `mobile/package.json` they move `css-what`, `domutils`, `es-toolkit`, `parse5` and `minimatch`.
+  `css-what` 8, `domutils` 4 and `parse5` 8 are major versions above what their parents ask for.
+  `domutils` 4 breaks the default adapter of `css-select` 5; `react-native-svg`, its only user here,
+  supplies its own adapter, and its CSS selector matching was checked in Jest. Not run on a device.
 
 #### F-13 No IDOR regression tests
 
