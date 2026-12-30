@@ -268,8 +268,8 @@ export interface PricePoint {
 
 export type TimeRange = "1D" | "1W" | "1M" | "3M" | "1Y" | "ALL";
 
-/** Fiat display currencies supported by the preferences panel */
-export type FiatCurrency = "USD" | "EUR" | "GBP" | "INR" | "AED" | "SGD";
+/** Fiat display currencies (catalogue in lib/currencies.ts) */
+export type { FiatCurrency } from "@/lib/currencies";
 
 export interface CopilotMessage {
   id: string;
