@@ -147,14 +147,37 @@ const EnvSchema = z
     MARKET_DATA_PLAN: z.enum(["demo", "pro"]).default("demo"),
     /** Prices older than this are flagged stale */
     PRICE_STALE_SECONDS: z.coerce.number().int().min(10).default(300),
+    /** Exchange rates older than this are flagged stale */
+    FX_STALE_SECONDS: z.coerce.number().int().min(60).default(21600),
 
     SWAP_PROVIDER: z.enum(["lifi", "none"]).default("none"),
     LIFI_API_KEY: z.string().optional(),
     LIFI_INTEGRATOR: z.string().default("payzen"),
 
+    /** PAYZEN AI assistant. "none": the assistant says it isn't set up (nothing is generated locally). */
+    AI_PROVIDER: z.enum(["none", "anthropic"]).default("none"),
+    /** Server-side only; never sent to clients. */
+    ANTHROPIC_API_KEY: z.string().optional(),
+    AI_MODEL: z.string().min(1).default("claude-opus-5-5"),
+    /** How much the model thinks before answering; "low" suits short chat answers */
+    AI_EFFORT: z.enum(["low", "medium", "high"]).default("low"),
+    AI_MAX_TOKENS: z.coerce.number().int().min(256).max(32_000).default(8_000),
+    AI_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(300_000).default(60_000),
+    /** Questions per user per rolling 24 hours */
+    AI_DAILY_MESSAGE_LIMIT: z.coerce.number().int().min(1).max(1_000).default(50),
+    /** Conversations are deleted this many days after their last message */
+    AI_HISTORY_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+
     EMAIL_PROVIDER: z.enum(["log", "resend"]).default("log"),
     EMAIL_PROVIDER_KEY: z.string().optional(),
     EMAIL_FROM: z.string().default("PAYZEN <no-reply@payzen.local>"),
+
+    /** Text messages for phone verification. "none" turns phone verification off; "log" is development/test only. */
+    SMS_PROVIDER: z.enum(["none", "log", "twilio"]).default("none"),
+    TWILIO_ACCOUNT_SID: z.string().regex(/^AC[0-9a-fA-F]{32}$/, "a Twilio Account SID (AC…)").optional(),
+    TWILIO_AUTH_TOKEN: z.string().min(16).optional(),
+    /** Sending number in E.164, or a Messaging Service SID (MG…) */
+    SMS_FROM: z.string().regex(/^(\+[1-9]\d{6,14}|MG[0-9a-fA-F]{32})$/, "an E.164 number or a Messaging Service SID (MG…)").optional(),
   })
   .superRefine((env, ctx) => {
     if ((env.APP_ENV === "staging" || env.APP_ENV === "production") && env.NODE_ENV !== "production")
@@ -165,8 +188,12 @@ const EnvSchema = z
       if (!env.COOKIE_SECURE) ctx.addIssue({ code: "custom", path: ["COOKIE_SECURE"], message: "must be true in production" });
       if (env.EMAIL_PROVIDER === "log")
         ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER"], message: "'log' is development-only; configure a real provider" });
+      if (env.SMS_PROVIDER === "log")
+        ctx.addIssue({ code: "custom", path: ["SMS_PROVIDER"], message: "'log' is development-only; use 'twilio' or 'none'" });
       if (env.CORS_ORIGINS.length === 0) ctx.addIssue({ code: "custom", path: ["CORS_ORIGINS"], message: "required in production" });
     }
+    if (env.AI_PROVIDER === "anthropic" && !env.ANTHROPIC_API_KEY)
+      ctx.addIssue({ code: "custom", path: ["ANTHROPIC_API_KEY"], message: "required when AI_PROVIDER=anthropic" });
     if (env.MFA_ENCRYPTION_KEY && env.MFA_ENCRYPTION_KEY === env.SESSION_SECRET)
       ctx.addIssue({ code: "custom", path: ["MFA_ENCRYPTION_KEY"], message: "must differ from SESSION_SECRET" });
     if (env.MFA_ENCRYPTION_KEY_PREVIOUS && !env.MFA_ENCRYPTION_KEY)
@@ -175,6 +202,9 @@ const EnvSchema = z
       ctx.addIssue({ code: "custom", path: ["MFA_ENCRYPTION_KEY_PREVIOUS"], message: "must differ from MFA_ENCRYPTION_KEY and SESSION_SECRET" });
     if (env.EMAIL_PROVIDER !== "log" && !env.EMAIL_PROVIDER_KEY)
       ctx.addIssue({ code: "custom", path: ["EMAIL_PROVIDER_KEY"], message: "required for the selected EMAIL_PROVIDER" });
+    if (env.SMS_PROVIDER === "twilio")
+      for (const key of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "SMS_FROM"] as const)
+        if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: "required when SMS_PROVIDER=twilio" });
     if (env.MARKET_DATA_PROVIDER === "coingecko" && !env.MARKET_DATA_API_KEY)
       ctx.addIssue({ code: "custom", path: ["MARKET_DATA_API_KEY"], message: "required when MARKET_DATA_PROVIDER=coingecko" });
   })

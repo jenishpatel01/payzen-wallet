@@ -8,6 +8,7 @@ import type { AssetDto, NetworkDto, PortfolioSummary, SecurityOverview, SessionD
 import { useWallet } from "@/lib/store/wallet";
 import { usePrefs } from "@/lib/store/prefs";
 import { useProfile } from "@/lib/store/profile";
+import { isPreset } from "@/lib/avatar-presets";
 import { applyLiveNetworkNames, backendNetworkFor } from "./networks";
 import { toast } from "@/lib/store/toast";
 import type { UserSettingsDto } from "@/lib/api/types";
@@ -150,7 +151,7 @@ export const useLive = create<LiveState>()((set, get) => ({
     useWallet.setState(patch);
 
     if (me) {
-      useProfile.setState({ name: me.profile.displayName, email: me.email, bio: me.profile.bio ?? "", location: me.profile.location ?? me.profile.country ?? "", avatar: me.profile.avatarUrl });
+      useProfile.setState({ name: me.profile.displayName, email: me.email, bio: me.profile.bio ?? "", location: me.profile.location ?? me.profile.country ?? "", avatar: me.profile.avatarUrl, avatarPreset: isPreset(me.profile.avatarPreset) ? me.profile.avatarPreset : null });
       const st = me.settings;
       if (st) {
         applyingServer = true;

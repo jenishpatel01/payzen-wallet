@@ -45,7 +45,7 @@ describe("payment identity", () => {
   it("resolves @username to the published address without personal data", async () => {
     const res = await api(bob).get("/payments/resolve/@alice");
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ username: "alice", displayName: "Alice", avatarUrl: null, addresses: { evm: aliceAddr } });
+    expect(res.body.data).toEqual({ username: "alice", displayName: "Alice", avatarUrl: null, avatarPreset: null, addresses: { evm: aliceAddr } });
     expect(JSON.stringify(res.body)).not.toContain("alice@example.com");
   });
 
