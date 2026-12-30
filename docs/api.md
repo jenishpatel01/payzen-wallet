@@ -34,6 +34,7 @@ Public routes are marked 🌐; everything else needs a session.
 - Account `family` accepts `TRON` (base58 addresses). TRON ownership proofs use TIP-191 (`signWith` says so). TRON signed transactions are the JSON transaction object.
 - 🌐 `GET /assets?networkId=` · 🌐 `GET /assets/:id/price?currency=` (with source/asOf/stale, or a reason when unavailable)
 - 🌐 `GET /market/coins?currency=` (live market list for display: price, 24 h change, market cap, 7-day sparkline, logo URL; cached in memory for 60 s; `available: false` with a reason when no provider is configured or it has no data) · 🌐 `GET /market/coins/:id?currency=` (description, website, supply, all-time high/low) · 🌐 `GET /market/coins/:id/chart?currency=&range=1H|1D|1W|1M|1Y` (price history, at most 121 points). Only listed coins; anything else is 404. Portfolio holdings carry `marketId` for verified, non-custom assets that are listed coins
+- 🌐 `GET /fx/currencies` (the fiat catalogue: code, name, ISO 4217 minor units) · 🌐 `GET /fx/rates?base=` (provider exchange rates with `source`, `asOf`, `stale`; currencies without a rate are listed in `unavailable` with a `reason`, never estimated). `currency=` on market, price and portfolio routes accepts every catalogue currency
 
 **Auth** ([authentication.md](authentication.md))
 - 🌐 `POST /auth/register` (always 202) · 🌐 `POST /auth/verify-email` · 🌐 `POST /auth/verify-email/resend`
@@ -73,6 +74,9 @@ Public routes are marked 🌐; everything else needs a session.
 
 **Portfolio**
 - `GET /portfolio/summary?currency=` · `GET /portfolio/allocation` · `GET /portfolio/history?range=`
+- **My Portfolio** (manual holdings next to connected wallets). `GET /portfolio/catalogue` (coins that can be tracked by `marketId`) · `GET /portfolio/overview?currency=` (manual and on-chain holdings together; each carries `source: manual | on_chain` and `verified`; totals for value, invested, unrealized and realized P&L and 24 h change, each with `complete`/`partial` and a `basis`; allocation, top and bottom performers, latest activity) · `GET /portfolio/value-history?range=24H|7D|1M|3M|6M|1Y|ALL&currency=` (recorded hourly points only; `available: false`, `INSUFFICIENT_HISTORY` and `trackingSince` before there are two)
+- `GET /portfolio/holdings?archived=` · `POST /portfolio/holdings` (`kind: CRYPTO` with a catalogue `marketId` or a custom `symbol` + `name`, or `kind: FIAT` with a `currency`; `quantity`, optional `averagePrice`, `costCurrency`, `acquiredAt`, `network`, `notes`; amounts are decimal strings) · `GET|PATCH|DELETE /portfolio/holdings/:id` (PATCH changes name, network and notes only; DELETE archives and keeps the ledger)
+- `POST /portfolio/holdings/:id/entries` (`BUY`, `SELL`, `DEPOSIT`, `WITHDRAWAL`, `TRANSFER_IN`, `TRANSFER_OUT`, `ADJUSTMENT`; a sale needs `unitPrice`; overselling is 422 `INSUFFICIENT_BALANCE`) · `POST /portfolio/entries/:id/correct` (adds the corrected entry and marks the old one `corrected`) · `POST /portfolio/entries/:id/void` (`reason` required) · `GET /portfolio/activity` (every entry, corrected and voided ones included). Cost basis is average cost: buys add price × quantity + fee; sales and withdrawals remove the average cost of what left. Without prices the basis is reported as incomplete rather than guessed. Writes are limited to 60 a minute.
 
 **Security**
 - `GET /security/overview` · `GET /security/events` · `POST /security/events/:id/resolve`

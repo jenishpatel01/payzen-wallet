@@ -29,7 +29,7 @@ export type SessionState =
   | { authenticated: true; user: { id: string; email: string; role: string }; csrfToken: string };
 
 export interface UserSettingsDto {
-  currency: "USD" | "EUR" | "GBP" | "INR" | "AED" | "SGD";
+  currency: import("@/lib/currencies").FiatCurrency;
   privacyMode: boolean;
   hideDust: boolean;
   safeMode: boolean;
