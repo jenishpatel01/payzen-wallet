@@ -12,15 +12,18 @@ import { SharedThrottlerStorage } from "./infra/rate-limit.storage.js";
 import { InfraModule } from "./infra/infra.module.js";
 import { CoreModule } from "./modules/core.module.js";
 import { MailModule } from "./modules/mail/mail.service.js";
+import { SmsModule } from "./modules/sms/sms.service.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { CsrfGuard, RolesGuard, SessionGuard } from "./modules/auth/guards.js";
 import { UsersModule } from "./modules/users/users.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { ChainsModule } from "./modules/chains/chains.module.js";
 import { MarketModule } from "./modules/market/market.module.js";
+import { FxModule } from "./modules/market/fx.module.js";
 import { WalletsModule } from "./modules/wallets/wallets.module.js";
 import { TransactionsModule } from "./modules/transactions/transactions.module.js";
 import { PaymentsModule } from "./modules/payments/payments.module.js";
+import { ManualPortfolioModule } from "./modules/portfolio/manual-portfolio.module.js";
 import { PortfolioModule } from "./modules/portfolio/portfolio.module.js";
 import { AssistantModule } from "./modules/assistant/assistant.module.js";
 import { CopilotModule } from "./modules/copilot/copilot.module.js";
@@ -46,8 +49,10 @@ const env = loadEnv();
     InfraModule,
     CoreModule,
     MailModule,
+    SmsModule,
     ChainsModule,
     MarketModule,
+    FxModule,
     HealthModule,
     AuthModule,
     UsersModule,
@@ -56,6 +61,7 @@ const env = loadEnv();
     PaymentsModule,
     PortfolioModule,
     AssistantModule,
+    ManualPortfolioModule,
     CopilotModule,
     SecurityModule,
     NotificationsModule,
