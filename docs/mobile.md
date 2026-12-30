@@ -96,7 +96,7 @@ States covered across screens: loading skeletons, empty states, error states wit
 
 ## Components
 
-**UI** (`components/ui`): `Txt`, `Button` (primary/secondary/ghost/danger, loading, haptics), `PressScale` (press feedback), `Card`, `Row`, `Divider`, `SectionHeader`, `Pill`, `Field`, `Segmented` (pill / underline / chips), `Sheet` (gesture bottom sheet), `Skeleton`, `ListSkeleton`, `EmptyState`, `ErrorState`, `Notice`, `Screen` (safe areas, header, keyboard avoidance, pull to refresh, sticky footer), `PreviewStrip`.
+**UI** (`components/ui`): `Txt`, `Button` (primary/secondary/ghost/danger, loading, haptics), `PressScale` (press feedback), `Card`, `Row`, `Divider`, `SectionHeader`, `Pill`, `Field`, `Segmented` (pill / underline / chips), `Sheet` (gesture bottom sheet), `Skeleton`, `ListSkeleton`, `EmptyState`, `ErrorState`, `Notice`, `Screen` (safe areas, header, keyboard avoidance, pull to refresh, sticky footer), `PreviewStrip`, `GlassOTP` (one-time-code field: one hidden input for autofill and paste, glass slots, error/expired/verifying/success states, optional masking).
 
 **Wallet** (`components/wallet`): `PayzenHeader`, `WalletBalanceCard`, `PrivacyToggle`, `QuickActionButton`, `AssetIcon`, `AssetListItem`, `Money` / `TokenAmount` / `Change`, `PortfolioChart`, `AssetSelectorSheet`, `NetworkSelectorSheet`, `SelectorField`, `AmountInput`, `AddressInput`, `QRDisplay`, `TransactionSummary`, `TransactionStatus`, `TransactionHistoryItem`, `CopilotPanel`, `SecurityStatusCard`, `Steps`. QR scanning is the `scan` route (CameraView); confirmation runs through the review screen and revoke sheet.
 

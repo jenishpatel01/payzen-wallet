@@ -19,6 +19,8 @@ Authentication proves who is using the PAYZEN **account**. It is completely sepa
 | Change password | Needs the current password; other sessions are revoked. |
 | Deactivate | Password + explicit confirm → status DEACTIVATED, sessions revoked, username released. |
 
+**Code entry (GlassOTP).** Every place a 6-digit code is typed uses one component: `components/ui/glass-otp.tsx` on the web and `components/ui/GlassOTP.tsx` in the app. That covers email verification, the new-device sign-in code, two-step sign-in, reauthentication, two-step setup and changes, and password reset. It is one real input (`autocomplete="one-time-code"`, so SMS and email autofill and paste work) drawn as glass slots. It only collects the code: checking, expiry, the 5-attempt limit and resend limits stay on the server, and the server's answer comes back as the field's `verifying`, `error`, `expired` or `success` state. Wrong and expired codes get the same `INVALID_CODE` answer, so the field can't tell them apart either. Places that also accept a backup code have a switch to a plain text field. The offline web demo build (no backend) accepts any code except `000000` and says so on screen. That path is never reached when `NEXT_PUBLIC_PAYZEN_BACKEND=1`: every code goes to the server.
+
 ## Sessions
 
 - Token: 256-bit random, in an **HttpOnly, SameSite=Lax** cookie (`Secure` + `__Host-` prefix when `COOKIE_SECURE=true`). The DB stores only SHA-256(token).
