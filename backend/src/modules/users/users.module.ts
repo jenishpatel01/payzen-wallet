@@ -3,6 +3,7 @@ import { Throttle } from "@nestjs/throttler";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { z } from "zod";
+import { CURRENCIES } from "../../common/currencies.js";
 import { conflict, ErrorCode, unprocessable } from "../../common/errors.js";
 import { Client, CurrentUser, type AuthUser, type ClientInfo } from "../../common/http.js";
 import { ApiZBody, ZBody } from "../../common/zod.js";
@@ -27,7 +28,7 @@ const ProfilePatch = z.strictObject({
 });
 const UsernameBody = z.strictObject({ username: z.string().trim().transform((s) => s.replace(/^@/, "").toLowerCase()) });
 const SettingsPatch = z.strictObject({
-  currency: z.enum(["USD", "EUR", "GBP", "INR", "AED", "SGD"]).optional(),
+  currency: z.enum(CURRENCIES).optional(),
   privacyMode: z.boolean().optional(),
   hideDust: z.boolean().optional(),
   safeMode: z.boolean().optional(),

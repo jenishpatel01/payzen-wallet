@@ -7,7 +7,8 @@ import { AtSign, Bell, Cable, Eye, Fingerprint, HelpCircle, Info, LogOut, Palett
 import { auth } from "@/lib/api/endpoints";
 import { unregisterPush } from "@/lib/push";
 import { biometricLabel, biometricSupport, confirmWithDevice, type BiometricSupport } from "@/lib/wallet/biometrics";
-import { useApp, type Appearance, type Currency } from "@/store/app";
+import { useApp, type Appearance } from "@/store/app";
+import { FIAT_CATALOGUE } from "@/lib/currencies";
 import { usePractice } from "@/store/practice";
 import { useSession } from "@/store/session";
 import { radius, space, useTheme } from "@/theme";
@@ -15,7 +16,7 @@ import { Card, Divider, PressScale, Row, Screen, Sheet, Txt } from "@/components
 import { useProfile } from "@/data/hooks";
 import { resetLiveCache } from "@/data/live";
 
-const CURRENCIES: Currency[] = ["USD", "EUR", "GBP", "INR", "AED", "SGD"];
+const CURRENCIES = FIAT_CATALOGUE;
 const APPEARANCE: { value: Appearance; label: string }[] = [
   { value: "dark", label: "Dark (default)" },
   { value: "system", label: "Match system" },
@@ -150,10 +151,10 @@ export default function Profile() {
       </PressScale>
 
       <Sheet visible={sheet === "currency"} onClose={() => setSheet(null)} title="Display currency">
-        {CURRENCIES.map((cur) => (
+        {CURRENCIES.map(({ code: cur, name }) => (
           <Row
             key={cur}
-            title={cur}
+            title={`${cur} · ${name}`}
             right={app.currency === cur ? <Txt c="accent">✓</Txt> : undefined}
             onPress={() => {
               app.setCurrency(cur);
