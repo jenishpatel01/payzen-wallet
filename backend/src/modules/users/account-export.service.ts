@@ -16,7 +16,7 @@ export class AccountExportService {
   async export(userId: string) {
     const p = this.prisma;
     const where = { userId };
-    const [avatar, user, mfa, backupCodesRemaining, devices, sessions, wallets, transactions, requestsMade, requestsReceived, links, recipients, recurring, swaps, connectedApps, notifications, securityEvents, snapshots, actions] =
+    const [avatar, user, mfa, backupCodesRemaining, devices, sessions, wallets, transactions, requestsMade, requestsReceived, links, recipients, recurring, swaps, connectedApps, notifications, securityEvents, snapshots, actions, manualHoldings, valuePoints] =
       await Promise.all([
         p.userAvatar.findUnique({ where: { userId } }),
         p.user.findUniqueOrThrow({ where: { id: userId }, omit: { passwordHash: true }, include: { profile: true, settings: true } }),
@@ -37,6 +37,8 @@ export class AccountExportService {
         p.securityEvent.findMany({ where, orderBy: { createdAt: "asc" } }),
         p.portfolioSnapshot.findMany({ where, orderBy: { takenAt: "asc" } }),
         p.auditLog.findMany({ where: { actorUserId: userId }, orderBy: { createdAt: "asc" } }),
+        p.manualHolding.findMany({ where, include: { entries: { orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }] } }, orderBy: { createdAt: "asc" } }),
+        p.portfolioValuePoint.findMany({ where, orderBy: { takenAt: "asc" } }),
       ]);
     const accountIds = wallets.flatMap((w) => w.accounts.map((a) => a.id));
     const approvals = await p.tokenApproval.findMany({ where: { accountId: { in: accountIds } }, orderBy: { createdAt: "asc" } });
@@ -67,6 +69,7 @@ export class AccountExportService {
       notifications,
       securityEvents,
       portfolioSnapshots: snapshots,
+      myPortfolio: { manualHoldings, valuePoints },
       yourActions: actions,
     });
   }

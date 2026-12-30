@@ -3,6 +3,7 @@ import { Throttle } from "@nestjs/throttler";
 import { ApiCookieAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { z } from "zod";
+import { CURRENCIES } from "../../common/currencies.js";
 import { conflict, ErrorCode, unprocessable } from "../../common/errors.js";
 import { Client, CurrentUser, Public, type AuthUser, type ClientInfo } from "../../common/http.js";
 import { ApiZBody, ZBody, ZQuery } from "../../common/zod.js";
@@ -44,7 +45,7 @@ const EmailChangeBody = z.strictObject({ newEmail: z.string().trim().toLowerCase
 const CodeBody = z.strictObject({ code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code") });
 const PhoneBody = z.strictObject({ country: z.string().regex(/^[A-Za-z]{2}$/, "Choose a country"), number: z.string().trim().min(3).max(30) });
 const SettingsPatch = z.strictObject({
-  currency: z.enum(["USD", "EUR", "GBP", "INR", "AED", "SGD"]).optional(),
+  currency: z.enum(CURRENCIES).optional(),
   privacyMode: z.boolean().optional(),
   hideDust: z.boolean().optional(),
   safeMode: z.boolean().optional(),
