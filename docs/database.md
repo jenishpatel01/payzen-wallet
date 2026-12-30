@@ -63,11 +63,11 @@ erDiagram
   asset_prices }o..o{ supported_assets : "price_source_id"
 ```
 
-## Tables (35)
+## Tables (38)
 
 | Group | Tables |
 | --- | --- |
-| Identity | `users`, `user_profiles`, `user_settings`, `user_sessions`, `connected_devices`, `auth_challenges` |
+| Identity | `users`, `user_profiles`, `user_avatars`, `user_settings`, `user_sessions`, `connected_devices`, `auth_challenges` |
 | Chains | `blockchain_networks`, `supported_assets`, `asset_prices` |
 | Wallets | `wallets`, `wallet_accounts`, `wallet_ownership_challenges`, `wallet_assets` |
 | Transactions | `transaction_intents`, `transactions`, `transaction_events` |
@@ -76,6 +76,7 @@ erDiagram
 | Security | `token_approvals`, `connected_applications`, `security_events`, `audit_logs` |
 | Platform | `notifications`, `idempotency_keys`, `portfolio_snapshots`, `exchange_rates` |
 | My Portfolio | `manual_holdings`, `portfolio_entries` (append-only: a trigger refuses any change except setting `superseded_by_id` or a void once, and refuses deletes unless the holding itself is being deleted), `portfolio_value_points` (`UNIQUE(user, currency, taken_at)`, hourly for a week then daily) |
+| Assistant | `ai_conversations`, `ai_messages` (deleted `AI_HISTORY_DAYS` after the last message) |
 | Indexer | `indexer_cursors` (per network stream; `lease_until`, failures, back-off), `chain_transfers` (one row per network/tx/event/recipient; `PENDING → CONFIRMED`, `REORGED`, `FAILED`) |
 
 Phase 2 changes: `ChainFamily` gained `TRON`, `AssetKind` gained `TRC20`; `supported_assets` gained `verification_source`, `is_custom`, `added_by_user_id`, `onchain_checked_at`, `onchain_mismatch`, and **symbols are no longer unique per network** (a custom token may reuse "USDC"; the contract is the identity, and verified symbols are kept unique by the seed check).
@@ -114,10 +115,10 @@ nothing, two concurrent runs split the work without errors.
 
 **Account erasure** (`account-erasure` job, same schedule as the cleanup): once a deactivated
 account is past the grace period, one transaction per account replaces the email with
-`erased+<id>@invalid` (so the address can register again) and blanks the password hash and the
-profile. It deletes devices, sessions, push tokens, codes, two-step verification, the address book,
-connected apps, notifications, idempotency records, portfolio snapshots, manual holdings with
-their ledger, and portfolio value points. It removes the notes
+`erased+<id>@invalid` (so the address can register again) and blanks the password hash, the phone
+number and the profile. It deletes the profile picture, devices, sessions, push tokens, codes, two-step
+verification, the address book, connected apps, notifications, idempotency records, portfolio snapshots,
+manual holdings with their ledger, and portfolio value points. It removes the notes
 on transactions and payment requests and the names of wallets, accounts, payment links and
 recurring payments, and it switches off links and recurring payments. Wallet addresses and financial
 records stay, with nothing personal pointing at them. Security events and audit logs stay until their

@@ -9,6 +9,7 @@ export { default as ArrowDownLeft } from "lucide-react-native/icons/arrow-down-l
 export { default as ArrowDownRight } from "lucide-react-native/icons/arrow-down-right";
 export { default as ArrowDownUp } from "lucide-react-native/icons/arrow-down-up";
 export { default as ArrowLeftRight } from "lucide-react-native/icons/arrow-left-right";
+export { default as ArrowUp } from "lucide-react-native/icons/arrow-up";
 export { default as ArrowUpRight } from "lucide-react-native/icons/arrow-up-right";
 export { default as AtSign } from "lucide-react-native/icons/at-sign";
 export { default as BadgeCheck } from "lucide-react-native/icons/badge-check";

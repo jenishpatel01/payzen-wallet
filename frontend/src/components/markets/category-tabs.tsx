@@ -22,13 +22,13 @@ export function MarketCategoryTabs<T extends string>({ value, onChange, tabs, la
               onClick={() => onChange(t.value)}
               className={cn(
                 "relative h-9 whitespace-nowrap rounded-full px-4 text-[13.5px] font-medium tracking-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald/60",
-                active ? "text-paper" : "bg-mist text-ink-soft hover:text-ink",
+                active ? "text-canvas" : "bg-mist text-ink-soft hover:text-ink",
               )}
             >
-              {active && <motion.span layoutId={`mtab-${id}`} className="absolute inset-0 rounded-full bg-obsidian" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
+              {active && <motion.span layoutId={`mtab-${id}`} className="absolute inset-0 rounded-full bg-ink" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
               <span className="relative">
                 {t.label}
-                {n != null && <span className={cn("ml-1.5 tabular text-[11.5px]", active ? "text-silver" : "text-ink-muted")}>{n}</span>}
+                {n != null && <span className={cn("ml-1.5 tabular text-[11.5px]", active ? "text-canvas/60" : "text-ink-muted")}>{n}</span>}
               </span>
             </button>
           );

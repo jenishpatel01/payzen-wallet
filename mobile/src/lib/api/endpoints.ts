@@ -58,6 +58,10 @@ export const users = {
   requestPhone: (country: string, number: string) => api.post<{ pendingPhone: string; expiresAt: string }>("/users/me/phone", { country, number }),
   confirmPhone: (code: string) => api.post<{ phone: string; verified: true }>("/users/me/phone/verify", { code }),
   removePhone: () => api.del<{ removed: boolean }>("/users/me/phone"),
+  /** Base64 JPEG from lib/avatar.ts; the server checks it and stores a 512×512 WebP without metadata. */
+  uploadAvatar: (image: string) => api.put<T.AvatarState>("/users/me/avatar", { image, contentType: "image/jpeg" }),
+  setAvatarPreset: (preset: string) => api.put<T.AvatarState>("/users/me/avatar/preset", { preset }),
+  removeAvatar: () => api.del<T.AvatarState>("/users/me/avatar"),
 };
 
 export const chain = {

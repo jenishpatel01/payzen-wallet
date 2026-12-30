@@ -132,7 +132,7 @@ export function LiveSendFlow() {
           {(["details", "review", "tracking"] as Step[]).map((s, i) => {
             const idx = ["details", "review", "tracking"].indexOf(step);
             return (
-              <li key={s} aria-current={s === step ? "step" : undefined} className={cn("flex h-7 items-center gap-1.5 rounded-full px-3 font-medium", i < idx ? "bg-emerald/12 text-emerald-deep" : i === idx ? "bg-obsidian text-paper" : "bg-mist text-ink-muted")}>
+              <li key={s} aria-current={s === step ? "step" : undefined} className={cn("flex h-7 items-center gap-1.5 rounded-full px-3 font-medium", i < idx ? "bg-emerald/12 text-emerald-deep" : i === idx ? "bg-ink text-canvas" : "bg-mist text-ink-muted")}>
                 {i < idx ? <Check className="size-3.5" /> : <span className="font-mono">{i + 1}</span>}
                 {s === "details" ? "Details" : s === "review" ? "Review & sign" : "Status"}
               </li>
@@ -216,10 +216,10 @@ export function LiveSendFlow() {
                   const bal = wallets.find((w) => w.id === wallet.id)?.holdings.find((h) => h.live?.assetId === a.id)?.live?.amountExact ?? "0";
                   const active = a.id === asset?.id;
                   return (
-                    <button key={a.id} type="button" role="radio" aria-checked={active} onClick={() => setAssetId(a.id)} className={cn("flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13.5px] font-medium ring-1 transition-colors", active ? "bg-obsidian text-paper ring-obsidian" : "bg-card text-ink ring-ink/10 hover:bg-mist")}>
+                    <button key={a.id} type="button" role="radio" aria-checked={active} onClick={() => setAssetId(a.id)} className={cn("flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13.5px] font-medium ring-1 transition-colors", active ? "bg-ink text-canvas ring-ink" : "bg-card text-ink ring-ink/10 hover:bg-mist")}>
                       <TokenBadge symbol={a.symbol} size={24} />
                       {a.symbol}
-                      <span className={active ? "text-silver" : "text-ink-muted"}>{bal}</span>
+                      <span className={active ? "text-canvas/60" : "text-ink-muted"}>{bal}</span>
                     </button>
                   );
                 })}
@@ -288,13 +288,13 @@ export function LiveSendFlow() {
                       setSpeed(o.speed as FeeSpeed);
                       void prepare(o.speed as FeeSpeed);
                     }}
-                    className={cn("rounded-2xl p-3 text-left ring-1 transition-colors", o.speed === prepared.review.fee.chosen ? "bg-obsidian text-paper ring-obsidian" : "bg-card ring-ink/10 hover:bg-mist")}
+                    className={cn("rounded-2xl p-3 text-left ring-1 transition-colors", o.speed === prepared.review.fee.chosen ? "bg-ink text-canvas ring-ink" : "bg-card ring-ink/10 hover:bg-mist")}
                   >
                     <span className="block text-[12.5px] font-medium capitalize">{o.speed}</span>
                     <span className="block text-[13px] tabular">
                       {o.expected} {prepared.review.fee.symbol}
                     </span>
-                    <span className={cn("block text-[11px]", o.speed === prepared.review.fee.chosen ? "text-silver" : "text-ink-muted")}>max {o.max}</span>
+                    <span className={cn("block text-[11px]", o.speed === prepared.review.fee.chosen ? "text-canvas/60" : "text-ink-muted")}>max {o.max}</span>
                   </button>
                 ))}
               </div>
