@@ -34,6 +34,7 @@ Public routes are marked 🌐; everything else needs a session.
 - Account `family` accepts `TRON` (base58 addresses). TRON ownership proofs use TIP-191 (`signWith` says so). TRON signed transactions are the JSON transaction object.
 - 🌐 `GET /assets?networkId=` · 🌐 `GET /assets/:id/price?currency=` (with source/asOf/stale, or a reason when unavailable)
 - 🌐 `GET /market/coins?currency=` (live market list for display: price, 24 h change, market cap, 7-day sparkline, logo URL; cached in memory for 60 s; `available: false` with a reason when no provider is configured or it has no data) · 🌐 `GET /market/coins/:id?currency=` (description, website, supply, all-time high/low) · 🌐 `GET /market/coins/:id/chart?currency=&range=1H|1D|1W|1M|1Y` (price history, at most 121 points). Only listed coins; anything else is 404. Portfolio holdings carry `marketId` for verified, non-custom assets that are listed coins
+- 🌐 `GET /fx/currencies` (the fiat catalogue: code, name, ISO 4217 minor units) · 🌐 `GET /fx/rates?base=` (provider exchange rates with `source`, `asOf`, `stale`; currencies without a rate are listed in `unavailable` with a `reason`, never estimated). `currency=` on market, price and portfolio routes accepts every catalogue currency
 
 **Auth** ([authentication.md](authentication.md))
 - 🌐 `POST /auth/register` (always 202) · 🌐 `POST /auth/verify-email` · 🌐 `POST /auth/verify-email/resend`

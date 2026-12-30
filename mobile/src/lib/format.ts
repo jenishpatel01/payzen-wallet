@@ -3,9 +3,25 @@
  * Amounts arrive from the API as exact strings ({ base, formatted }); they are
  * never parsed into JS floats for arithmetic. Totals use bigint cents.
  */
-import type { Currency } from "@/store/app";
+import { currencyDecimals, type FiatCurrency as Currency } from "@/lib/currencies";
 
-const SYMBOL: Record<Currency, string> = { USD: "$", EUR: "€", GBP: "£", INR: "₹", AED: "AED ", SGD: "S$" };
+const SYMBOL: Record<Currency, string> = {
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  INR: "₹",
+  AED: "AED ",
+  JPY: "¥",
+  CAD: "CA$",
+  AUD: "A$",
+  CHF: "CHF ",
+  SGD: "S$",
+  CNY: "CN¥",
+  HKD: "HK$",
+  NZD: "NZ$",
+  SEK: "SEK ",
+  KRW: "₩",
+};
 export const MASK = "••••••";
 
 const groupInt = (s: string) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -31,7 +47,7 @@ export function roundDecimal(value: string, dp: number): string {
 export function fiat(value: string | null | undefined, currency: Currency = "USD", opts: { privacy?: boolean; dp?: number } = {}) {
   if (opts.privacy) return `${SYMBOL[currency]}${MASK}`;
   if (value === null || value === undefined || value === "") return "—";
-  const r = roundDecimal(value, opts.dp ?? 2);
+  const r = roundDecimal(value, opts.dp ?? currencyDecimals(currency));
   const { neg, int, frac } = split(r);
   return `${neg ? "−" : ""}${SYMBOL[currency]}${groupInt(int)}${frac ? `.${frac}` : ""}`;
 }

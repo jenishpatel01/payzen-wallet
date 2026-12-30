@@ -505,6 +505,25 @@ model AssetPrice {
 
 // ───────────────────────────── Wallets ─────────────────────────────
 
+/// Latest fiat exchange rate per pair, from the market-data provider (a cache refreshed every
+/// 10 minutes). Never seeded or estimated: a missing row means the rate is unavailable.
+model ExchangeRate {
+  id        String   @id @default(uuid()) @db.Uuid
+  /// ISO 4217 code; rates are stored against USD and crossed when needed
+  base      String
+  quote     String
+  /// 1 base = rate quote
+  rate      Decimal  @db.Decimal(38, 18)
+  /// Provider name, e.g. "coingecko"
+  source    String
+  /// When the provider's rate was observed (CoinGecko's table has no timestamp: the fetch time)
+  asOf      DateTime @map("as_of")
+  fetchedAt DateTime @default(now()) @map("fetched_at")
+
+  @@unique([base, quote])
+  @@map("exchange_rates")
+}
+
 model Wallet {
   id                String       @id @default(uuid()) @db.Uuid
   userId            String       @map("user_id") @db.Uuid

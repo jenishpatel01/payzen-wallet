@@ -11,7 +11,7 @@ import { Segmented } from "@/components/ui/primitives";
 import { usePrefs } from "@/lib/store/prefs";
 import { useWallet } from "@/lib/store/wallet";
 import { getNetwork } from "@/lib/data/catalog";
-import { FX, formatAmount, formatDate, formatFiat, shortAddress } from "@/lib/format";
+import { displayRate, formatAmount, formatDate, formatFiat, shortAddress } from "@/lib/format";
 import { copyToClipboard } from "@/lib/utils";
 import type { Transaction } from "@/lib/types";
 import { toast } from "@/lib/store/toast";
@@ -55,7 +55,7 @@ export function TransactionReceipt({ tx, onViewTransaction }: { tx: Transaction;
   }
 
   const net = getNetwork(tx.network);
-  const rate = FX[currency];
+  const { rate, currency: shownCurrency } = displayRate(currency);
   const fiat = (usd: number) => Number((usd * rate).toFixed(2));
   const wallet = wallets.find((w) => w.id === tx.walletId);
   const who = tx.direction === "swap" ? `${tx.symbol} → ${tx.toSymbol}` : (tx.counterpartyLabel ?? shortAddress(tx.counterparty));
@@ -116,7 +116,7 @@ export function TransactionReceipt({ tx, onViewTransaction }: { tx: Transaction;
               { name: "Network fee", description: `${net.name} validators`, price: fiat(tx.feeUsd) },
             ]}
             total={fiat(tx.usdValue + tx.feeUsd)}
-            currency={CURRENCY_SYMBOL[currency] ?? "$"}
+            currency={CURRENCY_SYMBOL[shownCurrency] ?? `${shownCurrency} `}
             paymentMethod={`${wallet?.name ?? "Wallet"} · ${tx.symbol} on ${net.shortName}`}
             message="Simulated transaction · demo build"
             statusTitle={tx.direction === "in" ? "Payment received" : "Payment confirmed"}

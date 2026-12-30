@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { usePrefs } from "@/lib/store/prefs";
+import { useFx } from "@/lib/live/fx";
 import { formatAmount, formatFiat } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +30,8 @@ export function Fiat({
 }) {
   const privacy = usePrefs((s) => s.privacyMode) && !reveal;
   const currency = usePrefs((s) => s.currency);
+  // Re-render when the live rate for this currency arrives or changes.
+  useFx((s) => s.rates[currency]?.rate);
   return (
     <Swap hidden={privacy} className={className}>
       {formatFiat(usd, currency, { compact, decimals, signed })}
