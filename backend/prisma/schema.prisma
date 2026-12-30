@@ -232,6 +232,9 @@ model User {
   auditLogs          AuditLog[]
   idempotencyKeys    IdempotencyKey[]
   portfolioSnapshots PortfolioSnapshot[]
+  manualHoldings     ManualHolding[]
+  portfolioEntries   PortfolioEntry[]
+  portfolioPoints    PortfolioValuePoint[]
 
   @@index([status])
   @@map("users")
@@ -1063,6 +1066,95 @@ model ChainTransfer {
   @@unique([networkId, txHash, eventIndex, toAddress])
   @@index([status, networkId])
   @@map("chain_transfers")
+}
+
+enum ManualHoldingKind {
+  CRYPTO
+  FIAT
+}
+
+enum PortfolioEntryType {
+  BUY
+  SELL
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER_IN
+  TRANSFER_OUT
+  ADJUSTMENT
+}
+
+/// A holding the user tracks by hand ("My Portfolio"). Never linked to a wallet and never
+/// verified on-chain. The quantity is not stored: it is replayed from the entries.
+model ManualHolding {
+  id           String            @id @default(uuid()) @db.Uuid
+  userId       String            @map("user_id") @db.Uuid
+  kind         ManualHoldingKind
+  /// Ticker (crypto) or ISO 4217 code (cash)
+  symbol       String
+  name         String
+  /// CoinGecko id from the PAYZEN catalogue; null for custom assets and cash
+  marketId     String?           @map("market_id")
+  /// Free-text network label (informational only)
+  network      String?
+  /// Currency the purchase prices are recorded in; for cash, the cash currency itself
+  costCurrency String            @map("cost_currency")
+  notes        String?
+  archivedAt   DateTime?         @map("archived_at")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries PortfolioEntry[]
+
+  @@index([userId, archivedAt])
+  @@map("manual_holdings")
+}
+
+/// Append-only ledger of a manual holding. A database trigger refuses edits other than marking an
+/// entry as superseded (by a correction) or voided, and refuses deletes outside account erasure.
+model PortfolioEntry {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @map("user_id") @db.Uuid
+  holdingId      String             @map("holding_id") @db.Uuid
+  type           PortfolioEntryType
+  /// Units moved; signed only for ADJUSTMENT
+  quantity       Decimal            @db.Decimal(48, 18)
+  /// Price per unit in the holding's cost currency
+  unitPrice      Decimal?           @map("unit_price") @db.Decimal(38, 18)
+  fee            Decimal?           @db.Decimal(38, 18)
+  occurredAt     DateTime           @map("occurred_at")
+  note           String?
+  supersededById String?            @unique @map("superseded_by_id") @db.Uuid
+  voidedAt       DateTime?          @map("voided_at")
+  voidReason     String?            @map("void_reason")
+  createdAt      DateTime           @default(now()) @map("created_at")
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  holding      ManualHolding   @relation(fields: [holdingId], references: [id], onDelete: Cascade)
+  supersededBy PortfolioEntry? @relation("EntryCorrection", fields: [supersededById], references: [id], onDelete: NoAction)
+  corrects     PortfolioEntry? @relation("EntryCorrection")
+
+  @@index([holdingId, occurredAt])
+  @@index([userId, occurredAt])
+  @@map("portfolio_entries")
+}
+
+/// Hourly total of manual + on-chain value in one display currency (kept daily after a week).
+/// The performance chart draws only from these: earlier history is never reconstructed.
+model PortfolioValuePoint {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  currency     String
+  totalValue   Decimal  @map("total_value") @db.Decimal(38, 18)
+  manualValue  Decimal  @map("manual_value") @db.Decimal(38, 18)
+  onChainValue Decimal  @map("on_chain_value") @db.Decimal(38, 18)
+  partial      Boolean
+  takenAt      DateTime @map("taken_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, currency, takenAt])
+  @@map("portfolio_value_points")
 }
 
 model PortfolioSnapshot {
