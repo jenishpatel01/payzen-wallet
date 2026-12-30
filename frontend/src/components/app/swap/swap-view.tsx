@@ -390,7 +390,7 @@ export function SwapView() {
                 setSlippage(s);
                 setCustomSlip("");
               }}
-              className={cn("h-11 rounded-2xl text-[14px] font-medium ring-1", slippage === s && !customSlip ? "bg-obsidian text-paper ring-obsidian" : "bg-card ring-ink/10")}
+              className={cn("h-11 rounded-2xl text-[14px] font-medium ring-1", slippage === s && !customSlip ? "bg-ink text-canvas ring-ink" : "bg-card ring-ink/10")}
             >
               {s}%
             </RippleButton>

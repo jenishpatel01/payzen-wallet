@@ -17,6 +17,11 @@ export function Providers({ children }: { children: ReactNode }) {
     void useProfile.persist.rehydrate();
   }, []);
 
+  useEffect(() => {
+    // CSS animations read the setting from <html data-motion>; see globals.css.
+    document.documentElement.dataset.motion = motion;
+  }, [motion]);
+
   return (
     <MotionConfig reducedMotion={motion === "reduced" ? "always" : motion === "full" ? "never" : "user"}>
       <SmoothScroll />

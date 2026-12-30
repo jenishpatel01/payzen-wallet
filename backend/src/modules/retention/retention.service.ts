@@ -17,6 +17,7 @@ const DAY = 86_400_000;
  *  - audit_logs and security_events: audit trail (archival needs a legal retention decision);
  *  - portfolio_snapshots, portfolio_value_points, manual_holdings and their append-only
  *    portfolio_entries, wallets, accounts: the user's own data, removed with the account.
+ *  (ai_conversations is the exception among user content: it expires on purpose, see above.)
  * The `where` clauses are fixed SQL; the only parameter is the cutoff time.
  */
 export const RETENTION_RULES = [
@@ -41,6 +42,8 @@ export const RETENTION_RULES = [
   { table: "notifications", maxAgeMs: 180 * DAY, where: "t.created_at < $1" },
   // Push tokens Expo reported as unregistered.
   { table: "push_tokens", maxAgeMs: 30 * DAY, where: "t.disabled_at IS NOT NULL AND t.disabled_at < $1" },
+  // PAYZEN AI conversations, AI_HISTORY_DAYS after the last message (messages go with them).
+  { table: "ai_conversations", maxAgeMs: 30 * DAY, maxAgeDaysEnv: "AI_HISTORY_DAYS", where: "t.updated_at < $1" },
 ] as const;
 
 export type RetentionTable = (typeof RETENTION_RULES)[number]["table"];
@@ -69,7 +72,8 @@ export class RetentionService {
     const started = Date.now();
     const deleted = {} as Record<RetentionTable, number>;
     for (const rule of RETENTION_RULES) {
-      const cutoff = new Date(now.getTime() - rule.maxAgeMs);
+      const maxAgeMs = "maxAgeDaysEnv" in rule ? this.env[rule.maxAgeDaysEnv] * DAY : rule.maxAgeMs;
+      const cutoff = new Date(now.getTime() - maxAgeMs);
       let total = 0;
       for (let batch = 0; batch < this.env.RETENTION_MAX_BATCHES; batch++) {
         const n = await this.prisma.$executeRawUnsafe(
