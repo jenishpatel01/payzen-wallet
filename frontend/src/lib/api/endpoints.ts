@@ -1,4 +1,6 @@
 import { api } from "./client";
+
+type AvatarState = { avatarUrl: string | null; avatarPreset: string | null };
 import type {
   ApprovalDto,
   AssetDto,
@@ -43,7 +45,7 @@ const q = (params: Record<string, string | number | boolean | undefined | null>)
 export const usersApi = {
   me: () => api.get<UserMe>("/users/me"),
   updateProfile: (
-    body: Partial<{ displayName: string; firstName: string | null; lastName: string | null; nickname: string | null; bio: string | null; location: string | null; country: string | null; avatarUrl: string | null }>,
+    body: Partial<{ displayName: string; firstName: string | null; lastName: string | null; nickname: string | null; bio: string | null; location: string | null; country: string | null }>,
   ) => api.patch<UserMe>("/users/me", body),
   claimUsername: (username: string) => api.put<{ username: string }>("/users/me/username", { username }),
   usernameAvailability: (username: string, signal?: AbortSignal) => api.get<UsernameAvailability>(`/users/me/username-availability?username=${encodeURIComponent(username)}`, signal),
@@ -54,6 +56,10 @@ export const usersApi = {
   requestPhone: (country: string, number: string) => api.post<{ pendingPhone: string; expiresAt: string }>("/users/me/phone", { country, number }),
   confirmPhone: (code: string) => api.post<{ phone: string; verified: true }>("/users/me/phone/verify", { code }),
   removePhone: () => api.del<{ removed: boolean }>("/users/me/phone"),
+  /** Base64 JPEG, PNG or WebP (no data: prefix needed); the server re-encodes it to a 512×512 WebP. */
+  uploadAvatar: (image: string, contentType: "image/jpeg" | "image/png" | "image/webp") => api.put<AvatarState>("/users/me/avatar", { image, contentType }),
+  setAvatarPreset: (preset: string) => api.put<AvatarState>("/users/me/avatar/preset", { preset }),
+  removeAvatar: () => api.del<AvatarState>("/users/me/avatar"),
   updateSettings: (body: Partial<UserSettingsDto>) => api.patch<UserSettingsDto>("/users/me/settings", body),
 };
 

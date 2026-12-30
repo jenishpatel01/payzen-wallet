@@ -16,8 +16,9 @@ export class AccountExportService {
   async export(userId: string) {
     const p = this.prisma;
     const where = { userId };
-    const [user, mfa, backupCodesRemaining, devices, sessions, wallets, transactions, requestsMade, requestsReceived, links, recipients, recurring, swaps, connectedApps, notifications, securityEvents, snapshots, actions, manualHoldings, valuePoints] =
+    const [avatar, user, mfa, backupCodesRemaining, devices, sessions, wallets, transactions, requestsMade, requestsReceived, links, recipients, recurring, swaps, connectedApps, notifications, securityEvents, snapshots, actions, aiConversations, manualHoldings, valuePoints] =
       await Promise.all([
+        p.userAvatar.findUnique({ where: { userId } }),
         p.user.findUniqueOrThrow({ where: { id: userId }, omit: { passwordHash: true }, include: { profile: true, settings: true } }),
         p.userMfa.findUnique({ where, select: { enabledAt: true, createdAt: true } }),
         p.mfaBackupCode.count({ where: { userId, usedAt: null } }),
@@ -36,6 +37,7 @@ export class AccountExportService {
         p.securityEvent.findMany({ where, orderBy: { createdAt: "asc" } }),
         p.portfolioSnapshot.findMany({ where, orderBy: { takenAt: "asc" } }),
         p.auditLog.findMany({ where: { actorUserId: userId }, orderBy: { createdAt: "asc" } }),
+        p.aiConversation.findMany({ where, include: { messages: { orderBy: { createdAt: "asc" } } }, orderBy: { createdAt: "asc" } }),
         p.manualHolding.findMany({ where, include: { entries: { orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }] } }, orderBy: { createdAt: "asc" } }),
         p.portfolioValuePoint.findMany({ where, orderBy: { takenAt: "asc" } }),
       ]);
@@ -49,6 +51,9 @@ export class AccountExportService {
       note: "Everything PAYZEN stores about your account. PAYZEN never had your recovery phrase or private keys, so they are not here.",
       account,
       profile,
+      profilePicture: avatar
+        ? { contentType: avatar.contentType, width: avatar.width, height: avatar.height, sha256: avatar.sha256, uploadedAt: avatar.createdAt, dataBase64: Buffer.from(avatar.bytes).toString("base64") }
+        : null,
       settings,
       twoStepVerification: { enabled: !!mfa?.enabledAt, enabledAt: mfa?.enabledAt ?? null, backupCodesRemaining: mfa?.enabledAt ? backupCodesRemaining : 0 },
       devices,
@@ -65,6 +70,7 @@ export class AccountExportService {
       notifications,
       securityEvents,
       portfolioSnapshots: snapshots,
+      assistantConversations: aiConversations,
       myPortfolio: { manualHoldings, valuePoints },
       yourActions: actions,
     });
