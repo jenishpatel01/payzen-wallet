@@ -39,6 +39,12 @@ export function Sheet({
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
+  // Callers usually pass an inline onClose. Reading it through a ref keeps the effect below from
+  // re-running on every parent render, which would pull focus out of the field being typed in.
+  const close = useRef({ onClose, dismissible });
+  useEffect(() => {
+    close.current = { onClose, dismissible };
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -47,7 +53,7 @@ export function Sheet({
     document.body.style.overflow = "hidden";
     const t = setTimeout(() => panel.current?.focus(), 30);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissible) onClose();
+      if (e.key === "Escape" && close.current.dismissible) close.current.onClose();
       if (e.key === "Tab" && panel.current) {
         const f = panel.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])');
         if (!f.length) return;
@@ -69,7 +75,7 @@ export function Sheet({
       window.removeEventListener("keydown", onKey);
       (opener.current as HTMLElement | null)?.focus?.();
     };
-  }, [open, onClose, dismissible]);
+  }, [open]);
 
   if (!hydrated) return null;
 

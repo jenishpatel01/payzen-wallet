@@ -89,7 +89,8 @@ Every preview screen shows a persistent "PREVIEW · SAMPLE DATA · NOTHING CAN B
 | Payments | Identity card + QR, claim username, requests (Pay / Decline), links (copy/share), scheduled payments (Review & sign / Cancel), contacts |
 | Copilot | Analyze a destination/contract call; verified facts separate from heuristics; "what Copilot checks" |
 | Security | Checklist with the basis of each check (no score), Approval Firewall with on-chain revoke, devices & sessions, connected apps, recovery phrase (status, on-device reveal, recovery guidance), Safe Mode |
-| Profile | Identity, wallets, Payment Center, Copilot, Security Center, biometric lock, Privacy Mode, Safe Mode, currency, appearance (dark / system / light), notifications & networks, haptics, help, about, sign out |
+| Account details (live only) | First/last name and nickname, @username with a live availability check, email change (code to the new address), phone number with country and SMS code (GlassOTP), password change. Email and phone changes ask for the password again when the last sign-in is older than `REAUTH_WINDOW_MINUTES`, then retry |
+| Profile | Identity, account details, wallets, Payment Center, Copilot, Security Center, biometric lock, Privacy Mode, Safe Mode, currency, appearance (dark / system / light), notifications & networks, haptics, help, about, sign out |
 | Other | Notifications (read all), wallets (multiple; create / import / watch), settings (notification prefs synced to the account, network availability, about) |
 
 States covered across screens: loading skeletons, empty states, error states with retry, offline wording, invalid address, unsupported network, insufficient funds, insufficient fee balance, mainnet disabled, intent/quote expired, rejected signature, broadcast rejected, failed/dropped transactions, pending confirmations.
@@ -109,7 +110,7 @@ The app uses the existing PAYZEN backend unchanged: no duplicate backend, no sec
 | Feature | Endpoints |
 | --- | --- |
 | Auth | `GET /auth/session`, `POST /auth/register`, `/auth/verify-email`, `/auth/verify-email/resend`, `/auth/login`, `/auth/login/verify`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/refresh`, `/auth/logout` (all with `X-PAYZEN-Client: mobile`) |
-| Profile / settings | `GET /users/me`, `PATCH /users/me/settings`, `PUT /users/me/username` |
+| Profile / settings | `GET /users/me`, `PATCH /users/me`, `PATCH /users/me/settings`, `PUT /users/me/username`, `GET /users/me/username-availability`, `POST /users/me/email`, `POST /users/me/email/verify`, `DELETE /users/me/email/pending`, `GET /users/me/phone/countries`, `POST /users/me/phone`, `POST /users/me/phone/verify`, `DELETE /users/me/phone`, `POST /auth/change-password`, `POST /auth/reauthenticate` |
 | Networks / assets | `GET /networks`, `GET /assets` |
 | Wallets | `GET /wallets`, `POST /wallets` (EVM + Solana + TRON public addresses), `POST /wallets/:id/accounts`, `PATCH /wallets/:id`, `POST /wallets/:id/balances/refresh` |
 | Portfolio | `GET /portfolio/summary`, `GET /portfolio/history` |

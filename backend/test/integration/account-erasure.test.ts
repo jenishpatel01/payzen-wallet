@@ -18,10 +18,12 @@ beforeEach(async () => {
   await resetDb(ctx.prisma, ctx.app);
 });
 
-/** A user with a username, a wallet, an address-book entry, a payment link, a recurring payment and a note. */
+/** A user with a username, names, a verified phone, a wallet, an address-book entry, a payment link, a recurring payment and a note. */
 async function populated(email: string, username: string) {
   const s = await signUp(ctx, email, "Ada Lovelace");
   expect((await api(s).put("/users/me/username", { username })).status).toBe(200);
+  expect((await api(s).patch("/users/me", { firstName: "Ada", lastName: "Lovelace", nickname: "Countess" })).status).toBe(200);
+  await ctx.prisma.user.update({ where: { id: s.userId }, data: { phoneE164: "+447700900123", phoneVerifiedAt: new Date() } });
   const { walletId, accountId } = await addEvmWallet(s, newSigner().address, "Ada's savings");
   const eth = await assetId(ctx, NET, "ETH");
   const db = ctx.prisma;
@@ -53,7 +55,8 @@ describe("account erasure", () => {
     expect(user.email).toBe(`erased+${s.userId}@invalid`);
     expect(user.erasedAt).not.toBeNull();
     expect(user.passwordHash).not.toMatch(/^\$argon2/);
-    expect(user.profile).toMatchObject({ username: null, displayName: ERASED_DISPLAY_NAME, bio: null, location: null, avatarUrl: null });
+    expect(user.profile).toMatchObject({ username: null, displayName: ERASED_DISPLAY_NAME, firstName: null, lastName: null, nickname: null, bio: null, location: null, avatarUrl: null });
+    expect(user).toMatchObject({ phoneE164: null, phoneVerifiedAt: null });
     for (const n of await Promise.all([
       db.device.count({ where: { userId: s.userId } }),
       db.userSession.count({ where: { userId: s.userId } }),

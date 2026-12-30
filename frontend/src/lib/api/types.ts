@@ -48,9 +48,25 @@ export interface UserMe {
   role: string;
   createdAt: string;
   lastLoginAt: string | null;
-  profile: { username: string | null; displayName: string; bio: string | null; location: string | null; country: string | null; avatarUrl: string | null };
+  /** New address waiting for its code */
+  pendingEmail?: { value: string; expiresAt: string } | null;
+  phone?: { number: string | null; verified: boolean; pending: { value: string; expiresAt: string } | null };
+  profile: {
+    username: string | null;
+    displayName: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    nickname?: string | null;
+    bio: string | null;
+    location: string | null;
+    country: string | null;
+    avatarUrl: string | null;
+  };
   settings: UserSettingsDto | null;
 }
+
+export type UsernameAvailability = { username: string; available: boolean; reason: "invalid" | "reserved" | "taken" | "current" | null };
+export type PhoneCountry = { country: string; callingCode: string; name: string };
 
 export interface Amount {
   base: string;

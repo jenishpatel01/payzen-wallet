@@ -9,6 +9,7 @@ import type {
   NotificationDto,
   PaymentLinkDto,
   PaymentRequestDto,
+  PhoneCountry,
   PortfolioHistory,
   PortfolioSummary,
   PreparedRevoke,
@@ -21,6 +22,7 @@ import type {
   SwapQuoteDto,
   TransactionDto,
   UserMe,
+  UsernameAvailability,
   UserSettingsDto,
   WalletDto,
 } from "./types";
@@ -40,8 +42,18 @@ const q = (params: Record<string, string | number | boolean | undefined | null>)
 
 export const usersApi = {
   me: () => api.get<UserMe>("/users/me"),
-  updateProfile: (body: Partial<{ displayName: string; bio: string | null; location: string | null; country: string | null; avatarUrl: string | null }>) => api.patch<UserMe>("/users/me", body),
+  updateProfile: (
+    body: Partial<{ displayName: string; firstName: string | null; lastName: string | null; nickname: string | null; bio: string | null; location: string | null; country: string | null; avatarUrl: string | null }>,
+  ) => api.patch<UserMe>("/users/me", body),
   claimUsername: (username: string) => api.put<{ username: string }>("/users/me/username", { username }),
+  usernameAvailability: (username: string, signal?: AbortSignal) => api.get<UsernameAvailability>(`/users/me/username-availability?username=${encodeURIComponent(username)}`, signal),
+  requestEmailChange: (newEmail: string) => api.post<{ pendingEmail: string; expiresAt: string }>("/users/me/email", { newEmail }),
+  confirmEmailChange: (code: string) => api.post<{ email: string; otherSessionsRevoked: number }>("/users/me/email/verify", { code }),
+  cancelEmailChange: () => api.del<{ cancelled: boolean }>("/users/me/email/pending"),
+  phoneCountries: () => api.get<PhoneCountry[]>("/users/me/phone/countries"),
+  requestPhone: (country: string, number: string) => api.post<{ pendingPhone: string; expiresAt: string }>("/users/me/phone", { country, number }),
+  confirmPhone: (code: string) => api.post<{ phone: string; verified: true }>("/users/me/phone/verify", { code }),
+  removePhone: () => api.del<{ removed: boolean }>("/users/me/phone"),
   updateSettings: (body: Partial<UserSettingsDto>) => api.patch<UserSettingsDto>("/users/me/settings", body),
 };
 

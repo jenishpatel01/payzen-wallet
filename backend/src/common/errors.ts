@@ -51,6 +51,8 @@ export const ErrorCode = {
   /** Too much work of one kind queued (e.g. password checks during a sign-in burst); retry after `Retry-After` seconds */
   SERVER_BUSY: "SERVER_BUSY",
   PAYMENT_REQUEST_CLOSED: "PAYMENT_REQUEST_CLOSED",
+  /** No SMS provider is configured (SMS_PROVIDER=none), so phone numbers can't be verified */
+  SMS_UNAVAILABLE: "SMS_UNAVAILABLE",
   INTERNAL: "INTERNAL",
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

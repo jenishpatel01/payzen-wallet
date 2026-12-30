@@ -9,6 +9,10 @@ import type { Prisma } from "../../generated/prisma/client.js";
 export type SecurityEventType =
   | "REGISTERED"
   | "EMAIL_VERIFIED"
+  | "EMAIL_CHANGE_REQUESTED"
+  | "EMAIL_CHANGED"
+  | "PHONE_VERIFIED"
+  | "PHONE_REMOVED"
   | "LOGIN_SUCCESS"
   | "LOGIN_FAILED"
   | "LOGIN_NEW_DEVICE"
