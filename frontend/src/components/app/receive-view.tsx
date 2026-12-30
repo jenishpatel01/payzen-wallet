@@ -94,7 +94,7 @@ export function ReceiveView() {
                   type="button"
                   aria-pressed={net.id === n.id}
                   onClick={() => setNetwork(n.id)}
-                  className={`flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium ring-1 transition-colors ${net.id === n.id ? "bg-obsidian text-paper ring-obsidian" : "bg-card text-ink ring-ink/10 hover:bg-mist"}`}
+                  className={`flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium ring-1 transition-colors ${net.id === n.id ? "bg-ink text-canvas ring-ink" : "bg-card text-ink ring-ink/10 hover:bg-mist"}`}
                 >
                   <span className="size-2 rounded-full" style={{ background: n.accent }} /> {n.name}
                 </RippleButton>
@@ -110,7 +110,7 @@ export function ReceiveView() {
                   type="button"
                   aria-pressed={asset?.symbol === a.symbol}
                   onClick={() => setSymbol(a.symbol)}
-                  className={`flex items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-[13px] font-medium ring-1 ${asset?.symbol === a.symbol ? "bg-obsidian text-paper ring-obsidian" : "bg-card text-ink ring-ink/10 hover:bg-mist"}`}
+                  className={`flex items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-[13px] font-medium ring-1 ${asset?.symbol === a.symbol ? "bg-ink text-canvas ring-ink" : "bg-card text-ink ring-ink/10 hover:bg-mist"}`}
                 >
                   <TokenBadge symbol={a.symbol} size={24} /> {a.symbol}
                 </RippleButton>

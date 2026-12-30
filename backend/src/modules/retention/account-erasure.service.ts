@@ -79,6 +79,7 @@ export class AccountErasureService {
       await tx.notification.deleteMany({ where: { userId } });
       await tx.idempotencyKey.deleteMany({ where: { userId } });
       await tx.portfolioSnapshot.deleteMany({ where: { userId } });
+      await tx.aiConversation.deleteMany({ where: { userId } }); // messages go with them
       await tx.portfolioValuePoint.deleteMany({ where: { userId } });
       await tx.manualHolding.deleteMany({ where: { userId } }); // entries go with their holding
 

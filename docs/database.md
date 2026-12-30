@@ -63,7 +63,7 @@ erDiagram
   asset_prices }o..o{ supported_assets : "price_source_id"
 ```
 
-## Tables (36)
+## Tables (38)
 
 | Group | Tables |
 | --- | --- |
@@ -76,6 +76,7 @@ erDiagram
 | Security | `token_approvals`, `connected_applications`, `security_events`, `audit_logs` |
 | Platform | `notifications`, `idempotency_keys`, `portfolio_snapshots`, `exchange_rates` |
 | My Portfolio | `manual_holdings`, `portfolio_entries` (append-only: a trigger refuses any change except setting `superseded_by_id` or a void once, and refuses deletes unless the holding itself is being deleted), `portfolio_value_points` (`UNIQUE(user, currency, taken_at)`, hourly for a week then daily) |
+| Assistant | `ai_conversations`, `ai_messages` (deleted `AI_HISTORY_DAYS` after the last message) |
 | Indexer | `indexer_cursors` (per network stream; `lease_until`, failures, back-off), `chain_transfers` (one row per network/tx/event/recipient; `PENDING → CONFIRMED`, `REORGED`, `FAILED`) |
 
 Phase 2 changes: `ChainFamily` gained `TRON`, `AssetKind` gained `TRC20`; `supported_assets` gained `verification_source`, `is_custom`, `added_by_user_id`, `onchain_checked_at`, `onchain_mismatch`, and **symbols are no longer unique per network** (a custom token may reuse "USDC"; the contract is the identity, and verified symbols are kept unique by the seed check).

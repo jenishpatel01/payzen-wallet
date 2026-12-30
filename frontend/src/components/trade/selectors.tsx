@@ -79,12 +79,12 @@ export function NetworkSelector({ networks, value, onChange, label = "Network", 
               onClick={() => onChange(n)}
               className={cn(
                 "inline-flex h-10 items-center gap-2 rounded-full pl-1.5 pr-3.5 text-[13.5px] font-medium ring-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald/60",
-                active ? "bg-obsidian text-paper ring-obsidian" : "bg-card text-ink ring-ink/10 hover:ring-ink/25",
+                active ? "bg-ink text-canvas ring-ink" : "bg-card text-ink ring-ink/10 hover:ring-ink/25",
               )}
             >
               <CoinLogo src={net.logo} alt="" size={26} fallback={net.shortName} />
               {net.name}
-              {active && <Check className="size-3.5 text-mint" aria-hidden />}
+              {active && <Check className="size-3.5 text-mint dark:text-[#007a52]" aria-hidden />}
             </button>
           );
         })}
