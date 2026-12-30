@@ -1,6 +1,7 @@
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  BriefcaseBusiness,
   ChartCandlestick,
   ChartPie,
   CreditCard,
@@ -17,6 +18,7 @@ import {
 export const APP_NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/portfolio", label: "Portfolio", icon: ChartPie },
+  { href: "/my-portfolio", label: "My Portfolio", icon: BriefcaseBusiness },
   { href: "/markets", label: "Markets", icon: ChartCandlestick },
   { href: "/buy", label: "Buy & sell", icon: CreditCard },
   { href: "/activity", label: "Activity", icon: History },
@@ -38,6 +40,7 @@ export const MOBILE_NAV = [
 
 /** Extra destinations in the mobile action sheet (things the bottom bar has no room for). */
 export const MOBILE_MORE = [
+  { href: "/my-portfolio", label: "My Portfolio", icon: BriefcaseBusiness },
   { href: "/activity", label: "Activity", icon: History },
   { href: "/security", label: "Security", icon: ShieldCheck },
   { href: "/settings", label: "Settings", icon: Settings },
