@@ -219,11 +219,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "relative flex h-11 items-center gap-3 rounded-full px-4 text-[14.5px] font-medium tracking-snug transition-colors",
-                    active ? "text-paper" : "text-ink-soft hover:bg-mist hover:text-ink",
+                    active ? "text-canvas" : "text-ink-soft hover:bg-mist hover:text-ink",
                   )}
                 >
-                  {active && <motion.span layoutId="side-active" className="absolute inset-0 rounded-full bg-obsidian" transition={{ type: "spring", stiffness: 420, damping: 38 }} />}
-                  <item.icon className={cn("relative size-[18px]", active && "text-mint")} strokeWidth={1.9} />
+                  {active && <motion.span layoutId="side-active" className="absolute inset-0 rounded-full bg-ink" transition={{ type: "spring", stiffness: 420, damping: 38 }} />}
+                  <item.icon className={cn("relative size-[18px]", active && "text-mint dark:text-[#007a52]")} strokeWidth={1.9} />
                   <span className="relative">{item.label}</span>
                 </RippleLink>
               );

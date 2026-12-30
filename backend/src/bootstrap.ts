@@ -2,6 +2,7 @@ import type { INestApplication } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import cookieParser from "cookie-parser";
+import { json } from "express";
 import helmet from "helmet";
 import { Logger } from "nestjs-pino";
 import { AppError, ErrorCode } from "./common/errors.js";
@@ -33,6 +34,9 @@ export function configureApp(app: INestApplication, env: Env, opts: { swagger?: 
   );
   app.use(cookieParser());
   // Only JSON bodies, max 64 KB. Non-JSON unsafe requests are rejected (forces CORS preflight cross-site).
+  // One exception to the size: a profile picture upload (base64, checked and re-encoded by AvatarService).
+  // Parsed first, so the general parser below sees the body as already read.
+  app.use(`/${API_PREFIX}/users/me/avatar`, json({ limit: "1500kb", strict: true }));
   express.useBodyParser("json", { limit: "64kb", strict: true });
   app.use((req: { method: string; headers: Record<string, string | undefined> }, _res: unknown, next: (e?: unknown) => void) => {
     const unsafe = !["GET", "HEAD", "OPTIONS"].includes(req.method);

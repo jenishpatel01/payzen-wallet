@@ -58,8 +58,13 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `INDEXER_ENABLED` + `INDEXER_*` | | `false` | | `true` once RPC plans are sized | as staging |
 | `MARKET_DATA_PROVIDER` / `MARKET_DATA_API_KEY` / `MARKET_DATA_PLAN` | key ✅ | `none` | | `coingecko` + key | `coingecko` + key |
 | `PRICE_STALE_SECONDS` | | `300` | | | |
+| `FX_STALE_SECONDS` | | `21600` | | | |
 | `SWAP_PROVIDER` / `LIFI_API_KEY` / `LIFI_INTEGRATOR` | key ✅ | `none` | | | |
+| `AI_PROVIDER` / `ANTHROPIC_API_KEY` | key ✅ | `none` | | `anthropic` + key when wanted | as staging |
+| `AI_MODEL` / `AI_EFFORT` / `AI_MAX_TOKENS` / `AI_TIMEOUT_MS` | | `claude-opus-5-5` / `low` / `8000` / `60000` | | | |
+| `AI_DAILY_MESSAGE_LIMIT` / `AI_HISTORY_DAYS` | | `50` / `30` | | | |
 | `EMAIL_PROVIDER` / `EMAIL_PROVIDER_KEY` / `EMAIL_FROM` | key ✅ | `log` | `log` | `resend` + key | `resend` + key (`log` **refused**) |
+| `SMS_PROVIDER` / `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `SMS_FROM` | token ✅ | `none` (phone verification off) | `log` | `twilio` + settings, or `none` | `twilio` + settings, or `none` (`log` **refused**) |
 | `PUSH_PROVIDER` / `EXPO_ACCESS_TOKEN` | token ✅ | `none` | | `expo` | `expo` |
 | `METRICS_TOKEN` | ✅ | — (endpoint off) | optional | 32+ chars | 32+ chars |
 | `SHUTDOWN_DRAIN_MS` | | 5000 prod, 0 otherwise | | | ≈ load-balancer health interval |
@@ -74,7 +79,7 @@ Secret = must be stored in the secret manager. **Req** = required (process won't
 | `RETENTION_INTERVAL_MINUTES` / `RETENTION_BATCH_SIZE` / `RETENTION_MAX_BATCHES` | | 360 / 1000 / 50 | | | see [database.md](database.md#retention) |
 | `ACCOUNT_ERASURE_GRACE_DAYS` | | 30 | | | days after deactivation before personal data is scrubbed ([database.md](database.md#retention)) |
 
-Production rules enforced at boot: `COOKIE_SECURE=true`, real `EMAIL_PROVIDER`, non-empty
+Production rules enforced at boot: `COOKIE_SECURE=true`, real `EMAIL_PROVIDER`, no `SMS_PROVIDER=log`, non-empty
 `CORS_ORIGINS`, JSON logs; `APP_ENV=staging|production` requires `NODE_ENV=production`.
 
 Operations-only (scripts, not the API): `BACKUP_DATABASE_URL` ✅ (read-only role, direct URL),

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
+import { pageNonce, withScriptNonce } from "@/lib/security/frame-nonce";
 import "./threeui-background.css";
 
 /**
@@ -81,10 +82,13 @@ export function GetStartedButton({ className = "", style, background = "#222225"
 
   // swap the lettering (and the accessible names) when a different label is asked for
   const frameDocument = useMemo(() => {
-    if (sourceDocument === null || !label) return sourceDocument;
+    if (sourceDocument === null) return sourceDocument;
+    // The frame inherits the page's CSP, so its inline script needs the page's nonce to run.
+    const doc = withScriptNonce(sourceDocument, pageNonce());
+    if (!label) return doc;
     const flat = label.replace(/\n/g, " ");
     const cap = flat.charAt(0) + flat.slice(1).toLowerCase();
-    return sourceDocument
+    return doc
       .replace(">CREATE YOUR\nWALLET<", `>${label.toUpperCase()}<`)
       .replace('aria-label="Create your wallet"', `aria-label="${cap}"`)
       .replace("<title>Create your wallet</title>", `<title>${cap}</title>`);
