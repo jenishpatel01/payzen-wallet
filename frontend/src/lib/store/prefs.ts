@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { FiatCurrency, NetworkId } from "@/lib/types";
 import type { TradeCurrency } from "@/lib/market/types";
+import { PREFS_KEY } from "@/lib/intro";
 
 export type MotionPreference = "system" | "reduced" | "full";
 
@@ -90,7 +91,7 @@ export const usePrefs = create<PrefsState>()(
       setHideZeroBalances: (hideZeroBalances) => set({ hideZeroBalances }),
     }),
     {
-      name: "payzen-prefs",
+      name: PREFS_KEY,
       version: 1,
       storage: createJSONStorage(() => localStorage),
       // Rehydrated manually after mount (see <Providers />) so the first client
