@@ -373,8 +373,8 @@ try {
     // A code is accepted once; wait for a window the enrollment didn't use.
     while (Math.floor(Date.now() / 30_000) === mfa.window) await p2.waitForTimeout(1000);
     const otp = totp(mfa.secret);
-    const otpBoxes = p2.locator('input[inputmode="numeric"]');
-    for (let i = 0; i < 6; i++) await otpBoxes.nth(i).fill(otp[i]);
+    // GlassOTP is one real input, drawn as six slots.
+    await p2.locator('input[autocomplete="one-time-code"]').fill(otp);
     await p2.waitForURL((u) => !/verify-otp|login/.test(u.pathname), { timeout: 30_000 });
     check("a new device signs in with the password and an authenticator code", true, new URL(p2.url()).pathname);
 

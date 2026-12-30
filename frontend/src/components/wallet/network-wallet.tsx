@@ -100,13 +100,13 @@ export function NetworkWallet() {
                 onClick={() => setNetwork(id)}
                 className={cn(
                   "flex items-center gap-2.5 rounded-2xl p-2.5 text-left ring-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald/60",
-                  active ? "bg-obsidian text-paper ring-obsidian" : "bg-card ring-ink/10 hover:ring-ink/25",
+                  active ? "bg-ink text-canvas ring-ink" : "bg-card ring-ink/10 hover:ring-ink/25",
                 )}
               >
                 <CoinLogo src={n.logo} alt="" size={30} fallback={n.shortName} />
                 <span className="min-w-0">
                   <span className="block truncate text-[13px] font-medium">{n.name}</span>
-                  <span className={cn("block text-[12px]", active ? "text-silver" : "text-ink-muted")}>{v > 0 ? <Fiat usd={v} /> : "No balance"}</span>
+                  <span className={cn("block text-[12px]", active ? "text-canvas/60" : "text-ink-muted")}>{v > 0 ? <Fiat usd={v} /> : "No balance"}</span>
                 </span>
               </button>
             );
@@ -121,7 +121,7 @@ export function NetworkWallet() {
             <div className="w-56">
               <Switch checked={hideZero} onChange={setHideZero} label="Hide zero balances" />
             </div>
-            <button type="button" aria-pressed={favOnly} onClick={() => setFavOnly((v) => !v)} className={cn("h-9 rounded-full px-3.5 text-[13px] font-medium ring-1 transition-colors", favOnly ? "bg-obsidian text-paper ring-obsidian" : "bg-card text-ink-soft ring-ink/10 hover:text-ink")}>
+            <button type="button" aria-pressed={favOnly} onClick={() => setFavOnly((v) => !v)} className={cn("h-9 rounded-full px-3.5 text-[13px] font-medium ring-1 transition-colors", favOnly ? "bg-ink text-canvas ring-ink" : "bg-card text-ink-soft ring-ink/10 hover:text-ink")}>
               Favourites only
             </button>
           </div>

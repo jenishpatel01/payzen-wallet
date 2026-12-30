@@ -7,6 +7,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, Eye, EyeOff, KeyRound, MailCheck, MailOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/primitives";
+import { GlassOTP, type GlassOTPStatus } from "@/components/ui/glass-otp";
+import { AuthenticatorCodeField } from "@/components/app/authenticator-code-field";
 import { AuthHeading } from "./auth-shell";
 import { cn } from "@/lib/utils";
 import { BACKEND_ENABLED, ApiError, errorMessage } from "@/lib/api/client";
@@ -329,63 +331,40 @@ export function OtpScreen() {
   const [backup, setBackup] = useState("");
   const [useBackup, setUseBackup] = useState(false);
   const challenge = params.get("challenge");
-  const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [state, setState] = useState<"idle" | "checking" | "ok">("idle");
+  const [state, setState] = useState<GlassOTPStatus>("idle");
   const [left, restart] = useCountdown(30);
-  const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const codeInput = useRef<HTMLInputElement | null>(null);
 
-  const fail = (message: string) => {
-    setState("idle");
+  const fail = (message: string, expired = false) => {
+    setState(expired ? "expired" : "error");
     setError(message);
-    setDigits(Array(6).fill(""));
-    refs.current[0]?.focus();
+    setCode("");
+    if (!expired) requestAnimationFrame(() => codeInput.current?.focus());
   };
 
   const verify = async (code: string) => {
-    setState("checking");
+    setState("verifying");
     if (BACKEND_ENABLED) {
       try {
         if (mode === "email") await authApi.verifyEmail({ email, code });
         else if (challenge && mfa) await authApi.verifyLoginMfa({ challengeId: challenge, code });
         else if (challenge) await authApi.verifyLogin({ challengeId: challenge, code });
-        else return fail("This sign-in has expired. Go back and sign in again.");
+        else return fail("This sign-in has expired. Go back and sign in again.", true);
       } catch (err) {
         return fail(errorMessage(err, "That code isn't right. Check the latest message and try again."));
       }
-      setState("ok");
+      setState("success");
       await wait(400);
       return router.push(next);
     }
+    // Offline demo build only (no backend): nothing is checked, and the screen says so below.
     await wait(800);
-    if (code === "000000") {
-      setState("idle");
-      setError("That code isn't right. Check the latest message and try again.");
-      setDigits(Array(6).fill(""));
-      refs.current[0]?.focus();
-      return;
-    }
-    setState("ok");
+    if (code === "000000") return fail("That code isn't right. Check the latest message and try again.");
+    setState("success");
     await wait(500);
     router.push(next);
-  };
-
-  const setAt = (i: number, v: string) => {
-    const clean = v.replace(/\D/g, "");
-    if (clean.length > 1) {
-      const arr = clean.slice(0, 6).split("");
-      const filled = [...arr, ...Array(6 - arr.length).fill("")];
-      setDigits(filled);
-      refs.current[Math.min(arr.length, 5)]?.focus();
-      if (arr.length === 6) void verify(arr.join(""));
-      return;
-    }
-    const nextDigits = [...digits];
-    nextDigits[i] = clean;
-    setDigits(nextDigits);
-    setError(null);
-    if (clean && i < 5) refs.current[i + 1]?.focus();
-    if (nextDigits.every((d) => d)) void verify(nextDigits.join(""));
   };
 
   return (
@@ -404,52 +383,30 @@ export function OtpScreen() {
           }}
         >
           <Field label="Backup code" htmlFor="backup-code" error={error ?? undefined}>
-            <Input id="backup-code" value={backup} onChange={(e) => setBackup(e.target.value)} placeholder="XXXXX-XXXXX" autoComplete="one-time-code" disabled={state !== "idle"} autoFocus />
+            <Input id="backup-code" value={backup} onChange={(e) => setBackup(e.target.value)} placeholder="XXXXX-XXXXX" autoComplete="one-time-code" disabled={state === "verifying" || state === "success"} autoFocus />
           </Field>
-          <Button type="submit" block loading={state === "checking"} disabled={!backup.trim()}>
+          <Button type="submit" block loading={state === "verifying"} disabled={!backup.trim()}>
             Continue
           </Button>
         </form>
       ) : (
-        <fieldset>
-          <legend className="sr-only">One-time code</legend>
-          <div className="flex justify-between gap-2" onPaste={(e) => { e.preventDefault(); setAt(0, e.clipboardData.getData("text")); }}>
-            {digits.map((d, i) => (
-              <input
-                key={i}
-                ref={(el) => {
-                  refs.current[i] = el;
-                }}
-                value={d}
-                inputMode="numeric"
-                autoComplete={i === 0 ? "one-time-code" : "off"}
-                maxLength={6}
-                aria-label={`Digit ${i + 1}`}
-                aria-invalid={!!error}
-                disabled={state !== "idle"}
-                onChange={(e) => setAt(i, e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Backspace" && !digits[i] && i > 0) refs.current[i - 1]?.focus();
-                }}
-                className={cn(
-                  "h-14 w-full min-w-0 rounded-2xl bg-card text-center text-[24px] font-medium ring-1 outline-none transition-shadow focus:ring-2 focus:ring-emerald/60",
-                  error ? "ring-danger/60" : "ring-ink/10",
-                  state === "ok" && "ring-emerald",
-                )}
-              />
-            ))}
-          </div>
-        </fieldset>
+        <GlassOTP
+          ref={codeInput}
+          value={code}
+          onChange={(v) => {
+            setCode(v);
+            if (state === "error") {
+              setState("idle");
+              setError(null);
+            }
+          }}
+          onComplete={(v) => void verify(v)}
+          status={state}
+          message={state === "success" ? "Verified" : state === "verifying" ? "Verifying…" : error}
+          label={mfa ? "6-digit code from your authenticator app" : "6-digit code from your email"}
+          autoFocus
+        />
       )}
-      <div className="mt-3 min-h-5 text-[13px]" aria-live="polite">
-        {error && !(mfa && useBackup) && <p className="text-danger">{error}</p>}
-        {state === "checking" && <p className="text-ink-muted">Verifying…</p>}
-        {state === "ok" && (
-          <p className="flex items-center gap-1.5 text-emerald-deep">
-            <CheckCircle2 className="size-4" /> Verified
-          </p>
-        )}
-      </div>
       {mfa ? (
         <Button
           variant="ghost"
@@ -458,6 +415,7 @@ export function OtpScreen() {
           onClick={() => {
             setUseBackup((v) => !v);
             setError(null);
+            setState("idle");
           }}
         >
           {useBackup ? "Use your authenticator app" : "Use a backup code instead"}
@@ -469,7 +427,12 @@ export function OtpScreen() {
           className="mt-4"
           disabled={left > 0}
           onClick={() => {
-            if (BACKEND_ENABLED && mode === "email") void authApi.resendVerification(email).catch(() => undefined);
+            if (BACKEND_ENABLED && mode === "email") {
+              void authApi.resendVerification(email).catch(() => undefined);
+              setState("idle");
+              setError(null);
+              setCode("");
+            }
             // A new sign-in code needs the password again, so send the user back to sign in.
             else if (BACKEND_ENABLED) return router.push("/login");
             restart();
@@ -541,9 +504,10 @@ export function ResetPasswordScreen() {
           <PasswordInput id="password" value={password} onChange={setPassword} autoComplete="new-password" invalid={!!error} />
         </Field>
         {needsCode && (
-          <Field label="Authenticator or backup code" htmlFor="reset-code" hint="Your account uses two-step verification, so resetting the password needs a code too.">
-            <Input id="reset-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" />
-          </Field>
+          <div>
+            <p className="mb-2 text-[13.5px] text-ink-soft">Your account uses two-step verification, so resetting the password needs a code too.</p>
+            <AuthenticatorCodeField id="reset-code" value={code} onChange={setCode} />
+          </div>
         )}
         <Button type="submit" block loading={loading} disabled={needsCode && !code.trim()}>
           Update password

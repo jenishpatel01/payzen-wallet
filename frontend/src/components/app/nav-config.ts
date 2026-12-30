@@ -1,6 +1,8 @@
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Bot,
+  BriefcaseBusiness,
   ChartCandlestick,
   ChartPie,
   CreditCard,
@@ -17,6 +19,7 @@ import {
 export const APP_NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/portfolio", label: "Portfolio", icon: ChartPie },
+  { href: "/my-portfolio", label: "My Portfolio", icon: BriefcaseBusiness },
   { href: "/markets", label: "Markets", icon: ChartCandlestick },
   { href: "/buy", label: "Buy & sell", icon: CreditCard },
   { href: "/activity", label: "Activity", icon: History },
@@ -25,6 +28,7 @@ export const APP_NAV = [
   { href: "/swap", label: "Swap", icon: Repeat2 },
   { href: "/payments", label: "Payments", icon: WalletCards },
   { href: "/copilot", label: "Copilot", icon: Sparkles },
+  { href: "/assistant", label: "PAYZEN AI", icon: Bot },
   { href: "/security", label: "Security", icon: ShieldCheck },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
@@ -38,6 +42,8 @@ export const MOBILE_NAV = [
 
 /** Extra destinations in the mobile action sheet (things the bottom bar has no room for). */
 export const MOBILE_MORE = [
+  { href: "/assistant", label: "PAYZEN AI", icon: Bot },
+  { href: "/my-portfolio", label: "My Portfolio", icon: BriefcaseBusiness },
   { href: "/activity", label: "Activity", icon: History },
   { href: "/security", label: "Security", icon: ShieldCheck },
   { href: "/settings", label: "Settings", icon: Settings },
