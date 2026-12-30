@@ -113,9 +113,8 @@ aren't fully covered by the affected rules.
 
 ### Dependency advisories
 
-One accepted as of 2026-12-10: three `css-what` advisories in `mobile/osv-scanner.toml`, expiring
-2027-01-09 (see F-12). Before that, none were accepted (`phase-5/web-hardening`, 2026-12-08).
-The last advisories (F-12) were fixed with npm `overrides` in `backend/package.json` and
+None accepted as of 2026-12-30 (see F-12).
+Advisories (F-12) are fixed with npm `overrides` in `backend/package.json` and
 `mobile/package.json`. Remove an override once the parent package asks for a patched version itself.
 
 If one has to be accepted later, add an `osv-scanner.toml` next to the lockfile with a reason and an
