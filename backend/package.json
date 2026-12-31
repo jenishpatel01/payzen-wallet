@@ -97,14 +97,12 @@
     "@scarf/scarf": false
   },
   "overrides": {
-    "ethers": {
-      "ws": "^8.23.1"
-    },
     "effect": "^3.22.1",
     "mysql2": "^3.25.0",
     "tronweb": {
       "axios": "^1.22.0",
       "semver": "^7.8.6"
-    }
+    },
+    "ws": "^8.23.4"
   }
 }
