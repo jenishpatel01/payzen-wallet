@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, Switch, View } from "react-native";
+import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, KeyRound, Mail, Phone, Search, UserRound } from "@/components/icons";
+import { AtSign, KeyRound, Mail, Phone, Search, Trash2, UserRound } from "@/components/icons";
 import { Button, Card, EmptyState, ErrorState, Field, GlassOTP, ListSkeleton, Notice, PressScale, Screen, Sheet, Txt, type GlassOTPInput, type GlassOTPStatus } from "@/components/ui";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { auth, users } from "@/lib/api/endpoints";
 import type { PhoneCountry, UserMe, UsernameAvailability } from "@/lib/api/types";
 import { checkUsername, passwordProblems, USERNAME_HINT } from "@/lib/account-input";
+import { useLeaveAccount } from "@/lib/leave-account";
+import { forgetPushToken } from "@/lib/push";
 import { withReauth } from "@/lib/reauth";
 import { useApp } from "@/store/app";
 import { radius, space, useTheme } from "@/theme";
 
 /**
- * Account details (live mode): names, @username, email, phone and password. The server checks and
+ * Account details (live mode): names, @username, email, phone, password and deletion. The server checks and
  * stores everything; email and phone changes need a recent sign-in, asked for here when needed.
  */
 export default function AccountDetails() {
@@ -58,6 +61,7 @@ export default function AccountDetails() {
           <EmailCard me={me} guarded={reauth.guarded} onChanged={refresh} />
           <PhoneCard me={me} guarded={reauth.guarded} onChanged={refresh} />
           <PasswordCard />
+          <DeleteCard />
         </View>
       )}
       {reauth.sheet}
@@ -528,7 +532,78 @@ function PasswordCard() {
   );
 }
 
+// ── Delete account ─────────────────────────────────────────────────────────
+
+function DeleteCard() {
+  const { c } = useTheme();
+  const leave = useLeaveAccount();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = () => {
+    setPassword("");
+    setSaved(false);
+    setError(null);
+    setOpen(true);
+  };
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await users.deleteAccount(password);
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+      return;
+    }
+    await forgetPushToken();
+    setOpen(false);
+    leave();
+    Alert.alert("Account deleted", "Your funds haven't moved.");
+  };
+
+  return (
+    <Section icon={Trash2} title="Delete account">
+      <Txt v="small" c="textSecondary">
+        Closes your PAYZEN account for good and signs you out everywhere.
+      </Txt>
+      <Button label="Delete account…" variant="danger" size="sm" block={false} onPress={start} />
+      <Sheet visible={open} onClose={() => !busy && setOpen(false)} title="Delete your account?" subtitle="This can't be undone.">
+        <View style={{ gap: space.md }}>
+          <Notice tone="warning" title="Save your recovery phrases first">
+            Your funds don&apos;t move: PAYZEN never holds your keys. A new account can&apos;t open the wallets saved on this phone, so you&apos;ll need each recovery phrase to use them again.
+          </Notice>
+          <Button
+            label="View recovery phrase"
+            variant="ghost"
+            size="sm"
+            onPress={() => {
+              setOpen(false);
+              router.push("/security/backup");
+            }}
+          />
+          <Txt v="small" c="textSecondary">
+            You can&apos;t sign in to this account again, and your @username is released. Your personal details are erased after a waiting period; transaction and security records are kept.
+          </Txt>
+          <View style={styles.ack}>
+            <Switch value={saved} onValueChange={setSaved} trackColor={{ true: c.accent, false: c.surfaceHigh }} thumbColor="#fff" accessibilityLabel="I have the recovery phrase of every wallet I want to keep" />
+            <Txt v="small" style={{ flex: 1 }}>
+              I have the recovery phrase of every wallet I want to keep.
+            </Txt>
+          </View>
+          <Field label="Your password" secureTextEntry autoComplete="current-password" textContentType="password" maxLength={128} value={password} onChangeText={setPassword} error={error} />
+          <Button label="Delete my account" variant="danger" loading={busy} disabled={!password || !saved} onPress={() => void remove()} />
+        </View>
+      </Sheet>
+    </Section>
+  );
+}
+
 const styles = StyleSheet.create({
+  ack: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 48 },
   sectionHead: { flexDirection: "row", alignItems: "center", gap: space.sm },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   countryRow: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 48, paddingHorizontal: space.md, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md },

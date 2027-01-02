@@ -62,6 +62,12 @@ export const users = {
   uploadAvatar: (image: string) => api.put<T.AvatarState>("/users/me/avatar", { image, contentType: "image/jpeg" }),
   setAvatarPreset: (preset: string) => api.put<T.AvatarState>("/users/me/avatar/preset", { preset }),
   removeAvatar: () => api.del<T.AvatarState>("/users/me/avatar"),
+  /** Closes the account. The server ends every session, so this phone's copy is removed too. */
+  deleteAccount: async (password: string) => {
+    await api.del<{ deactivated: true }>("/users/me", { password, confirm: "DEACTIVATE" });
+    setCsrfToken(null);
+    await clearSession();
+  },
 };
 
 export const chain = {

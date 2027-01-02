@@ -373,6 +373,7 @@ try {
     // A code is accepted once; wait for a window the enrollment didn't use.
     while (Math.floor(Date.now() / 30_000) === mfa.window) await p2.waitForTimeout(1000);
     const otp = totp(mfa.secret);
+    mfa.window = Math.floor(Date.now() / 30_000);
     // GlassOTP is one real input, drawn as six slots.
     await p2.locator('input[autocomplete="one-time-code"]').fill(otp);
     await p2.waitForURL((u) => !/verify-otp|login/.test(u.pathname), { timeout: 30_000 });
@@ -429,6 +430,45 @@ try {
   const session = (await ctx.cookies()).find((c) => /pz_session/.test(c.name));
   check("a wrong password is refused and no session is issued", /\/login/.test(page.url()) && !session, page.url());
   await shot("11-wrong-password");
+
+  // 13. Deleting the account: needs the password, ends the session for good, leaves the wallet keys alone
+  await page.locator("#password").fill(accountPassword);
+  await page.getByRole("button", { name: /^sign in/i }).click();
+  if (mfa) {
+    await page.waitForURL(/verify-otp/, { timeout: 30_000 });
+    while (Math.floor(Date.now() / 30_000) === mfa.window) await page.waitForTimeout(1000);
+    await page.locator('input[autocomplete="one-time-code"]').fill(totp(mfa.secret));
+  }
+  await page.waitForURL((u) => !/verify-otp|login/.test(u.pathname), { timeout: 30_000 });
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole("button", { name: "Delete account…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByLabel("Your password").fill("Not-The-Password-1!");
+  await dialog.getByRole("button", { name: "Delete my account" }).click();
+  await dialog.getByText(/password is incorrect/i).waitFor({ timeout: 30_000 });
+  const still = await apiCall("GET", "/users/me");
+  check("a wrong password deletes nothing and keeps you signed in", still.status === 200, `${still.status}`);
+  await shot("12-delete-account");
+  await dialog.getByLabel("Your password").fill(accountPassword);
+  await dialog.getByRole("button", { name: "Delete my account" }).click();
+  await page.waitForURL(/\/login/, { timeout: 30_000 });
+  const gone = await apiCall("GET", "/users/me");
+  check("deleting the account ends the session", gone.status === 401, `${gone.status}`);
+  const keys = await page.evaluate(
+    () =>
+      new Promise((res) => {
+        const req = indexedDB.open("payzen-vault", 1);
+        req.onsuccess = () => {
+          const t = req.result.transaction("vaults", "readonly").objectStore("vaults").count();
+          t.onsuccess = () => res(t.result);
+        };
+        req.onerror = () => res(0);
+      }),
+  );
+  check("the wallet keys stay in this browser", keys === 1, `${keys} vault(s)`);
+  const again = await apiCall("POST", "/auth/login", { email, password: accountPassword }, { csrf: false });
+  check("a deleted account can't sign in again", again.status >= 400 && again.status < 500, `${again.status} ${again.json?.error?.code}`);
 } catch (e) {
   check("flow completed", false, e.message.split("\n")[0]);
   await shot("99-failure").catch(() => {});
