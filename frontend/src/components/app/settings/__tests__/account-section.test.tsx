@@ -17,11 +17,15 @@ const usersApi = vi.hoisted(() => ({
   requestPhone: vi.fn(),
   confirmPhone: vi.fn(),
   removePhone: vi.fn(),
+  deleteAccount: vi.fn(),
 }));
 const authApi = vi.hoisted(() => ({ changePassword: vi.fn() }));
 vi.mock("@/lib/api/endpoints", () => ({ usersApi }));
 vi.mock("@/lib/api/auth", () => ({ authApi }));
-vi.mock("@/lib/live/session", () => ({ useLive: { getState: () => ({ sync: vi.fn() }) } }));
+const live = vi.hoisted(() => ({ sync: vi.fn(), markSignedOut: vi.fn() }));
+vi.mock("@/lib/live/session", () => ({ useLive: { getState: () => live } }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const { AccountSection } = await import("../account-section");
 
@@ -47,7 +51,7 @@ globalThis.ResizeObserver ??= class {
 } as unknown as typeof ResizeObserver;
 
 beforeEach(() => {
-  for (const f of [...Object.values(usersApi), ...Object.values(authApi)]) f.mockReset();
+  for (const f of [...Object.values(usersApi), ...Object.values(authApi), ...Object.values(live), ...Object.values(router)]) f.mockReset();
   usersApi.me.mockResolvedValue(ME);
 });
 afterEach(cleanup);
@@ -148,5 +152,39 @@ describe("AccountSection", () => {
     expect(submit().disabled).toBe(false);
     await user.click(submit());
     expect(authApi.changePassword).toHaveBeenCalledWith({ currentPassword: "Old-password-1", newPassword: "Correct-Horse-9" });
+  });
+});
+
+describe("AccountSection: delete account", () => {
+  async function openDelete() {
+    const user = await renderLoaded();
+    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+    await settle();
+    return user;
+  }
+  const confirm = () => screen.getByRole("button", { name: "Delete my account" }) as HTMLButtonElement;
+
+  it("needs the password and the recovery-phrase confirmation, then signs out", async () => {
+    usersApi.deleteAccount.mockResolvedValue({ deactivated: true });
+    const user = await openDelete();
+    expect(confirm().disabled).toBe(true);
+    await user.type(screen.getByLabelText("Your password"), "Correct-Horse-9");
+    expect(confirm().disabled).toBe(true);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(confirm());
+    expect(usersApi.deleteAccount).toHaveBeenCalledWith("Correct-Horse-9");
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/login"));
+    expect(live.markSignedOut).toHaveBeenCalled();
+  });
+
+  it("stays signed in and shows why when the password is wrong", async () => {
+    usersApi.deleteAccount.mockRejectedValue(new ApiError(422, "INVALID_CREDENTIALS", "Your password is incorrect"));
+    const user = await openDelete();
+    await user.type(screen.getByLabelText("Your password"), "nope");
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(confirm());
+    expect(await screen.findByText("Your password is incorrect")).toBeTruthy();
+    expect(live.markSignedOut).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
   });
 });

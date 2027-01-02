@@ -111,6 +111,28 @@ describe("native sessions", () => {
     expect(mockStore.has("pz.session")).toBe(false);
   });
 
+  it("deletes the account and removes the session from the phone", async () => {
+    mockStore.set("pz.session", JSON.stringify({ token: TOKEN, expiresAt: future, issuedAt: new Date().toISOString() }));
+    const m = load();
+    await m.users.deleteAccount("Correct-Horse-9");
+    expect(calls[0]!.url).toBe("https://api.test/api/v1/users/me");
+    expect(calls[0]!.init.method).toBe("DELETE");
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ password: "Correct-Horse-9", confirm: "DEACTIVATE" });
+    expect(mockStore.has("pz.session")).toBe(false);
+    expect(m.currentToken()).toBeNull();
+  });
+
+  it("keeps the user signed in when the password for deletion is wrong", async () => {
+    mockStore.set("pz.session", JSON.stringify({ token: TOKEN, expiresAt: future, issuedAt: new Date().toISOString() }));
+    const m = load();
+    const expired = jest.fn();
+    m.client.onSessionExpired(expired);
+    respond = () => ({ status: 422, body: { error: { code: "INVALID_CREDENTIALS", message: "Your password is incorrect" } } });
+    await expect(m.users.deleteAccount("nope")).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+    expect(mockStore.has("pz.session")).toBe(true);
+    expect(expired).not.toHaveBeenCalled();
+  });
+
   it("generates 32-character url-safe device keys", () => {
     const { newDeviceKey } = load();
     const keys = new Set(Array.from({ length: 50 }, () => newDeviceKey()));
