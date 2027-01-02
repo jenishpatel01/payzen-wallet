@@ -110,7 +110,7 @@ The app uses the existing PAYZEN backend unchanged: no duplicate backend, no sec
 | Feature | Endpoints |
 | --- | --- |
 | Auth | `GET /auth/session`, `POST /auth/register`, `/auth/verify-email`, `/auth/verify-email/resend`, `/auth/login`, `/auth/login/verify`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/refresh`, `/auth/logout` (all with `X-PAYZEN-Client: mobile`) |
-| Profile / settings | `GET /users/me`, `PATCH /users/me`, `PATCH /users/me/settings`, `PUT /users/me/username`, `GET /users/me/username-availability`, `POST /users/me/email`, `POST /users/me/email/verify`, `DELETE /users/me/email/pending`, `GET /users/me/phone/countries`, `POST /users/me/phone`, `POST /users/me/phone/verify`, `DELETE /users/me/phone`, `POST /auth/change-password`, `POST /auth/reauthenticate` |
+| Profile / settings | `GET /users/me`, `PATCH /users/me`, `PATCH /users/me/settings`, `PUT /users/me/username`, `GET /users/me/username-availability`, `POST /users/me/email`, `POST /users/me/email/verify`, `DELETE /users/me/email/pending`, `GET /users/me/phone/countries`, `POST /users/me/phone`, `POST /users/me/phone/verify`, `DELETE /users/me/phone`, `DELETE /users/me`, `POST /auth/change-password`, `POST /auth/reauthenticate` |
 | Networks / assets | `GET /networks`, `GET /assets` |
 | Wallets | `GET /wallets`, `POST /wallets` (EVM + Solana + TRON public addresses), `POST /wallets/:id/accounts`, `PATCH /wallets/:id`, `POST /wallets/:id/balances/refresh` |
 | Portfolio | `GET /portfolio/summary`, `GET /portfolio/history` |

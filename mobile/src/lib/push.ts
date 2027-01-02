@@ -66,6 +66,11 @@ export async function unregisterPush() {
   await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined);
 }
 
+/** Removes this phone's copy of the token, for when the server has already dropped it (deleted account). */
+export async function forgetPushToken() {
+  await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined);
+}
+
 /** Where a tapped notification should open. Only opaque ids are read from the payload. */
 export function routeForNotification(data: Record<string, unknown> | undefined): string {
   const uuid = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);

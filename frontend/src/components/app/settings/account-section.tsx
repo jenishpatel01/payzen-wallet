@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AtSign, KeyRound, Mail, Phone, UserRound } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AtSign, KeyRound, Mail, Phone, Trash2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Pill, Select } from "@/components/ui/primitives";
 import { Sheet } from "@/components/ui/sheet";
@@ -15,7 +16,7 @@ import { toast } from "@/lib/store/toast";
 import { checkUsername, passwordProblems, USERNAME_HINT } from "@/lib/account-input";
 
 /**
- * Account identity, live mode only: names, @username, email, phone and password. Every change is
+ * Account identity, live mode only: names, @username, email, phone, password and deletion. Every change is
  * checked and stored by the server; sensitive ones ask for a recent sign-in (the reauthentication
  * dialog opens by itself, see lib/api/client.ts).
  */
@@ -47,6 +48,7 @@ export function AccountSection() {
       <EmailRow me={me} onChanged={refresh} />
       <PhoneRow me={me} onChanged={refresh} />
       <PasswordForm />
+      <DeleteAccount />
     </div>
   );
 }
@@ -471,6 +473,75 @@ function PasswordForm() {
           <p className="mt-2 text-[12.5px] text-ink-muted">Other sessions are signed out. Your wallets aren&apos;t affected: PAYZEN never holds your keys.</p>
         </div>
       </form>
+    </Row>
+  );
+}
+
+// ── Delete account ───────────────────────────────────────────────────────
+
+function DeleteAccount() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const close = () => {
+    if (busy) return;
+    setOpen(false);
+    setPassword("");
+    setSaved(false);
+    setError(null);
+  };
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await usersApi.deleteAccount(password);
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+      return;
+    }
+    // The server has already ended every session. Wallet keys saved in this browser are left alone.
+    useLive.getState().markSignedOut();
+    toast.success("Account deleted");
+    router.replace("/login");
+  };
+
+  return (
+    <Row icon={Trash2} title="Delete account">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-prose text-[14px] text-ink-muted">Closes your PAYZEN account for good and signs you out everywhere.</p>
+        <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+          Delete account…
+        </Button>
+      </div>
+      <Sheet open={open} onClose={close} title="Delete your account?" description="This can't be undone." size="sm">
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (password && saved && !busy) void remove();
+          }}
+        >
+          <ul className="list-disc space-y-1.5 rounded-2xl bg-mist p-4 pl-8 text-[13.5px] text-ink-soft">
+            <li>You can&apos;t sign in to this account again, and your @username is released.</li>
+            <li>Your personal details are erased after a waiting period. Transaction and security records are kept.</li>
+            <li>Your funds don&apos;t move: PAYZEN never holds your keys. A new account can&apos;t open wallets saved here, so you&apos;ll need each recovery phrase to use them again.</li>
+          </ul>
+          <label className="flex items-start gap-2.5 text-[13.5px]">
+            <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="mt-0.5 size-4 accent-emerald" />
+            <span>I have the recovery phrase of every wallet I want to keep.</span>
+          </label>
+          <Field label="Your password" htmlFor="acc-delete-pw" error={error}>
+            <Input id="acc-delete-pw" type="password" autoComplete="current-password" maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <Button block type="submit" variant="destructive" disabled={!password || !saved} loading={busy}>
+            Delete my account
+          </Button>
+        </form>
+      </Sheet>
     </Row>
   );
 }

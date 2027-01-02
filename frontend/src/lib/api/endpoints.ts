@@ -56,6 +56,8 @@ export const usersApi = {
   requestPhone: (country: string, number: string) => api.post<{ pendingPhone: string; expiresAt: string }>("/users/me/phone", { country, number }),
   confirmPhone: (code: string) => api.post<{ phone: string; verified: true }>("/users/me/phone/verify", { code }),
   removePhone: () => api.del<{ removed: boolean }>("/users/me/phone"),
+  /** Closes the account and ends every session; personal data is erased after the server's grace period. */
+  deleteAccount: (password: string) => api.del<{ deactivated: true }>("/users/me", { password, confirm: "DEACTIVATE" }),
   /** Base64 JPEG, PNG or WebP (no data: prefix needed); the server re-encodes it to a 512×512 WebP. */
   uploadAvatar: (image: string, contentType: "image/jpeg" | "image/png" | "image/webp") => api.put<AvatarState>("/users/me/avatar", { image, contentType }),
   setAvatarPreset: (preset: string) => api.put<AvatarState>("/users/me/avatar/preset", { preset }),
